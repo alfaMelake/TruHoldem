@@ -3,6 +3,7 @@ package com.truholdem.config;
 import com.truholdem.security.CustomOAuth2UserService;
 import com.truholdem.security.JwtAuthenticationFilter;
 import com.truholdem.security.OAuth2AuthenticationSuccessHandler;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -16,6 +17,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -42,6 +44,14 @@ public class SecurityConfig {
     private final CustomOAuth2UserService customOAuth2UserService;
     private final OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler;
     private final OAuth2Config oAuth2Config;
+
+    /**
+     * When true, /actuator/prometheus is readable without authentication so that a
+     * metrics scraper can reach it. Defaults to false; enable only on trusted
+     * networks (set in application-local.properties for local development).
+     */
+    @Value("${app.actuator.prometheus-public:false}")
+    private boolean prometheusPublic;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                          CustomOAuth2UserService customOAuth2UserService,
@@ -77,6 +87,9 @@ public class SecurityConfig {
                 // Actuator - only health and info public, rest require authentication
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers("/actuator/info").permitAll()
+                // Metrics scraping: open only when explicitly enabled (see prometheusPublic)
+                .requestMatchers("/actuator/prometheus")
+                    .access((authentication, context) -> new AuthorizationDecision(prometheusPublic))
                 .requestMatchers("/actuator/**").hasRole("ADMIN")
 
                 // WebSocket handshake - allow, actual messages secured via token

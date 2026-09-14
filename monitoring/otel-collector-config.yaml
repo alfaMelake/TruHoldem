@@ -32,7 +32,9 @@ exporters:
   
   prometheus:
     endpoint: 0.0.0.0:8889
-    namespace: truholdem
+    # No `namespace:` here. The app's own metrics are already named
+    # truholdem.* (see GameMetrics), so a namespace would double-prefix them
+    # into truholdem_truholdem_* and stop the Grafana dashboards matching.
 
   
   debug:

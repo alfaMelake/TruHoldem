@@ -1,0 +1,22 @@
+# Overrides for running the app on the host against Dockerised infrastructure.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml \
+#     up -d postgres redis jaeger otel-collector prometheus grafana
+#
+# - Postgres is published on 5433 only, so the locally installed
+#   PostgreSQL keeps 5432 for your other projects.
+# - Prometheus scrapes the host-run backend instead of the backend container.
+# - Jaeger runs as root so it can write its Badger storage volume.
+services:
+  postgres:
+    ports: !override
+      - "5433:5432"
+
+  prometheus:
+    volumes: !override
+      - ./monitoring/prometheus.local.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docker/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+
+  jaeger:
+    user: root
