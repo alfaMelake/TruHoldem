@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.truholdem.config.api.ApiV1Config;
 import com.truholdem.dto.ErrorResponse;
+import com.truholdem.dto.GameViewDto;
 import com.truholdem.dto.PlayerActionRequest;
 import com.truholdem.model.Game;
 import com.truholdem.model.PlayerInfo;
@@ -88,14 +89,14 @@ public class PokerGameController {
             )
         )
     })
-    public ResponseEntity<Game> startGame(
+    public ResponseEntity<GameViewDto> startGame(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
                 description = "List of players to join the game",
                 required = true
             )
             @RequestBody @NotEmpty(message = "Players list cannot be empty") @Valid List<PlayerInfo> playersInfo) {
         Game newGame = pokerGameService.createNewGame(playersInfo);
-        return ResponseEntity.status(HttpStatus.CREATED).body(newGame);
+        return ResponseEntity.status(HttpStatus.CREATED).body(viewFor(newGame));
     }
 
     @GetMapping("/{gameId}")
@@ -115,11 +116,11 @@ public class PokerGameController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
         )
     })
-    public ResponseEntity<Game> getGameStatus(
+    public ResponseEntity<GameViewDto> getGameStatus(
             @Parameter(description = "UUID of the game", example = "550e8400-e29b-41d4-a716-446655440000")
             @PathVariable UUID gameId) {
         Optional<Game> game = pokerGameService.getGame(gameId);
-        return game.map(ResponseEntity::ok)
+        return game.map(g -> ResponseEntity.ok(viewFor(g)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
@@ -293,5 +294,13 @@ public class PokerGameController {
             return ResponseEntity.badRequest()
                 .body(new ErrorResponse("BAD_REQUEST", e.getMessage()));
         }
+    }
+
+    /**
+     * Narrows a game to what the caller is allowed to see: their own hole cards, plus a
+     * winner's hand once a contested hand reaches showdown.
+     */
+    private GameViewDto viewFor(Game game) {
+        return GameViewDto.forViewer(game, authorizationService.getCurrentUserId().orElse(null));
     }
 }

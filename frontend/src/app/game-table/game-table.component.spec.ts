@@ -1,9 +1,10 @@
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
+import { Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
+import { Game } from '../model/game';
 import { Player } from '../model/player';
-import { Card } from '../model/card';
 import { SoundService } from '../services/sound.service';
 import { UiStateService } from '../services/ui-state.service';
 import { PlayerService } from '../services/player.service';
@@ -41,6 +42,7 @@ describe('GameTableComponent', () => {
       'refreshGame',
       'playerAction',
       'startNewHand',
+      'startNewGame',
       'resetGame',
       'clearError',
       'isPlayerTurn',
@@ -66,7 +68,9 @@ describe('GameTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [
         HttpClientTestingModule,
-        RouterTestingModule,
+        // Leaving the table navigates to /lobby, so that route has to exist here or the
+        // navigation rejects and the assertion never runs.
+        RouterTestingModule.withRoutes([{ path: 'lobby', children: [] }]),
         NoopAnimationsModule,
         GameTableComponent,
       ],
@@ -90,6 +94,7 @@ describe('GameTableComponent', () => {
     // Spy on the component's store instance methods since GameStore is provided at component level
     gameStore = component['store'] as jasmine.SpyObj<GameStore>;
     spyOn(gameStore, 'startNewHand');
+    spyOn(gameStore, 'startNewGame');
     spyOn(gameStore, 'resetGame');
     spyOn(gameStore, 'clearError');
     spyOn(gameStore, 'refreshGame');
@@ -108,25 +113,6 @@ describe('GameTableComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  describe('Card Display', () => {
-    it('should get card image path for ace of hearts', () => {
-      const card: Card = { suit: 'HEARTS', value: 'ACE' } as Card;
-      const imagePath = component.getCardImage(card);
-      expect(imagePath).toBe('assets/cards/ace_of_hearts.png');
-    });
-
-    it('should get card image path for numbered card', () => {
-      const card: Card = { suit: 'SPADES', value: 'TEN' } as Card;
-      const imagePath = component.getCardImage(card);
-      expect(imagePath).toBe('assets/cards/10_of_spades.png');
-    });
-
-    it('should get card back image', () => {
-      const backImage = component.getCardBackImage();
-      expect(backImage).toBe('assets/cards/back.png');
-    });
-  });
-
   describe('Modal Control', () => {
     it('should open result modal', () => {
       component.openModal();
@@ -141,16 +127,46 @@ describe('GameTableComponent', () => {
   });
 
   describe('Game Lifecycle', () => {
-    it('should start new hand when startNewGame is called', fakeAsync(() => {
-      component.startNewGame();
+    /** Seats two players with chips so the table can deal another hand. */
+    const seatPlayersWithChips = () => {
+      const game = new Game();
+      game.players = [
+        createMockPlayer({ id: 'p1', name: 'You', chips: 1000 }),
+        createMockPlayer({ id: 'p2', name: 'Bot', chips: 800, isBot: true }),
+      ];
+      component['store'].setGame(game);
+      fixture.detectChanges();
+    };
+
+    it('should deal the next hand on the current stacks', fakeAsync(() => {
+      seatPlayersWithChips();
+      component.startNewHand();
       tick();
       expect(gameStore.startNewHand).toHaveBeenCalled();
     }));
 
-    it('should start new hand', fakeAsync(() => {
+    it('should start a fresh game rather than the next hand', fakeAsync(() => {
+      seatPlayersWithChips();
+      component.startNewGame();
+      tick();
+      expect(gameStore.startNewGame).toHaveBeenCalled();
+      expect(gameStore.startNewHand).not.toHaveBeenCalled();
+    }));
+
+    it('should fall back to a new game when the table is busted', fakeAsync(() => {
+      const game = new Game();
+      game.players = [
+        createMockPlayer({ id: 'p1', name: 'You', chips: 0 }),
+        createMockPlayer({ id: 'p2', name: 'Bot', chips: 1800, isBot: true }),
+      ];
+      component['store'].setGame(game);
+      fixture.detectChanges();
+
+      // The server rejects /new-match here, so asking for it would do nothing at all.
       component.startNewHand();
       tick();
-      expect(gameStore.startNewHand).toHaveBeenCalled();
+      expect(gameStore.startNewHand).not.toHaveBeenCalled();
+      expect(gameStore.startNewGame).toHaveBeenCalled();
     }));
 
     it('should reset game and close modal when returning to lobby', fakeAsync(() => {
@@ -159,6 +175,7 @@ describe('GameTableComponent', () => {
       tick();
       expect(component.showModal()).toBe(false);
       expect(gameStore.resetGame).toHaveBeenCalled();
+      expect(TestBed.inject(Router).url).toBe('/lobby');
     }));
   });
 

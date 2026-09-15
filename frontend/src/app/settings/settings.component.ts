@@ -4,23 +4,11 @@ import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { SoundService, SoundEffect } from '../services/sound.service';
-
-interface GameSettings {
-  
-  showCardAnimations: boolean;
-  showChipAnimations: boolean;
-  tableColor: string;
-  cardBackColor: string;
-  
-  
-  autoMuck: boolean;
-  showPotOdds: boolean;
-  confirmActions: boolean;
-  
-  
-  actionTimeLimit: number;
-  autoFoldOnTimeout: boolean;
-}
+import {
+  DEFAULT_GAME_SETTINGS,
+  GameSettings,
+  GameSettingsService,
+} from '../services/game-settings.service';
 
 @Component({
   selector: 'app-settings',
@@ -167,22 +155,20 @@ interface GameSettings {
           <label>
             <span>Action Time Limit</span>
             <select [(ngModel)]="gameSettings.actionTimeLimit" (change)="saveSettings()" data-cy="time-limit-select" aria-label="Action time limit">
-              <option [value]="15">15 seconds</option>
-              <option [value]="30">30 seconds</option>
-              <option [value]="45">45 seconds</option>
-              <option [value]="60">60 seconds</option>
-              <option [value]="0">No limit</option>
+              <option [ngValue]="15">15 seconds</option>
+              <option [ngValue]="30">30 seconds</option>
+              <option [ngValue]="45">45 seconds</option>
+              <option [ngValue]="60">60 seconds</option>
+              <option [ngValue]="0">No limit</option>
             </select>
           </label>
         </div>
 
-        <div class="setting-item" *ngIf="gameSettings.actionTimeLimit > 0" data-cy="auto-fold-item">
-          <label class="toggle-label">
-            <span>Auto-Fold on Timeout</span>
-            <input type="checkbox" [(ngModel)]="gameSettings.autoFoldOnTimeout" (change)="saveSettings()" data-cy="auto-fold-toggle">
-            <span class="toggle-slider"></span>
-          </label>
-          <span class="setting-hint">Automatically fold when time runs out</span>
+        <div class="setting-item" *ngIf="gameSettings.actionTimeLimit > 0" data-cy="timeout-behaviour-item">
+          <span class="setting-hint" data-cy="timeout-behaviour-hint">
+            When the clock runs out your hand is checked if there is nothing to call, and
+            folded if there is a bet to answer.
+          </span>
         </div>
       </section>
 
@@ -447,6 +433,7 @@ interface GameSettings {
 })
 export class SettingsComponent implements OnInit, OnDestroy {
   private soundService = inject(SoundService);
+  private gameSettingsService = inject(GameSettingsService);
   private destroy$ = new Subject<void>();
 
   soundEnabled = true;
@@ -457,17 +444,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     'fold', 'allIn', 'win', 'lose', 'turn', 'click'
   ];
 
-  gameSettings: GameSettings = {
-    showCardAnimations: true,
-    showChipAnimations: true,
-    tableColor: '#0d5c2e',
-    cardBackColor: '#1e3a5f',
-    autoMuck: true,
-    showPotOdds: true,
-    confirmActions: true,
-    actionTimeLimit: 30,
-    autoFoldOnTimeout: false
-  };
+  gameSettings: GameSettings = { ...DEFAULT_GAME_SETTINGS };
 
   tableColors = [
     { name: 'Classic Green', value: '#0d5c2e' },
@@ -546,41 +523,19 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   saveSettings(): void {
-    if (typeof localStorage === 'undefined') return;
-    
-    try {
-      localStorage.setItem('truholdem_game_settings', JSON.stringify(this.gameSettings));
-    } catch {
-      console.warn('Failed to save game settings');
-    }
+    // A <select> binds its option value as a string, so the time limit is coerced before
+    // it reaches anything that does arithmetic with it.
+    this.gameSettings.actionTimeLimit = Number(this.gameSettings.actionTimeLimit);
+    this.gameSettingsService.update(this.gameSettings);
   }
 
   loadGameSettings(): void {
-    if (typeof localStorage === 'undefined') return;
-
-    try {
-      const saved = localStorage.getItem('truholdem_game_settings');
-      if (saved) {
-        const parsed = JSON.parse(saved) as Partial<GameSettings>;
-        this.gameSettings = { ...this.gameSettings, ...parsed };
-      }
-    } catch {
-      console.warn('Failed to load game settings');
-    }
+    this.gameSettings = { ...this.gameSettingsService.settings() };
   }
 
   resetToDefaults(): void {
-    this.gameSettings = {
-      showCardAnimations: true,
-      showChipAnimations: true,
-      tableColor: '#0d5c2e',
-      cardBackColor: '#1e3a5f',
-      autoMuck: true,
-      showPotOdds: true,
-      confirmActions: true,
-      actionTimeLimit: 30,
-      autoFoldOnTimeout: false
-    };
+    this.gameSettingsService.resetToDefaults();
+    this.gameSettings = { ...this.gameSettingsService.settings() };
 
     this.soundService.setEnabled(true);
     this.soundService.setVolume(0.5);

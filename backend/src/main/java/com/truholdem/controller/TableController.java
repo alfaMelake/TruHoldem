@@ -2,6 +2,7 @@ package com.truholdem.controller;
 
 import com.truholdem.config.api.ApiV1Config;
 import com.truholdem.dto.CreateTableRequest;
+import com.truholdem.dto.GameViewDto;
 import com.truholdem.dto.JoinTableRequest;
 import com.truholdem.dto.TableSummary;
 import com.truholdem.model.Game;
@@ -72,14 +73,15 @@ public class TableController {
 
     @GetMapping("/{tableId}")
     @Operation(summary = "Get a table", description = "Full game state for a single table.")
-    public ResponseEntity<Game> getTable(@PathVariable UUID tableId) {
-        return ResponseEntity.ok(pokerGameService.getGame(tableId)
-                .orElseThrow(() -> new java.util.NoSuchElementException("Table not found: " + tableId)));
+    public ResponseEntity<GameViewDto> getTable(@PathVariable UUID tableId) {
+        Game table = pokerGameService.getGame(tableId)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Table not found: " + tableId));
+        return ResponseEntity.ok(viewFor(table));
     }
 
     @PostMapping("/{tableId}/join")
     @Operation(summary = "Join a table", description = "Takes a free seat. Joining mid-hand seats you for the next hand.")
-    public ResponseEntity<Game> joinTable(@PathVariable UUID tableId,
+    public ResponseEntity<GameViewDto> joinTable(@PathVariable UUID tableId,
                                           @Valid @RequestBody JoinTableRequest request) {
         UUID userId = authorizationService.getCurrentUserId().orElse(null);
         Game table = pokerGameService.joinTable(
@@ -89,19 +91,27 @@ public class TableController {
                 request.isBot(),
                 request.isBot() ? null : userId);
         logger.info("{} joined table {}", request.getPlayerName(), tableId);
-        return ResponseEntity.ok(table);
+        return ResponseEntity.ok(viewFor(table));
     }
 
     @PostMapping("/{tableId}/leave/{playerId}")
     @Operation(summary = "Leave a table", description = "Gives up the seat and frees it for someone else.")
-    public ResponseEntity<Game> leaveTable(@PathVariable UUID tableId, @PathVariable UUID playerId) {
+    public ResponseEntity<GameViewDto> leaveTable(@PathVariable UUID tableId, @PathVariable UUID playerId) {
         authorizationService.validatePlayerAction(tableId, playerId);
-        return ResponseEntity.ok(pokerGameService.leaveTable(tableId, playerId));
+        return ResponseEntity.ok(viewFor(pokerGameService.leaveTable(tableId, playerId)));
     }
 
     @PostMapping("/{tableId}/start")
     @Operation(summary = "Start the first hand", description = "Deals in every seated player. Needs at least 2.")
-    public ResponseEntity<Game> startHand(@PathVariable UUID tableId) {
-        return ResponseEntity.ok(pokerGameService.startTableHand(tableId));
+    public ResponseEntity<GameViewDto> startHand(@PathVariable UUID tableId) {
+        return ResponseEntity.ok(viewFor(pokerGameService.startTableHand(tableId)));
+    }
+
+    /**
+     * Narrows a table to what the caller is allowed to see. Seats are bound to user ids
+     * here, so the signed-in user gets their own hole cards and nobody else's.
+     */
+    private GameViewDto viewFor(Game table) {
+        return GameViewDto.forViewer(table, authorizationService.getCurrentUserId().orElse(null));
     }
 }

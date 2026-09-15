@@ -4,6 +4,16 @@ export class Player {
 	id: string;
 	name: string;
 	hand: Card[];
+	/**
+	 * How many cards this player holds, including ones the server withheld. `hand` is
+	 * empty for opponents, so this is what tells the table how many backs to draw.
+	 *
+	 * Optional because not every payload carries it -- tournament seats and any older
+	 * server omit it -- so callers fall back to the usual two.
+	 */
+	cardCount?: number;
+	/** True when `hand` was sent because this player is showing down as a winner. */
+	revealed?: boolean;
 	chips: number;
 	betAmount: number;
 	totalBetInRound: number;
@@ -17,6 +27,8 @@ export class Player {
 		this.id = '';
 		this.name = '';
 		this.hand = [];
+		this.cardCount = 0;
+		this.revealed = false;
 		this.chips = 0;
 		this.betAmount = 0;
 		this.totalBetInRound = 0;

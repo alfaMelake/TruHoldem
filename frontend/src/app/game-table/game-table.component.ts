@@ -3,9 +3,11 @@ import {
   Component,
   OnInit,
   OnDestroy,
+  effect,
   inject,
   signal,
   computed,
+  untracked,
   ChangeDetectionStrategy,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -14,11 +16,18 @@ import { Subject, takeUntil, filter, tap } from 'rxjs';
 
 import { Player } from '../model/player';
 import { RaiseInputComponent } from '../raise-input/raise-input.component';
+import { GameSettingsService } from '../services/game-settings.service';
 import { PlayerService } from '../services/player.service';
 import { UiStateService } from '../services/ui-state.service';
 import { SoundService } from '../services/sound.service';
 import { WebSocketService } from '../services/websocket.service';
+import { PlayingCardComponent } from '../shared/playing-card/playing-card.component';
 import { GameStore, GameViewModel, PlayerInfo } from '../store/game.store';
+
+/**
+ * How long the winning hand stays on screen before the result popup covers the table.
+ */
+const WINNER_REVEAL_MS = 2000;
 
 
 @Component({
@@ -26,7 +35,7 @@ import { GameStore, GameViewModel, PlayerInfo } from '../store/game.store';
   standalone: true,
   templateUrl: './game-table.component.html',
   styleUrls: ['./game-table.component.scss'],
-  imports: [NgFor, NgIf, NgClass, DecimalPipe, RaiseInputComponent],
+  imports: [NgFor, NgIf, NgClass, DecimalPipe, RaiseInputComponent, PlayingCardComponent],
   providers: [GameStore], 
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -38,6 +47,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
   protected readonly store = inject(GameStore);
   private readonly uiState = inject(UiStateService);
   private readonly playerService = inject(PlayerService);
+  private readonly gameSettings = inject(GameSettingsService);
   private readonly soundService = inject(SoundService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -98,13 +108,62 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
   
 
-  
-  private readonly _gameResultMessage = signal('');
-  readonly gameResultMessage = this._gameResultMessage.asReadonly();
+  /**
+   * The headline on the result popup.
+   *
+   * Derived rather than captured once: the phase flips to SHOWDOWN in one update and the
+   * winner's name can land in the next, so snapshotting it when the hand ended left the
+   * popup permanently reading "Hand complete!" even though a winner was known.
+   */
+  readonly gameResultMessage = computed(() => {
+    const winner = this.winnerName();
+    if (!winner) return 'Hand complete!';
+
+    const winningHand = this.winningHandDescription();
+    return winningHand ? `${winner} wins with ${winningHand}!` : `${winner} wins!`;
+  });
 
   
   private readonly _showModal = signal(false);
   readonly showModal = this._showModal.asReadonly();
+
+  /**
+   * True once the winning hand has been turned face-up. Stays true while the popup is
+   * open so the revealed cards remain visible on the table behind it.
+   */
+  private readonly _revealingWinner = signal(false);
+  readonly revealingWinner = this._revealingWinner.asReadonly();
+
+  /** Seconds left on the hero's action clock, or null when it is not their turn. */
+  private readonly _secondsLeft = signal<number | null>(null);
+  readonly secondsLeft = this._secondsLeft.asReadonly();
+
+  private revealTimer: ReturnType<typeof setTimeout> | null = null;
+  private turnTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** Can another hand be dealt on the current stacks? */
+  readonly canStartNextHand = toSignal(this.store.canStartNextHand$, { initialValue: false });
+
+  /** Was the hand contested to the end, rather than everyone folding to the winner? */
+  readonly wentToShowdown = toSignal(this.store.wentToShowdown$, { initialValue: false });
+
+  /** Card back chosen on the Settings page. */
+  readonly cardBackColor = this.gameSettings.cardBackColor;
+
+  /** Seconds allowed per action, used to pace the draining timer bar. */
+  readonly actionTimeLimit = this.gameSettings.actionTimeLimit;
+
+  /**
+   * Drives the hero's action clock.
+   *
+   * The time limit has existed in Settings all along but nothing ever read it, so the
+   * table waited forever. The clock starts whenever the hero may act and is torn down
+   * the moment they may not -- including when a bot takes over or the hand ends.
+   */
+  private readonly turnClock = effect(() => {
+    const active = this.canPlayerAct();
+    untracked(() => this.restartTurnTimer(active));
+  });
 
   
   
@@ -175,6 +234,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.clearTimers();
+
     if (this.tableId) {
       this.websocket.unsubscribeFromGame();
       this.websocket.disconnect();
@@ -233,7 +294,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe(update => {
         if (update.gameState) {
-          this.store.setGame(update.gameState);
+          // The topic is shared, so the broadcast carries no hole cards at all. Merge it
+          // rather than replacing outright, or the hero's own cards vanish on every
+          // opponent action.
+          this.store.setGameFromBroadcast(update.gameState);
         } else {
           this.store.loadTable(tableId);
         }
@@ -369,15 +433,52 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
   
 
+  /** Deals the next hand, carrying the current chip stacks forward. */
   startNewHand(): void {
-    this._showModal.set(false);
+    if (!this.canStartNextHand()) {
+      // The server would reject this with "Not enough players with chips to continue".
+      // Say so here rather than firing a request that can only fail.
+      this.startNewGame();
+      return;
+    }
+
+    this.endHandPresentation();
     this.store.startNewHand();
   }
 
+  /** Resets every stack to its starting size and deals hand one with the same players. */
+  startNewGame(): void {
+    this.endHandPresentation();
+    this.store.startNewGame(this.registeredPlayerInfos());
+  }
+
+  /** Leaves the table and returns to the lobby where players are set up. */
   returnToLobby(): void {
-    this._showModal.set(false);
+    this.endHandPresentation();
     this.store.resetGame();
-    this.router.navigate(['/']);
+    this.router.navigate(['/lobby']);
+  }
+
+  /** Clears everything belonging to the hand that just finished. */
+  private endHandPresentation(): void {
+    this.clearTimers();
+    this._showModal.set(false);
+    this._revealingWinner.set(false);
+  }
+
+  /**
+   * The player list the game was set up with, so a new game can re-seat the same table.
+   * Falls back to whatever the store defaults to when nothing was registered.
+   */
+  private registeredPlayerInfos(): PlayerInfo[] | undefined {
+    const registered = this.playerService.getPlayers();
+    if (!registered?.length) return undefined;
+
+    return registered.map(p => ({
+      name: p.name,
+      startingChips: p.startingChips,
+      isBot: p.isBot
+    }));
   }
 
   // Methods required by template
@@ -393,38 +494,124 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this._showModal.set(false);
   }
 
-  startNewGame(): void {
-    this.startNewHand();
-  }
-
   goToLobby(): void {
     this.returnToLobby();
   }
 
   private handleGameEnd(): void {
-    const winner = this.winnerName();
-    const winningHand = this.winningHandDescription();
-    
-    if (winner) {
-      this._gameResultMessage.set(
-        winningHand 
-          ? `${winner} wins with ${winningHand}!`
-          : `${winner} wins!`
-      );
+    this.clearTimers();
+
+    // Turn the winning hand over before covering the table. Skipped when the hero folded
+    // -- they asked out of this hand and should not be made to sit through its ending --
+    // and when nobody showed down, because an uncontested pot is won without showing.
+    if (!this.isFolded() && this.wentToShowdown()) {
+      this._revealingWinner.set(true);
+      this.revealTimer = setTimeout(() => this._showModal.set(true), WINNER_REVEAL_MS);
     } else {
-      this._gameResultMessage.set('Hand complete!');
+      this._revealingWinner.set(false);
+      this._showModal.set(true);
     }
-    
-    this._showModal.set(true);
 
     if (this.soundEnabled()) {
       const human = this.humanPlayer();
-      if (human && winner === human.name) {
+      if (human && this.winnerName() === human.name) {
         this.soundService.playWinSound();
       } else {
         this.soundService.playLoseSound();
       }
     }
+  }
+
+  /**
+   * Whether this seat's hole cards should be showing.
+   *
+   * The hero always sees their own. An opponent's are drawn face-up only once the server
+   * has released them as a showdown winner and the reveal has begun -- the payload simply
+   * does not contain anybody else's cards before that point.
+   */
+  isFaceUp(player: Player): boolean {
+    if (this.isHero(player)) return true;
+    return this.revealingWinner() && !!player.revealed && (player.hand?.length ?? 0) > 0;
+  }
+
+  /** The winner's revealed cards get the highlight. */
+  isWinningCard(player: Player): boolean {
+    return !this.isHero(player) && this.revealingWinner() && !!player.revealed;
+  }
+
+  /**
+   * One entry per card this seat holds, so face-down backs can be drawn for a hand the
+   * client was never sent. Falls back to two for a server that has not been updated.
+   */
+  hiddenCardSlots(player: Player): number[] {
+    const count = player.cardCount ?? 2;
+    return Array.from({ length: count }, (_, i) => i);
+  }
+
+  
+  
+  
+
+  /**
+   * Starts or stops the hero's action clock.
+   *
+   * On expiry the table acts for them the way a real client does: check when the action
+   * is free, fold when there is a bet to answer.
+   */
+  private restartTurnTimer(active: boolean): void {
+    if (this.turnTimer) {
+      clearInterval(this.turnTimer);
+      this.turnTimer = null;
+    }
+
+    if (!active) {
+      this._secondsLeft.set(null);
+      return;
+    }
+
+    const limit = this.gameSettings.actionTimeLimit();
+    if (!limit || limit <= 0) {
+      this._secondsLeft.set(null);
+      return;
+    }
+
+    this._secondsLeft.set(limit);
+
+    this.turnTimer = setInterval(() => {
+      const remaining = (this._secondsLeft() ?? 0) - 1;
+
+      if (remaining > 0) {
+        this._secondsLeft.set(remaining);
+        return;
+      }
+
+      this._secondsLeft.set(0);
+      this.restartTurnTimer(false);
+      this.autoAct();
+    }, 1000);
+  }
+
+  /** The action taken on the hero's behalf when their clock runs out. */
+  private autoAct(): void {
+    if (!this.canPlayerAct()) return;
+
+    if (this.canCheck()) {
+      this.check();
+    } else {
+      this.fold();
+    }
+  }
+
+  private clearTimers(): void {
+    if (this.revealTimer) {
+      clearTimeout(this.revealTimer);
+      this.revealTimer = null;
+    }
+    if (this.turnTimer) {
+      clearInterval(this.turnTimer);
+      this.turnTimer = null;
+    }
+    this._secondsLeft.set(null);
   }
 
   
@@ -459,33 +646,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   getPlayerStatus(player: Player): string {
     return this.store.getPlayerStatus(player);
-  }
-
-  getCardImagePath(card: { suit: string; value: string } | null | undefined): string {
-    if (!card || !card.suit || !card.value) {
-      return 'assets/cards/back.png';
-    }
-    const suitName = card.suit.toLowerCase();
-    const valueName = this.getCardValueName(card.value);
-    return `assets/cards/${valueName}_of_${suitName}.png`;
-  }
-
-  
-  getCardImage(card: { suit: string; value: string }): string {
-    return this.getCardImagePath(card);
-  }
-
-  getCardBackImage(): string {
-    return 'assets/cards/back.png';
-  }
-
-  private getCardValueName(value: string): string {
-    const valueNames: Record<string, string> = {
-      'TWO': '2', 'THREE': '3', 'FOUR': '4', 'FIVE': '5',
-      'SIX': '6', 'SEVEN': '7', 'EIGHT': '8', 'NINE': '9', 'TEN': '10',
-      'JACK': 'jack', 'QUEEN': 'queen', 'KING': 'king', 'ACE': 'ace'
-    };
-    return valueNames[value] || value.toLowerCase();
   }
 
   trackByPlayerId(index: number, player: Player): string {

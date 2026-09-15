@@ -36,17 +36,20 @@
 
 				<div class="board" data-cy="community-cards" role="region" aria-label="Community cards">
 					<div class="cards-container" data-cy="community-cards-container" role="list">
-						<div *ngFor="let card of communityCards(); let k = index; trackBy: trackByCommunityCard"
-							class="playing-card dealt"
-							[style.animation-delay.s]="0.08 * k"
+						<app-playing-card
+							*ngFor="let card of communityCards(); let k = index; trackBy: trackByCommunityCard"
+							[card]="card"
+							size="board"
+							[dealDelay]="0.08 * k"
+							[backColor]="cardBackColor()"
 							data-cy="community-card"
-							role="listitem">
-							<img [src]="getCardImage(card)" [alt]="card.value + ' of ' + card.suit" class="card-face" />
-						</div>
+							role="listitem"></app-playing-card>
 
-						<div *ngFor="let placeholder of placeholderCards(); trackBy: trackByCardIndex"
-							class="playing-card slot"
-							data-cy="card-placeholder"></div>
+						<app-playing-card
+							*ngFor="let placeholder of placeholderCards(); trackBy: trackByCardIndex"
+							[placeholder]="true"
+							size="board"
+							data-cy="card-placeholder"></app-playing-card>
 					</div>
 				</div>
 			</div>
@@ -64,19 +67,38 @@
 				[attr.aria-current]="isPlayerTurn(player) ? 'true' : null">
 
 				<!-- Hole cards sit above the pod: face up for you, face down for everyone else -->
-				<div class="hole-cards" data-cy="player-cards">
+				<div class="hole-cards" data-cy="player-cards"
+					[class.is-revealed]="isWinningCard(player)">
 					<ng-container *ngIf="isHero(player); else opponentCards">
-						<div *ngFor="let card of humanHand(); let j = index"
-							class="playing-card hero-card"
-							[style.animation-delay.s]="0.08 * j"
-							data-cy="hero-card">
-							<img [src]="getCardImage(card)" [alt]="card.value + ' of ' + card.suit" class="card-face" />
-						</div>
+						<app-playing-card *ngFor="let card of humanHand(); let j = index"
+							[card]="card"
+							size="hero"
+							[dealDelay]="0.08 * j"
+							[backColor]="cardBackColor()"
+							[highlight]="revealingWinner() && winnerName() === player.name"
+							data-cy="hero-card"></app-playing-card>
 					</ng-container>
+
+					<!-- An opponent's cards arrive empty unless the server released them at
+					     showdown, so backs are drawn from the count instead. -->
 					<ng-template #opponentCards>
 						<ng-container *ngIf="!player.folded">
-							<div class="playing-card mini back"></div>
-							<div class="playing-card mini back"></div>
+							<ng-container *ngIf="isFaceUp(player); else hiddenCards">
+								<app-playing-card *ngFor="let card of player.hand; let j = index"
+									[card]="card"
+									[faceUp]="true"
+									size="opponent"
+									[backColor]="cardBackColor()"
+									[highlight]="isWinningCard(player)"
+									data-cy="opponent-card"></app-playing-card>
+							</ng-container>
+							<ng-template #hiddenCards>
+								<app-playing-card *ngFor="let slot of hiddenCardSlots(player)"
+									[faceUp]="false"
+									size="opponent"
+									[backColor]="cardBackColor()"
+									data-cy="opponent-card-back"></app-playing-card>
+							</ng-template>
 						</ng-container>
 					</ng-template>
 				</div>
@@ -91,7 +113,12 @@
 						<span class="pod-name" data-cy="player-name">{{ player.name }}</span>
 						<span class="pod-chips" data-cy="player-chips">{{ player.chips | number }}</span>
 					</div>
-					<div class="turn-timer" *ngIf="isPlayerTurn(player)" data-cy="turn-indicator"></div>
+					<div class="turn-timer" *ngIf="isPlayerTurn(player)"
+						[style.animation-duration.s]="actionTimeLimit()" data-cy="turn-indicator">
+						<span class="turn-seconds" *ngIf="isHero(player) && secondsLeft() !== null"
+							[class.urgent]="(secondsLeft() ?? 0) <= 5"
+							data-cy="turn-seconds">{{ secondsLeft() }}</span>
+					</div>
 				</div>
 
 				<div class="bet-stack" *ngIf="player.betAmount > 0" data-cy="player-bet">
@@ -148,7 +175,7 @@
 		</ng-template>
 	</div>
 
-	<div class="showdown-actions" *ngIf="phase() === 'SHOWDOWN' && !showModal()" data-cy="showdown-actions">
+	<div class="showdown-actions" *ngIf="isGameFinished() && !showModal()" data-cy="showdown-actions">
 		<button class="act act-raise" (click)="openModal()" data-cy="show-results-btn" type="button">
 			Show Results
 		</button>
@@ -170,10 +197,17 @@
 				<div class="final-pot" *ngIf="potSize() > 0" data-cy="final-pot">
 					<strong>Final pot:</strong> {{ potSize() | number }}
 				</div>
+				<p class="table-broke" *ngIf="!canStartNextHand()" data-cy="table-broke">
+					Not enough players still have chips to deal another hand.
+				</p>
 			</div>
 			<div class="modal-footer" data-cy="modal-footer">
-				<button type="button" class="act act-check" (click)="startNewHand()" data-cy="next-hand-btn">Next Hand</button>
-				<button type="button" class="act act-raise" (click)="startNewGame()" data-cy="new-game-modal-btn">New Game</button>
+				<!-- Dealing on is only possible while two players still have chips; the
+				     server rejects it otherwise, which is what made this button look dead. -->
+				<button type="button" class="act act-check" (click)="startNewHand()"
+					*ngIf="canStartNextHand()" data-cy="next-hand-btn">Next Hand</button>
+				<button type="button" class="act act-raise" (click)="startNewGame()"
+					data-cy="new-game-modal-btn">New Game</button>
 				<button type="button" class="act act-ghost" (click)="goToLobby()" data-cy="back-to-lobby-btn">Lobby</button>
 			</div>
 		</div>

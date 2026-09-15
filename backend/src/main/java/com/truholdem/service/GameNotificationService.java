@@ -1,6 +1,7 @@
 package com.truholdem.service;
 
 import com.truholdem.model.GameUpdateType;
+import com.truholdem.dto.GameViewDto;
 import com.truholdem.dto.PlayerActionMessageDto;
 import com.truholdem.dto.ShowdownResult;
 import com.truholdem.dto.WebSocketGameUpdateMessage;
@@ -32,7 +33,7 @@ public class GameNotificationService {
 
         WebSocketGameUpdateMessage message = new WebSocketGameUpdateMessage(
             GameUpdateType.GAME_STATE,
-            game,
+            GameViewDto.forBroadcast(game),
             null,
             "Game state updated"
         );
@@ -58,7 +59,7 @@ public class GameNotificationService {
 
         WebSocketGameUpdateMessage message = new WebSocketGameUpdateMessage(
             GameUpdateType.PLAYER_ACTION,
-            game,
+            GameViewDto.forBroadcast(game),
             actionMessage,
             player.getName() + " performed " + action
         );
@@ -74,7 +75,7 @@ public class GameNotificationService {
 
         WebSocketGameUpdateMessage message = new WebSocketGameUpdateMessage(
             GameUpdateType.PHASE_CHANGE,
-            game,
+            GameViewDto.forBroadcast(game),
             null,
             "Phase changed to " + game.getPhase()
         );
@@ -90,7 +91,7 @@ public class GameNotificationService {
 
         WebSocketGameUpdateMessage message = new WebSocketGameUpdateMessage(
             GameUpdateType.SHOWDOWN,
-            game,
+            GameViewDto.forBroadcast(game),
             result,
             result.getMessage()
         );
@@ -106,7 +107,7 @@ public class GameNotificationService {
 
         WebSocketGameUpdateMessage message = new WebSocketGameUpdateMessage(
             GameUpdateType.GAME_ENDED,
-            game,
+            GameViewDto.forBroadcast(game),
             Map.of("winner", winnerName),
             "Game ended. Winner: " + winnerName
         );

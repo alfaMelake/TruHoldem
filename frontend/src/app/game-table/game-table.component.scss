@@ -87,9 +87,13 @@
 .felt {
   position: relative;
   // Landscape default: a wide oval, matching a real table's proportions.
-  width: min(88vw, 900px);
+  //
+  // The height limit is expressed as a width cap rather than `max-height`. With both a
+  // width and an aspect-ratio set, a max-height does not scale the oval down -- it
+  // flattens it, which is why the table appeared to change shape as the window resized.
+  // At 16:8 the height is half the width, so 86vh of width is 43vh of height.
+  width: min(88vw, 900px, 86vh);
   aspect-ratio: 16 / 8;
-  max-height: 43vh;
 }
 
 .felt-rail,
@@ -159,60 +163,12 @@
 }
 
 // ---------------------------------------------------------------- cards
+//
+// The card itself is drawn by app-playing-card, which owns its own sizing, faces and
+// flip. Only the arrangement of cards on the table belongs here.
 
-.playing-card {
-  width: clamp(38px, 5.2vw, 62px);
-  aspect-ratio: 5 / 7;
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
-  overflow: hidden;
-  flex: none;
-
-  .card-face {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-  }
-
-  &.dealt {
-    animation: deal-in 0.28s ease-out both;
-  }
-
-  // Empty board position before the flop/turn/river lands.
-  &.slot {
-    background: rgba(255, 255, 255, 0.06);
-    box-shadow: none;
-    border: 1px dashed rgba(255, 255, 255, 0.18);
-  }
-
-  // Opponents' face-down cards. The bundled back.png is pale grey, so the red
-  // patterned back from the reference is drawn here instead.
-  &.back {
-    background:
-      repeating-linear-gradient(45deg, #a01b2c 0 4px, #7d1322 4px 8px);
-    border: 2px solid #fff;
-  }
-
-  &.mini {
-    width: clamp(22px, 2.8vw, 34px);
-    border-radius: 4px;
-  }
-}
-
-@keyframes deal-in {
-  from { opacity: 0; transform: translateY(-12px) scale(0.9); }
-  to   { opacity: 1; transform: none; }
-}
-
-// Hero's hole cards: larger than opponents' and fanned like a held pair.
-.hero-card {
-  width: clamp(46px, 5.6vw, 64px);
-  animation: deal-in 0.3s ease-out both;
-
-  &:first-child { transform: rotate(-7deg); }
-  &:last-child  { transform: rotate(7deg); margin-left: -14px; }
+.board .cards-container app-playing-card:not(:last-child) {
+  margin-right: 0;
 }
 
 // ---------------------------------------------------------------- seats
@@ -289,7 +245,35 @@
   border-radius: 2px;
   background: var(--fold);
   transform-origin: left center;
-  animation: timer-drain 20s linear forwards;
+  // Duration is bound from the limit set in Settings, so the bar empties exactly as the
+  // clock runs out instead of on a hardcoded 20s that matched nothing.
+  animation: timer-drain linear forwards;
+}
+
+.turn-seconds {
+  position: absolute;
+  right: 0;
+  bottom: 6px;
+  min-width: 1.35rem;
+  padding: 0.05rem 0.3rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: #fff;
+
+  &.urgent {
+    background: var(--fold);
+    animation: urgent-pulse 0.6s ease-in-out infinite;
+  }
+}
+
+@keyframes urgent-pulse {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.14); }
 }
 
 @keyframes timer-drain {
@@ -325,6 +309,20 @@
   // Tuck the cards behind the top edge of the pod, as on a real client.
   margin-bottom: -10px;
   min-height: 1px;
+}
+
+// The hero's pair is fanned like a held hand. Opponents' cards sit square, so a
+// revealed winner reads as cards on the felt rather than cards in someone's grip.
+.seat.hero .hole-cards app-playing-card {
+  &:first-child { transform: rotate(-7deg); }
+  &:last-child  { transform: rotate(7deg); margin-left: -8px; }
+}
+
+// Lift the winning hand clear of the pod while it is being shown.
+.hole-cards.is-revealed {
+  margin-bottom: 0;
+  transform: translateY(-6px);
+  transition: transform 0.35s ease-out;
 }
 
 .bet-stack {
@@ -589,17 +587,29 @@
   .act { flex: 1; min-width: 0; padding: 0.6rem 0.5rem; font-size: 0.9rem; }
 }
 
-// ---------------------------------------------------------------- portrait
+// ---------------------------------------------------------------- vertical
 //
-// On a screen taller than it is wide the wide oval would leave the felt tiny, so
-// the table stands up: the oval becomes vertical, seats run down the long sides,
-// and the action buttons go full-width within thumb reach.
+// The table has exactly two shapes and one thing decides between them: viewport width.
+//
+// It used to also switch on `orientation: portrait`, which meant a desktop window that
+// was merely short -- wider than it was tall by only a little -- would stand the table
+// up mid-drag. Width alone gives a single, predictable threshold: a wide oval above it,
+// a vertical oval below it, and nothing in between.
 
-@media (orientation: portrait), (max-width: 820px) {
+@media (max-width: 900px) {
   .felt {
-    width: min(92vw, 520px);
+    // Narrower than the viewport so the seat pods on the long sides sit inside the
+    // screen with clear background either side, instead of hanging off the edges.
+    //
+    // Height is capped through the width for the same reason as the landscape oval.
+    // At 9:15 the height is 1.667x the width, so 40vh of width is ~67vh of height.
+    width: min(78vw, 460px, 40vh);
     aspect-ratio: 9 / 15;
-    max-height: 68vh;
+  }
+
+  .table-area {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
   }
 
   .seat-0 { left: 50%; top: 100%; }
@@ -631,8 +641,11 @@
 
   .board .cards-container { gap: 0.25rem; }
 
-  .playing-card { width: clamp(34px, 11vw, 48px); }
-  .hero-cards .hero-card { width: clamp(46px, 15vw, 64px); }
+  // Cards size themselves off --card-width, so the vertical table only has to say how
+  // big each role should be here.
+  app-playing-card.size-board    { --card-width: clamp(32px, 9.5vw, 46px); }
+  app-playing-card.size-hero     { --card-width: clamp(42px, 13vw, 58px); }
+  app-playing-card.size-opponent { --card-width: clamp(22px, 6.5vw, 32px); }
 
   .pod { min-width: 88px; padding-right: 0.5rem; }
   .pod-name { max-width: 68px; font-size: 0.7rem; }
@@ -655,12 +668,32 @@
   }
 }
 
+// Very small phones. The side pods sit outside the felt's edge, so below roughly 380px
+// the oval has to give up a little more width or those pods run past the screen.
+@media (max-width: 380px) {
+  .felt {
+    width: min(70vw, 460px, 40vh);
+  }
+
+  .pod {
+    min-width: 72px;
+    padding-right: 0.35rem;
+  }
+
+  .pod-name { max-width: 52px; }
+
+  .avatar { width: 22px; height: 22px; font-size: 0.68rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .playing-card.dealt,
-  .hero-cards .hero-card,
   .turn-timer,
+  .turn-seconds.urgent,
   .spinner,
   .spinner-small {
     animation: none;
+  }
+
+  .hole-cards.is-revealed {
+    transition: none;
   }
 }

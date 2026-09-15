@@ -1,5 +1,7 @@
 package com.truholdem.controller;
 
+import com.truholdem.dto.ErrorResponse;
+import com.truholdem.dto.GameViewDto;
 import com.truholdem.dto.ShowdownResult;
 import com.truholdem.model.*;
 import com.truholdem.service.PokerGameService;
@@ -31,7 +33,7 @@ public class LegacyPokerController {
 
     @PostMapping("/start")
     @Operation(summary = "Start a new game", description = "Creates a new poker game with the provided players")
-    public ResponseEntity<Game> startGame(@RequestBody List<PlayerInfo> playersInfo) {
+    public ResponseEntity<GameViewDto> startGame(@RequestBody List<PlayerInfo> playersInfo) {
         logger.info("Starting new game with {} players", playersInfo.size());
 
         
@@ -42,18 +44,18 @@ public class LegacyPokerController {
         Game game = pokerGameService.createNewGame(playersInfo);
         currentGameId = game.getId();
 
-        return ResponseEntity.ok(game);
+        return ResponseEntity.ok(GameViewDto.forGuest(game));
     }
 
     @GetMapping("/status")
     @Operation(summary = "Get current game status", description = "Returns the current game state")
-    public ResponseEntity<Game> getGameStatus() {
+    public ResponseEntity<GameViewDto> getGameStatus() {
         if (currentGameId == null) {
             return ResponseEntity.notFound().build();
         }
 
         return pokerGameService.getGame(currentGameId)
-                .map(ResponseEntity::ok)
+                .map(game -> ResponseEntity.ok(GameViewDto.forGuest(game)))
                 .orElse(ResponseEntity.notFound().build());
     }
 
@@ -142,17 +144,18 @@ public class LegacyPokerController {
 
     @PostMapping("/bot-action/{botId}")
     @Operation(summary = "Execute bot action", description = "Triggers the AI to make a decision")
-    public ResponseEntity<Game> botAction(@PathVariable UUID botId) {
+    public ResponseEntity<?> botAction(@PathVariable UUID botId) {
         if (currentGameId == null) {
             return ResponseEntity.badRequest().build();
         }
 
         try {
             Game game = pokerGameService.executeBotAction(currentGameId, botId);
-            return ResponseEntity.ok(game);
+            return ResponseEntity.ok(GameViewDto.forGuest(game));
         } catch (Exception e) {
             logger.error("Error during bot action", e);
-            return ResponseEntity.badRequest().build();
+            return ResponseEntity.badRequest()
+                    .body(new ErrorResponse("BOT_ACTION_FAILED", e.getMessage()));
         }
     }
 
@@ -191,17 +194,24 @@ public class LegacyPokerController {
 
     @PostMapping("/new-match")
     @Operation(summary = "Start new match", description = "Starts a new hand with existing players")
-    public ResponseEntity<Game> newMatch() {
+    public ResponseEntity<?> newMatch() {
         if (currentGameId == null) {
-            return ResponseEntity.badRequest().build();
+            // Reaching here means the game was reset -- there is nothing to deal on to, so
+            // the client needs to start a fresh one rather than retry.
+            return ResponseEntity.badRequest()
+                    .body(new ErrorResponse("NO_ACTIVE_GAME", "No active game. Start a new game first."));
         }
 
         try {
             Game game = pokerGameService.startNewHand(currentGameId);
-            return ResponseEntity.ok(game);
+            return ResponseEntity.ok(GameViewDto.forGuest(game));
         } catch (Exception e) {
-            logger.error("Error starting new match", e);
-            return ResponseEntity.badRequest().build();
+            // An empty 400 here read as "nothing happened" in the UI. The common cause is
+            // a busted table -- fewer than two players still hold chips -- and the client
+            // needs to know that so it can offer a new game instead of the next hand.
+            logger.warn("Cannot start new match: {}", e.getMessage());
+            return ResponseEntity.badRequest()
+                    .body(new ErrorResponse("CANNOT_START_HAND", e.getMessage()));
         }
     }
 

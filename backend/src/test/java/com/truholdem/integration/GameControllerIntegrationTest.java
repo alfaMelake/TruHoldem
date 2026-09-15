@@ -1,6 +1,9 @@
 package com.truholdem.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -115,15 +118,34 @@ class GameControllerIntegrationTest {
                 @Test
                 @DisplayName("Should deal 2 hole cards to each player")
                 void shouldDealHoleCards() throws Exception {
+                        // The response no longer carries other players' cards, so the deal is
+                        // asserted through the card count the view does expose.
+                        mockMvc.perform(post(BASE_URL + "/start")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(objectMapper.writeValueAsString(testPlayers)))
+                                        .andExpect(status().isCreated())
+                                        .andExpect(jsonPath("$.players[*].cardCount",
+                                                        everyItem(equalTo(2))));
+                }
+
+                @Test
+                @DisplayName("Should not expose other players' hole cards or the deck")
+                void shouldNotExposeHiddenCards() throws Exception {
                         MvcResult result = mockMvc.perform(post(BASE_URL + "/start")
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(objectMapper.writeValueAsString(testPlayers)))
                                         .andExpect(status().isCreated())
+                                        // Nobody is showing down on the first deal, so no hand is
+                                        // released and the undealt deck is absent entirely.
+                                        .andExpect(jsonPath("$.players[*].hand", everyItem(empty())))
+                                        .andExpect(jsonPath("$.players[*].revealed",
+                                                        everyItem(equalTo(false))))
+                                        .andExpect(jsonPath("$.deck").doesNotExist())
                                         .andReturn();
 
-                        Game game = objectMapper.readValue(result.getResponse().getContentAsString(), Game.class);
-                        for (Player p : game.getPlayers())
-                                assertThat(p.getHand()).hasSize(2);
+                        // Belt and braces: no card value may appear anywhere in the payload.
+                        assertThat(result.getResponse().getContentAsString())
+                                        .doesNotContain("\"suit\"");
                 }
 
                 @Test

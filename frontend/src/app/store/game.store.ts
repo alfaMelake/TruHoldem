@@ -353,6 +353,28 @@ export class GameStore extends ComponentStore<GameStoreState> {
     game => game?.winningHandDescription
   );
 
+  /**
+   * Whether the table can deal another hand on the current stacks.
+   *
+   * The server refuses `/new-match` once fewer than two players still hold chips, and
+   * used to do so with an empty 400 -- so "Next Hand" appeared to do nothing at exactly
+   * the moment a player busted. Knowing this up front lets the result popup offer a new
+   * game instead of an action that cannot succeed.
+   */
+  readonly canStartNextHand$ = this.select(
+    this.players$,
+    players => players.filter(p => p.chips > 0).length >= 2
+  );
+
+  /**
+   * Whether the hand was contested to the end. When everyone folds to the winner there
+   * is no showdown and no hand is shown, exactly as at a real table.
+   */
+  readonly wentToShowdown$ = this.select(
+    this.players$,
+    players => players.filter(p => !p.folded).length >= 2
+  );
+
   
   readonly activeBots$ = this.select(
     this.players$,
@@ -455,6 +477,40 @@ export class GameStore extends ComponentStore<GameStoreState> {
     error: null,
     isLoading: false
   }));
+
+  /**
+   * Applies a state pushed over the table's WebSocket topic.
+   *
+   * That topic has many subscribers and so carries no private hands: every seat arrives
+   * with an empty `hand`. Applying it verbatim would blank out your own hole cards on
+   * every opponent action. Your two cards cannot change within a hand, so they are
+   * carried across from the state already held, as are any cards a showdown has already
+   * revealed. A new hand number means new cards, and nothing is carried over.
+   */
+  readonly setGameFromBroadcast = this.updater((state, incoming: Game | null) => {
+    const previous = state.game;
+
+    if (!incoming || !previous || incoming.handNumber !== previous.handNumber) {
+      return { ...state, game: incoming, error: null, isLoading: false };
+    }
+
+    // Same reasoning as the per-player spread below: `Game` is a class, but what the
+    // store holds is always deserialized JSON without its methods.
+    const merged = {
+      ...incoming,
+      players: incoming.players.map(player => {
+        if (player.hand?.length) {
+          return player;
+        }
+        const known = previous.players.find(p => p.id === player.id);
+        // Players arrive as deserialized JSON, so `Player`'s methods are never present
+        // at runtime and spreading loses nothing the store relies on.
+        return known?.hand?.length ? ({ ...player, hand: known.hand } as Player) : player;
+      })
+    } as Game;
+
+    return { ...state, game: merged, error: null, isLoading: false };
+  });
 
   
   readonly setLoading = this.updater((state, isLoading: boolean) => ({
@@ -628,6 +684,39 @@ export class GameStore extends ComponentStore<GameStoreState> {
                 }
               }
             },
+            (error: HttpErrorResponse) => this.handleError(error)
+          )
+        )
+      )
+    )
+  );
+
+  /**
+   * Resets every stack to its starting size and deals hand one with the same players.
+   *
+   * Distinct from {@link startNewHand}, which continues on the current stacks. The two
+   * used to be the same call, so the popup's "New Game" button silently did whatever
+   * "Next Hand" did -- including failing once the table was busted, which is precisely
+   * when someone reaches for a new game.
+   */
+  readonly startNewGame = this.effect<PlayerInfo[] | void>(trigger$ =>
+    trigger$.pipe(
+      tap(() => {
+        this.setLoading(true);
+        this.clearError();
+      }),
+      switchMap(players =>
+        this.http.post(`${this.apiUrl}/reset`, {}, { responseType: 'text' }).pipe(
+          // The reset drops the server's current game, so the fresh game has to be
+          // created from the same player list rather than continuing the old one.
+          switchMap(() => {
+            this.clearHistory();
+            this.clearLastAction();
+            this.startGame(players || undefined);
+            return EMPTY;
+          }),
+          tapResponse(
+            () => undefined,
             (error: HttpErrorResponse) => this.handleError(error)
           )
         )
