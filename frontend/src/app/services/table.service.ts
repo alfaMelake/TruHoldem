@@ -1,0 +1,72 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { environment } from '../../environments/environment';
+
+/** Lobby-sized view of a table, mirroring the backend TableSummary DTO. */
+export interface TableSummary {
+  id: string;
+  name: string;
+  status: 'WAITING' | 'RUNNING' | 'CLOSED';
+  seatedPlayers: number;
+  maxSeats: number;
+  openSeats: number;
+  joinable: boolean;
+  smallBlind: number;
+  bigBlind: number;
+  handNumber: number;
+  currentPot: number;
+  createdAt: string;
+  playerNames: string[];
+}
+
+export interface CreateTableRequest {
+  name: string;
+  maxSeats: number;
+  smallBlind: number;
+  bigBlind: number;
+}
+
+export interface JoinTableRequest {
+  playerName: string;
+  startingChips: number;
+  isBot?: boolean;
+}
+
+/**
+ * Lobby API: list the tables that exist and sit down at one.
+ *
+ * These endpoints live under /v1 and require authentication - a seat is bound to the
+ * signed-in user so only its owner can act on it.
+ */
+@Injectable({ providedIn: 'root' })
+export class TableService {
+  private readonly http = inject(HttpClient);
+  private readonly API_URL = `${environment.apiUrl}/v1/poker/tables`;
+
+  listTables(): Observable<TableSummary[]> {
+    return this.http.get<TableSummary[]>(this.API_URL);
+  }
+
+  createTable(request: CreateTableRequest): Observable<TableSummary> {
+    return this.http.post<TableSummary>(this.API_URL, request);
+  }
+
+  /** Takes a free seat. Joining a table mid-hand seats you for the next hand. */
+  joinTable(tableId: string, request: JoinTableRequest): Observable<unknown> {
+    return this.http.post(`${this.API_URL}/${tableId}/join`, request);
+  }
+
+  leaveTable(tableId: string, playerId: string): Observable<unknown> {
+    return this.http.post(`${this.API_URL}/${tableId}/leave/${playerId}`, {});
+  }
+
+  /** Deals the first hand. Requires at least two seated players. */
+  startHand(tableId: string): Observable<unknown> {
+    return this.http.post(`${this.API_URL}/${tableId}/start`, {});
+  }
+
+  getTable(tableId: string): Observable<unknown> {
+    return this.http.get(`${this.API_URL}/${tableId}`);
+  }
+}

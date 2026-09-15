@@ -164,6 +164,17 @@ public class GameAuthorizationService {
     }
 
     /**
+     * UUID of the signed-in user, or empty when the caller is a guest.
+     *
+     * <p>Used when seating a player so the seat can be bound to its owner; guests get a
+     * seat with no owner, which {@link #validatePlayerAction} treats as unowned.
+     */
+    public java.util.Optional<UUID> getCurrentUserId() {
+        User user = getCurrentUser();
+        return user == null ? java.util.Optional.empty() : java.util.Optional.ofNullable(user.getId());
+    }
+
+    /**
      * Gets the current authenticated user.
      */
     private User getCurrentUser() {

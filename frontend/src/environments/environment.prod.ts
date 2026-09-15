@@ -1,7 +1,7 @@
 export const environment = {
   production: true,
   apiUrl: '/api',
-  wsUrl: '/ws',
+  wsUrl: '/api/ws',
 
   // OAuth2 URLs
   googleOAuthUrl: '/api/auth/oauth2/authorize/google',

@@ -584,6 +584,29 @@ export class GameStore extends ComponentStore<GameStoreState> {
   );
 
   
+  /**
+   * Loads one specific multiplayer table by id.
+   *
+   * refreshGame() hits the legacy /status endpoint, which serves a single global
+   * game and cannot address a particular table. Joined tables are addressed by id.
+   */
+  readonly loadTable = this.effect<string>(tableId$ =>
+    tableId$.pipe(
+      tap(() => this.setLoading(true)),
+      switchMap(tableId =>
+        this.http.get<Game>(`${environment.apiUrl}/v1/poker/tables/${tableId}`).pipe(
+          tapResponse(
+            game => {
+              this.setGame(game);
+              this.addToHistory(game);
+            },
+            (error: HttpErrorResponse) => this.handleError(error)
+          )
+        )
+      )
+    )
+  );
+
   readonly startNewHand = this.effect<void>(trigger$ =>
     trigger$.pipe(
       tap(() => this.setLoading(true)),

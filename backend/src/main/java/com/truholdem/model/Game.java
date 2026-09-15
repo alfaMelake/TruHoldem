@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -42,6 +44,8 @@ import jakarta.persistence.Version;
 })
 public class Game {
 
+    public static final int DEFAULT_MAX_SEATS = 6;
+
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
@@ -49,6 +53,24 @@ public class Game {
     @Version
     @JsonIgnore
     private Long version;
+
+    /**
+     * Table identity and lifecycle.
+     *
+     * <p>A Game used to exist only from the moment cards were dealt, which left no window
+     * for a second player to sit down. These fields let a table exist in {@link TableStatus#WAITING}
+     * while players join, before the first hand is dealt.
+     */
+    private String name;
+
+    // A DB-level default is required so this column can be added to a table that
+    // already holds rows: a primitive int maps to NOT NULL, and Postgres rejects
+    // adding a NOT NULL column to existing rows without one.
+    @Column(columnDefinition = "integer not null default " + DEFAULT_MAX_SEATS)
+    private int maxSeats = DEFAULT_MAX_SEATS;
+
+    @Enumerated(EnumType.STRING)
+    private TableStatus tableStatus = TableStatus.WAITING;
 
     @Column(updatable = false)
     private Instant createdAt;
@@ -163,6 +185,59 @@ public class Game {
     public void addPlayer(Player player) {
         players.add(player);
         player.setGame(this);
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public int getMaxSeats() {
+        return maxSeats;
+    }
+
+    public void setMaxSeats(int maxSeats) {
+        this.maxSeats = maxSeats;
+    }
+
+    public TableStatus getTableStatus() {
+        return tableStatus;
+    }
+
+    public void setTableStatus(TableStatus tableStatus) {
+        this.tableStatus = tableStatus;
+    }
+
+    /** Seats still free at this table. */
+    @JsonProperty("openSeats")
+    public int getOpenSeats() {
+        return Math.max(0, maxSeats - players.size());
+    }
+
+    /** True when someone may still sit down here. */
+    @JsonProperty("joinable")
+    public boolean isJoinable() {
+        return tableStatus != TableStatus.CLOSED && getOpenSeats() > 0;
+    }
+
+    /**
+     * Lowest seat index not already taken, or empty when the table is full.
+     * Seats are not necessarily contiguous once players leave, so this scans for a gap
+     * rather than using the player count.
+     */
+    public Optional<Integer> findFreeSeat() {
+        Set<Integer> taken = players.stream()
+                .map(Player::getSeatPosition)
+                .collect(Collectors.toSet());
+        for (int seat = 0; seat < maxSeats; seat++) {
+            if (!taken.contains(seat)) {
+                return Optional.of(seat);
+            }
+        }
+        return Optional.empty();
     }
 
     public List<Card> getCommunityCards() {

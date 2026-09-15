@@ -1,0 +1,113 @@
+<div class="poker-room">
+  <header class="room-header">
+    <div>
+      <h1>Poker Room</h1>
+      <p class="subtitle">Take a seat at any open table and play against real players.</p>
+    </div>
+    <button class="btn-primary" (click)="showCreate.set(!showCreate())" data-cy="new-table-btn">
+      {{ showCreate() ? 'Cancel' : '+ New Table' }}
+    </button>
+  </header>
+
+  @if (error()) {
+    <div class="alert" role="alert" data-cy="table-error">
+      <span>{{ error() }}</span>
+      @if (needsSignIn()) {
+        <button class="btn-primary" (click)="goToSignIn()" data-cy="signin-btn">Sign in</button>
+      }
+    </div>
+  }
+
+  @if (showCreate()) {
+    <section class="create-panel" data-cy="create-table-panel">
+      <h2>Create a table</h2>
+      <div class="create-grid">
+        <label>
+          <span>Table name</span>
+          <input type="text" [(ngModel)]="newTable.name" placeholder="e.g. Addis High Roller" maxlength="50" />
+        </label>
+        <label>
+          <span>Seats</span>
+          <select [(ngModel)]="newTable.maxSeats">
+            @for (seats of seatOptions; track seats) {
+              <option [ngValue]="seats">{{ seats }}-handed</option>
+            }
+          </select>
+        </label>
+        <label>
+          <span>Small blind</span>
+          <input type="number" [(ngModel)]="newTable.smallBlind" min="1" />
+        </label>
+        <label>
+          <span>Big blind</span>
+          <input type="number" [(ngModel)]="newTable.bigBlind" min="2" />
+        </label>
+      </div>
+      <button class="btn-primary" (click)="createTable()" data-cy="confirm-create-btn">
+        Create &amp; sit down
+      </button>
+    </section>
+  }
+
+  <div class="buyin-row">
+    <label>
+      <span>Your buy-in</span>
+      <input type="number" [(ngModel)]="buyIn" min="1" step="100" data-cy="buyin-input" />
+    </label>
+    <span class="seat-as">Sitting as <strong>{{ playerName }}</strong></span>
+  </div>
+
+  @if (loading()) {
+    <div class="empty">Loading tables…</div>
+  } @else if (tables().length === 0) {
+    <div class="empty" data-cy="no-tables">
+      <p>No tables yet.</p>
+      <p class="muted">Create one and invite someone to join you.</p>
+    </div>
+  } @else {
+    <div class="table-grid">
+      @for (table of tables(); track trackById($index, table)) {
+        <article class="table-card" [class.running]="table.status === 'RUNNING'" data-cy="table-card">
+          <div class="card-top">
+            <h3>{{ table.name }}</h3>
+            <span class="status-pill" [class.live]="table.status === 'RUNNING'">
+              {{ table.status === 'RUNNING' ? 'In play' : 'Waiting' }}
+            </span>
+          </div>
+
+          <dl class="stats">
+            <div><dt>Blinds</dt><dd>{{ table.smallBlind }} / {{ table.bigBlind }}</dd></div>
+            <div><dt>Seats</dt><dd>{{ table.seatedPlayers }} / {{ table.maxSeats }}</dd></div>
+            <div><dt>Pot</dt><dd>{{ table.currentPot | number }}</dd></div>
+          </dl>
+
+          <div class="seats" [attr.aria-label]="table.seatedPlayers + ' of ' + table.maxSeats + ' seats taken'">
+            @for (seat of [].constructor(table.maxSeats); track $index) {
+              <span class="seat" [class.taken]="$index < table.seatedPlayers"></span>
+            }
+          </div>
+
+          @if (table.playerNames.length) {
+            <p class="players">{{ table.playerNames.join(', ') }}</p>
+          } @else {
+            <p class="players muted">Empty table</p>
+          }
+
+          @if (isSeated(table)) {
+            <button class="btn-secondary" (click)="openTable(table)" data-cy="open-table-btn">
+              Return to table
+            </button>
+          } @else {
+            <button
+              class="btn-primary"
+              [disabled]="!table.joinable || busyTableId() === table.id"
+              (click)="join(table)"
+              data-cy="join-table-btn">
+              {{ busyTableId() === table.id ? 'Joining…' : (table.joinable ? 'Take a seat' : 'Table full') }}
+            </button>
+          }
+        </article>
+      }
+    </div>
+  }
+</div>

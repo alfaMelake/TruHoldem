@@ -1,4 +1,4 @@
-import { NgFor, NgIf } from '@angular/common';
+import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
 import {
   Component,
   OnInit,
@@ -8,7 +8,7 @@ import {
   computed,
   ChangeDetectionStrategy,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Subject, takeUntil, filter, tap } from 'rxjs';
 
@@ -17,6 +17,7 @@ import { RaiseInputComponent } from '../raise-input/raise-input.component';
 import { PlayerService } from '../services/player.service';
 import { UiStateService } from '../services/ui-state.service';
 import { SoundService } from '../services/sound.service';
+import { WebSocketService } from '../services/websocket.service';
 import { GameStore, GameViewModel, PlayerInfo } from '../store/game.store';
 
 
@@ -25,7 +26,7 @@ import { GameStore, GameViewModel, PlayerInfo } from '../store/game.store';
   standalone: true,
   templateUrl: './game-table.component.html',
   styleUrls: ['./game-table.component.scss'],
-  imports: [NgFor, NgIf, RaiseInputComponent],
+  imports: [NgFor, NgIf, NgClass, DecimalPipe, RaiseInputComponent],
   providers: [GameStore], 
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -39,6 +40,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private readonly playerService = inject(PlayerService);
   private readonly soundService = inject(SoundService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly websocket = inject(WebSocketService);
 
   private readonly destroy$ = new Subject<void>();
 
@@ -118,7 +121,30 @@ export class GameTableComponent implements OnInit, OnDestroy {
     );
   });
 
-  
+  /**
+   * Players in display order, rotated so the viewer is always at the bottom of the
+   * table. Every real poker client does this: you look at your own seat head-on and
+   * read opponents around you, rather than hunting for yourself among the seats.
+   */
+  readonly seatedPlayers = computed(() => {
+    const players = this.sortedPlayers();
+    if (players.length === 0) return [];
+
+    const me = this.humanPlayer();
+    const myIndex = me ? players.findIndex((p) => p.id === me.id) : -1;
+    if (myIndex <= 0) return players;
+
+    return [...players.slice(myIndex), ...players.slice(0, myIndex)];
+  });
+
+  /** Number of seats the felt is laid out for, used to pick a seat-ring layout. */
+  readonly seatCount = computed(() => Math.max(this.seatedPlayers().length, 2));
+
+  isHero(player: { id?: string }): boolean {
+    return !!player?.id && player.id === this.humanPlayer()?.id;
+  }
+
+
   readonly isFolded = computed(() => this.humanPlayer()?.folded ?? false);
 
   
@@ -149,6 +175,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.tableId) {
+      this.websocket.unsubscribeFromGame();
+      this.websocket.disconnect();
+    }
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -157,9 +187,22 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
   
 
+  /** Set when this page was opened for a specific multiplayer table. */
+  private tableId: string | null = null;
+
   private initializeGame(): void {
+    // Arriving from the poker room carries the table to open; without it this is
+    // the single-player flow, which creates a fresh game against bots.
+    this.tableId = this.route.snapshot.queryParamMap.get('tableId');
+
+    if (this.tableId) {
+      this.store.loadTable(this.tableId);
+      this.connectToTable(this.tableId);
+      return;
+    }
+
     const registeredPlayers = this.playerService.getPlayers();
-    
+
     if (registeredPlayers && registeredPlayers.length > 0) {
       const playerInfos: PlayerInfo[] = registeredPlayers.map(p => ({
         name: p.name,
@@ -170,6 +213,31 @@ export class GameTableComponent implements OnInit, OnDestroy {
     } else {
       this.store.startGame();
     }
+  }
+
+  /**
+   * Joins the live feed for a table so the other players' actions appear as they
+   * happen instead of only when this client next polls.
+   */
+  private connectToTable(tableId: string): void {
+    this.websocket.connect();
+
+    // Subscribe once the socket is actually up; subscribing earlier is a no-op.
+    this.websocket.connectionStatus$
+      .pipe(takeUntil(this.destroy$), filter(connected => connected))
+      .subscribe(() => this.websocket.subscribeToGame(tableId));
+
+    // The broadcast carries the new state, so apply it directly rather than
+    // spending a round trip re-fetching what we were just told.
+    this.websocket.gameUpdates$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(update => {
+        if (update.gameState) {
+          this.store.setGame(update.gameState);
+        } else {
+          this.store.loadTable(tableId);
+        }
+      });
   }
 
   private setupSideEffects(): void {

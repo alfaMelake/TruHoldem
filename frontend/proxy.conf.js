@@ -26,6 +26,8 @@ module.exports = {
     "target": `http://localhost:${BACKEND_PORT}`,
     "secure": false,
     "changeOrigin": true,
+    // The STOMP endpoint is /api/ws, so this rule has to pass upgrades through.
+    "ws": true,
     "logLevel": "debug"
   },
   "/ws": {

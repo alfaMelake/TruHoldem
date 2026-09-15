@@ -4,11 +4,12 @@ import { AuthService } from './auth.service';
 import { Game } from '../model/game';
 import { environment } from '../../environments/environment';
 
-// External globals from SockJS/STOMP libraries - type definitions not available
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-declare const SockJS: any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-declare const Stomp: any;
+// The service previously relied on SockJS/Stomp being present as globals from
+// <script> tags. Nothing ever loaded them, so connect() threw "SockJS is not
+// defined" and the whole real-time layer was dead. @stomp/stompjs is a proper
+// dependency and talks to the backend's native /ws endpoint, so no SockJS shim
+// is needed.
+import { Client, IFrame, StompSubscription } from '@stomp/stompjs';
 
 
 
@@ -24,7 +25,13 @@ export enum ConnectionState {
 
 export interface GameUpdateMessage {
   type: string;
+  /**
+   * The backend's WebSocketGameUpdateMessage record names this field `game`.
+   * It is normalised to `gameState` on arrival so consumers have one shape to
+   * read; both are populated for safety.
+   */
   gameState: Game | null;
+  game?: Game | null;
   action?: PlayerActionMessage | null;
   message: string;
   timestamp?: number;
@@ -83,13 +90,13 @@ export class WebSocketService {
   
   
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private stompClient: any = null;
+  private stompClient: Client | null = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private gameSubscription: any = null;
+  private gameSubscription: StompSubscription | null = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private userQueueSubscription: any = null;
+  private userQueueSubscription: StompSubscription | null = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private stateRecoverySubscription: any = null;
+  private stateRecoverySubscription: StompSubscription | null = null;
 
   
   
@@ -150,6 +157,23 @@ export class WebSocketService {
   
 
   
+  /**
+   * Absolute ws:// URL for the STOMP broker.
+   *
+   * environment.wsUrl is a relative path ('/ws') so the Angular dev-server proxy can
+   * forward it, but brokerURL needs a full URL. Derived from the page origin, which
+   * keeps it correct behind the dev proxy and in production alike.
+   */
+  private resolveBrokerUrl(): string {
+    const configured = this.WEBSOCKET_URL;
+    if (configured.startsWith('ws://') || configured.startsWith('wss://')) {
+      return configured;
+    }
+    const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const path = configured.startsWith('/') ? configured : `/${configured}`;
+    return `${scheme}//${window.location.host}${path}`;
+  }
+
   connect(): void {
     if (this.connectionState() === ConnectionState.CONNECTED ||
         this.connectionState() === ConnectionState.CONNECTING) {
@@ -167,28 +191,22 @@ export class WebSocketService {
     console.log(`[WebSocket] Connecting to ${this.WEBSOCKET_URL}`);
 
     try {
-      const socket = new SockJS(this.WEBSOCKET_URL);
-      this.stompClient = Stomp.over(socket);
-      
-      
-      if (environment.production) {
-        this.stompClient.debug = null;
-      }
+      this.stompClient = new Client({
+        brokerURL: this.resolveBrokerUrl(),
+        connectHeaders: { Authorization: `Bearer ${token}` },
+        // The library reconnects on its own; this service also has its own
+        // backoff, so leave the built-in one off to avoid two competing loops.
+        reconnectDelay: 0,
+        heartbeatIncoming: 10000,
+        heartbeatOutgoing: 10000,
+        debug: environment.production ? () => undefined : (msg: string) => console.debug('[STOMP]', msg),
+        onConnect: (frame: IFrame) => this.onConnected(frame),
+        onStompError: (frame: IFrame) => this.onConnectionError(frame),
+        onWebSocketError: (event: Event) => this.onConnectionError(event),
+        onWebSocketClose: () => this.onDisconnected(),
+      });
 
-      const headers = {
-        'Authorization': `Bearer ${token}`
-      };
-
-      this.stompClient.connect(
-        headers,
-        (frame: unknown) => this.onConnected(frame),
-        (error: unknown) => this.onConnectionError(error)
-      );
-
-      
-      if (this.stompClient.ws) {
-        this.stompClient.ws.onclose = () => this.onDisconnected();
-      }
+      this.stompClient.activate();
 
     } catch (error: unknown) {
       console.error('[WebSocket] Failed to create connection:', error);
@@ -206,9 +224,8 @@ export class WebSocketService {
         this.cleanupSubscriptions();
         
         if (this.stompClient.connected) {
-          this.stompClient.disconnect(() => {
-            console.log('[WebSocket] Disconnected gracefully');
-          });
+          void this.stompClient.deactivate();
+          console.log('[WebSocket] Disconnected gracefully');
         }
       } catch (e) {
         console.warn('[WebSocket] Error during disconnect:', e);
@@ -392,6 +409,11 @@ export class WebSocketService {
     try {
       const gameUpdate: GameUpdateMessage = JSON.parse(message.body);
 
+      // The wire format calls it `game`; normalise before anything reads it.
+      if (!gameUpdate.gameState && gameUpdate.game) {
+        gameUpdate.gameState = gameUpdate.game;
+      }
+
 
       if (gameUpdate.sequenceNumber !== undefined) {
         const lastSequence = this.lastEventSequence();
@@ -474,11 +496,10 @@ export class WebSocketService {
     console.log('[WebSocket] Requesting state recovery:', request);
 
     try {
-      this.stompClient.send(
-        '/app/reconnect',
-        {},
-        JSON.stringify(request)
-      );
+      this.stompClient.publish({
+        destination: '/app/reconnect',
+        body: JSON.stringify(request),
+      });
     } catch (error: unknown) {
       console.error('[WebSocket] Failed to request state recovery:', error);
       this.errorSubject.next('Failed to request state recovery');
@@ -503,11 +524,10 @@ export class WebSocketService {
     }
 
     try {
-      this.stompClient.send(
-        `/app/game/${gameId}/action`,
-        {},
-        JSON.stringify(action)
-      );
+      this.stompClient.publish({
+        destination: `/app/game/${gameId}/action`,
+        body: JSON.stringify(action),
+      });
       console.log('[WebSocket] Player action sent:', action);
     } catch (error: unknown) {
       console.error('[WebSocket] Failed to send player action:', error);
@@ -529,11 +549,10 @@ export class WebSocketService {
     }
 
     try {
-      this.stompClient.send(
-        `/app/game/${gameId}/join`,
-        {},
-        JSON.stringify(playerName)
-      );
+      this.stompClient.publish({
+        destination: `/app/game/${gameId}/join`,
+        body: JSON.stringify(playerName),
+      });
       console.log('[WebSocket] Joined game:', gameId);
     } catch (error: unknown) {
       console.error('[WebSocket] Failed to join game:', error);
@@ -553,11 +572,10 @@ export class WebSocketService {
     }
 
     try {
-      this.stompClient.send(
-        `/app/game/${gameId}/leave`,
-        {},
-        JSON.stringify(playerName)
-      );
+      this.stompClient.publish({
+        destination: `/app/game/${gameId}/leave`,
+        body: JSON.stringify(playerName),
+      });
       console.log('[WebSocket] Left game:', gameId);
     } catch (error: unknown) {
       console.error('[WebSocket] Failed to leave game:', error);

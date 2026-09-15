@@ -27,6 +27,14 @@ export const routes: Routes = [
   },
 
   {
+    // Multiplayer room: tables other real players are sitting at.
+    path: 'tables',
+    loadComponent: () =>
+      import('./tables/tables.component').then((m) => m.TablesComponent),
+    title: 'Poker Room - TruHoldem',
+  },
+
+  {
     path: 'leaderboard',
     loadComponent: () =>
       import('./leaderboard/leaderboard.component').then(

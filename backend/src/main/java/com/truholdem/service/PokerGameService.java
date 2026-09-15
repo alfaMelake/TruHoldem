@@ -27,6 +27,7 @@ import com.truholdem.model.HandRanking;
 import com.truholdem.model.GamePhase;
 import com.truholdem.model.Player;
 import com.truholdem.model.PlayerAction;
+import com.truholdem.model.TableStatus;
 import com.truholdem.model.PlayerInfo;
 import com.truholdem.repository.GameRepository;
 
@@ -35,6 +36,10 @@ import com.truholdem.repository.GameRepository;
 public class PokerGameService {
 
     private static final Logger logger = LoggerFactory.getLogger(PokerGameService.class);
+
+    /** Heads-up is the smallest real table; 10 is the largest a Hold'em table seats. */
+    private static final int MIN_SEATS_PER_TABLE = 2;
+    private static final int MAX_SEATS_PER_TABLE = 10;
 
     private final GameRepository gameRepository;
     private final HandEvaluator handEvaluator;
@@ -73,6 +78,9 @@ public class PokerGameService {
             }
 
             Game game = new Game();
+            // A single-player game against bots is private: nobody can sit down at
+            // it, so keep it out of the lobby listing.
+            game.setTableStatus(TableStatus.CLOSED);
             Deck deck = new Deck();
             deck.shuffle();
 
@@ -249,6 +257,156 @@ public class PokerGameService {
 
         logger.info("Started new hand {} in game {}", game.getHandNumber(), gameId);
         return gameRepository.save(game);
+    }
+
+    // ------------------------------------------------------------------
+    // Table seating
+    //
+    // createNewGame() deals immediately, which leaves no window for a second
+    // player to sit down. The methods below let a table exist in WAITING while
+    // players join, then deal once someone starts the first hand.
+    // ------------------------------------------------------------------
+
+    /** Creates an empty table that players can sit down at. No cards are dealt. */
+    public Game createTable(String name, int maxSeats, int smallBlind, int bigBlind) {
+        if (maxSeats < MIN_SEATS_PER_TABLE || maxSeats > MAX_SEATS_PER_TABLE) {
+            throw new IllegalArgumentException(
+                    "Seats must be between " + MIN_SEATS_PER_TABLE + " and " + MAX_SEATS_PER_TABLE);
+        }
+        if (smallBlind <= 0 || bigBlind <= smallBlind) {
+            throw new IllegalArgumentException("Big blind must be greater than small blind, and both positive");
+        }
+
+        Game game = new Game();
+        game.setName(name == null || name.isBlank() ? "Table " + System.currentTimeMillis() % 100000 : name.trim());
+        game.setMaxSeats(maxSeats);
+        game.setSmallBlind(smallBlind);
+        game.setBigBlind(bigBlind);
+        game.setMinRaiseAmount(bigBlind);
+        game.setTableStatus(TableStatus.WAITING);
+
+        Game saved = gameRepository.save(game);
+        logger.info("Created table {} ({}) with {} seats, blinds {}/{}",
+                saved.getName(), saved.getId(), maxSeats, smallBlind, bigBlind);
+        return saved;
+    }
+
+    /** Tables the lobby should show: open for seating or already running. */
+    @Transactional(readOnly = true)
+    public List<Game> listTables() {
+        return gameRepository.findByTableStatusInOrderByCreatedAtDesc(
+                List.of(TableStatus.WAITING, TableStatus.RUNNING));
+    }
+
+    /**
+     * Seats a player at a table.
+     *
+     * <p>Joining a table whose hand is already in progress is allowed: the player takes a
+     * free seat and is dealt in from the next hand, which is how a real cash game behaves.
+     *
+     * @param userId owner of the seat, or null for a guest/bot
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game joinTable(UUID gameId, String playerName, int startingChips, boolean isBot, UUID userId) {
+        Game game = findGameById(gameId);
+
+        if (game.getTableStatus() == TableStatus.CLOSED) {
+            throw new IllegalStateException("This table is closed");
+        }
+        if (playerName == null || playerName.isBlank()) {
+            throw new IllegalArgumentException("Player name is required");
+        }
+
+        String trimmedName = playerName.trim();
+        boolean nameTaken = game.getPlayers().stream()
+                .anyMatch(p -> p.getName().equalsIgnoreCase(trimmedName));
+        if (nameTaken) {
+            throw new IllegalStateException("A player called '" + trimmedName + "' is already at this table");
+        }
+        if (userId != null) {
+            boolean alreadySeated = game.getPlayers().stream()
+                    .anyMatch(p -> userId.equals(p.getUserId()));
+            if (alreadySeated) {
+                throw new IllegalStateException("You are already seated at this table");
+            }
+        }
+
+        int seat = game.findFreeSeat()
+                .orElseThrow(() -> new IllegalStateException("This table is full"));
+
+        Player player = new Player(trimmedName, startingChips, isBot);
+        player.setSeatPosition(seat);
+        player.setUserId(userId);
+        game.addPlayer(player);
+
+        // A player arriving mid-hand must not be part of the hand already running.
+        // Folded is the engine's "not in this hand" state; startNewHand clears it.
+        if (game.getTableStatus() == TableStatus.RUNNING) {
+            player.setFolded(true);
+        }
+
+        Game saved = gameRepository.save(game);
+        playerStatisticsService.startSession(trimmedName);
+        notificationService.broadcastGameUpdate(saved);
+
+        logger.info("{} joined table {} in seat {} ({} of {} seats taken)",
+                trimmedName, gameId, seat, saved.getPlayers().size(), saved.getMaxSeats());
+        return saved;
+    }
+
+    /** Removes a player from a table, freeing their seat. */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game leaveTable(UUID gameId, UUID playerId) {
+        Game game = findGameById(gameId);
+        Player player = findPlayerInGame(game, playerId);
+
+        game.getPlayers().remove(player);
+        player.setGame(null);
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+
+        logger.info("Player {} left table {}; {} seats now taken",
+                player.getName(), gameId, saved.getPlayers().size());
+        return saved;
+    }
+
+    /**
+     * Deals the first hand at a WAITING table. Uses the same dealing and blind-posting
+     * path as {@link #createNewGame}, so seated players get an ordinary hand of poker.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game startTableHand(UUID gameId) {
+        Game game = findGameById(gameId);
+
+        if (game.getTableStatus() == TableStatus.RUNNING) {
+            throw new IllegalStateException("A hand is already in progress at this table");
+        }
+        if (game.getTableStatus() == TableStatus.CLOSED) {
+            throw new IllegalStateException("This table is closed");
+        }
+        if (game.getPlayers().size() < 2) {
+            throw new IllegalStateException("At least 2 players are needed to start a hand");
+        }
+
+        game.getPlayers().forEach(p -> p.setFolded(false));
+
+        Deck deck = new Deck();
+        deck.shuffle();
+        dealHoleCards(game, deck);
+        game.setDeck(deck.getCards());
+        postBlinds(game);
+        game.setPhase(GamePhase.PRE_FLOP);
+        game.setTableStatus(TableStatus.RUNNING);
+
+        Game saved = gameRepository.save(game);
+        handHistoryService.startRecording(saved);
+        notificationService.broadcastGameUpdate(saved);
+        metricsService.incrementGamesCreated();
+        metricsService.setActivePlayers(saved.getPlayers().size());
+
+        logger.info("Started first hand at table {} with {} players", gameId, saved.getPlayers().size());
+        return saved;
     }
 
     private void validatePlayerCount(List<PlayerInfo> playersInfo) {

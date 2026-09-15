@@ -1,760 +1,666 @@
-// ============================================
-// TRUHOLDEM - GAME TABLE STYLES
-// Professional Poker Table Layout
-// ============================================
+// Poker table styled after a modern commercial poker client: dark casino room,
+// green oval felt in a timber rail with a gold trim line, seat pods around the
+// rim, board and pot in the middle, action buttons bottom-right.
+//
+// The felt is drawn in CSS rather than with a background image so it stays crisp at
+// any size and can flip to a vertical oval on a portrait screen, which a fixed
+// bitmap could not do without a second asset.
 
-.game-table {
+:host {
+  --room-top: #1b2440;
+  --room-bottom: #080c18;
+
+  --felt-light: #3a9c69;
+  --felt-mid: #2b8757;
+  --felt-dark: #1a6340;
+
+  --rail: #4a2c18;
+  --rail-dark: #2f1b0e;
+  --gold: #e0a83c;
+
+  --pod-bg: #151a28;
+  --pod-border: rgba(224, 168, 60, 0.55);
+  --text: #f4f1e8;
+  --chips: #f5c542;
+  --muted: #93a0ae;
+
+  --fold: #e04352;
+  --check: #2a9d8f;
+  --raise: #ef8a26;
+
+  display: block;
+  min-height: 100%;
+  background: linear-gradient(180deg, var(--room-top) 0%, var(--room-bottom) 100%);
+}
+
+.poker-room {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  background-color: #004d00;
-  background-image: radial-gradient(ellipse at center, #008000 0%, #004d00 70%, #003300 100%);
-  padding: 20px;
-  border-radius: 50%;
-  position: relative;
-  width: 100%;
-  height: 100vh;
+  min-height: calc(100vh - 7rem);
+  padding: 0.75rem 0.75rem 0.5rem;
   overflow: hidden;
-  box-shadow: inset 0 0 100px rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+
+  // Dark room with a pool of light over the table, standing in for the blurred
+  // casino photo in the reference.
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 42%, rgba(80, 130, 175, 0.22) 0%, transparent 70%),
+    linear-gradient(180deg, var(--room-top) 0%, var(--room-bottom) 100%);
 }
 
-// ============================================
-// GAME INFO BAR - Top center, fixed position
-// ============================================
-.game-info-bar {
-  position: absolute;
-  top: 15px;
-  left: 50%;
-  transform: translateX(-50%);
+.room-hud {
   display: flex;
-  gap: 25px;
-  background: rgba(0, 0, 0, 0.85);
-  padding: 12px 30px;
-  border-radius: 12px;
-  z-index: 100;
-  backdrop-filter: blur(5px);
+  gap: 0.5rem;
+  align-self: flex-start;
+  z-index: 3;
+}
+
+.hud-chip {
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  background: rgba(0, 0, 0, 0.4);
   border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--muted);
 
-  > div {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    min-width: 50px;
-  }
-
-  .label {
-    color: #888;
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-  }
-
-  .value {
-    color: #fff;
-    font-size: 1.1rem;
+  .hud-value {
+    color: var(--text);
     font-weight: 600;
   }
 }
 
-// ============================================
-// PLAYER BASE STYLES
-// ============================================
-.player {
+// ---------------------------------------------------------------- table
+
+.table-area {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  // Vertical breathing room for the pods that straddle the top and bottom rims.
+  padding: 3.5rem 0 4.5rem;
+}
+
+.felt {
+  position: relative;
+  // Landscape default: a wide oval, matching a real table's proportions.
+  width: min(88vw, 900px);
+  aspect-ratio: 16 / 8;
+  max-height: 43vh;
+}
+
+.felt-rail,
+.felt-surface,
+.felt-line {
   position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  z-index: 10;
-
-  .player-cards {
-    display: flex;
-    flex-direction: row;
-    gap: 5px;
-    margin-bottom: 5px;
-  }
-
-  .player-info {
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0.85) 100%);
-    color: white;
-    padding: 10px 15px;
-    border-radius: 10px;
-    text-align: center;
-    margin-top: 10px;
-    min-width: 110px;
-    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    transition: all 0.3s ease;
-
-    span {
-      display: block;
-      font-size: 0.9rem;
-    }
-  }
+  inset: 0;
+  border-radius: 9999px;
 }
 
-.player.active-player .player-info,
-.player.active-turn .player-info {
-  box-shadow: 0 0 25px 10px rgba(240, 230, 140, 0.5);
-  border-color: #f0e68c;
-  transform: scale(1.05);
+// Timber rail: the outer body of the table.
+.felt-rail {
+  background: linear-gradient(160deg, #6b4226 0%, var(--rail) 45%, var(--rail-dark) 100%);
+  box-shadow:
+    0 26px 50px rgba(0, 0, 0, 0.55),
+    inset 0 2px 3px rgba(255, 255, 255, 0.15);
 }
 
-.player.folded {
-  opacity: 0.4;
-
-  .player-info {
-    filter: grayscale(50%);
-  }
+// Green playing surface, inset to leave the rail visible, with the gold trim
+// line sitting on the boundary between the two.
+.felt-surface {
+  inset: 3.2%;
+  background:
+    radial-gradient(ellipse at 50% 42%, var(--felt-light) 0%, var(--felt-mid) 48%, var(--felt-dark) 100%);
+  border: 2px solid var(--gold);
+  box-shadow:
+    inset 0 0 60px rgba(0, 0, 0, 0.35),
+    inset 0 4px 14px rgba(0, 0, 0, 0.4);
 }
 
-.player.all-in .player-info {
-  border: 2px solid #ff4444;
-  box-shadow: 0 0 15px rgba(255, 68, 68, 0.6);
+// The faint inset line printed on a real felt, just inside the rail.
+.felt-line {
+  inset: 12%;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  pointer-events: none;
 }
 
-// ============================================
-// SEAT POSITIONS - Oval Table Layout
-// ============================================
-.seat-0,
-.seat-1,
-.seat-2,
-.seat-3,
-.user {
-  transition: transform 0.5s ease, opacity 0.3s ease;
-}
-
-// Human player (seat 0) - BOTTOM CENTER
-.seat-0,
-.user {
-  bottom: 8%;
-  left: 50%;
-  transform: translateX(-50%);
-  flex-direction: row;
-  align-items: center;
-
-  .player-cards {
-    margin-bottom: 0;
-    margin-right: 15px;
-  }
-
-  .player-info {
-    margin-top: 0;
-  }
-}
-
-// Bot 1 (seat 1) - LEFT SIDE
-.seat-1 {
-  left: 6%;
-  top: 45%;
-  transform: translateY(-50%);
-  flex-direction: row;
-  align-items: center;
-
-  .player-cards {
-    margin-bottom: 0;
-    margin-right: 10px;
-  }
-
-  .player-info {
-    margin-top: 0;
-  }
-}
-
-// Bot 2 (seat 2) - TOP CENTER
-.seat-2 {
-  top: 10%;
-  left: 50%;
-  transform: translateX(-50%);
-  flex-direction: row;
-  align-items: center;
-
-  .player-cards {
-    margin-bottom: 0;
-    margin-right: 15px;
-  }
-
-  .player-info {
-    margin-top: 0;
-  }
-}
-
-// Bot 3 (seat 3) - RIGHT SIDE
-.seat-3 {
-  right: 6%;
-  top: 45%;
-  transform: translateY(-50%);
-  flex-direction: row-reverse;
-  align-items: center;
-
-  .player-cards {
-    margin-bottom: 0;
-    margin-left: 10px;
-  }
-
-  .player-info {
-    margin-top: 0;
-  }
-}
-
-// ============================================
-// DEALER BUTTON
-// ============================================
-.dealer-button {
+.table-centre {
   position: absolute;
-  top: -8px;
-  right: -8px;
-  width: 26px;
-  height: 26px;
-  background: linear-gradient(135deg, #fff 0%, #e0e0e0 100%);
-  color: #333;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 0.75rem;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-  border: 2px solid #333;
-  z-index: 20;
-}
-
-// ============================================
-// COMMUNITY CARDS - Center of table
-// ============================================
-.community-cards {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  position: absolute;
-  top: 45%;
+  top: 46%;
   left: 50%;
   transform: translate(-50%, -50%);
-  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  z-index: 2;
+}
 
-  .community-cards-label {
-    color: rgba(255, 255, 255, 0.6);
-    font-size: 0.75rem;
-    margin-bottom: 10px;
-    text-transform: uppercase;
-    letter-spacing: 1px;
+.pot-pill {
+  padding: 0.18rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text);
+
+  strong {
+    color: var(--chips);
+    margin-left: 0.2rem;
+  }
+}
+
+.board .cards-container {
+  display: flex;
+  gap: 0.4rem;
+}
+
+// ---------------------------------------------------------------- cards
+
+.playing-card {
+  width: clamp(38px, 5.2vw, 62px);
+  aspect-ratio: 5 / 7;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  flex: none;
+
+  .card-face {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
   }
 
-  .cards-container {
-    display: flex;
-    flex-direction: row;
-    justify-content: center;
-    gap: 10px;
+  &.dealt {
+    animation: deal-in 0.28s ease-out both;
   }
 
-  .card {
-    opacity: 0;
-    transform: translateY(20px);
-    animation: deal-in 0.5s ease-out forwards;
+  // Empty board position before the flop/turn/river lands.
+  &.slot {
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: none;
+    border: 1px dashed rgba(255, 255, 255, 0.18);
+  }
+
+  // Opponents' face-down cards. The bundled back.png is pale grey, so the red
+  // patterned back from the reference is drawn here instead.
+  &.back {
+    background:
+      repeating-linear-gradient(45deg, #a01b2c 0 4px, #7d1322 4px 8px);
+    border: 2px solid #fff;
+  }
+
+  &.mini {
+    width: clamp(22px, 2.8vw, 34px);
+    border-radius: 4px;
   }
 }
 
 @keyframes deal-in {
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from { opacity: 0; transform: translateY(-12px) scale(0.9); }
+  to   { opacity: 1; transform: none; }
 }
 
-// ============================================
-// CARDS
-// ============================================
-.card {
-  width: 70px;
-  height: 100px;
-  margin: 0 3px;
-  perspective: 1000px;
-  background-color: transparent;
-  border: none;
+// Hero's hole cards: larger than opponents' and fanned like a held pair.
+.hero-card {
+  width: clamp(46px, 5.6vw, 64px);
+  animation: deal-in 0.3s ease-out both;
+
+  &:first-child { transform: rotate(-7deg); }
+  &:last-child  { transform: rotate(7deg); margin-left: -14px; }
 }
 
-.card-inner {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transition: transform 0.8s;
-  transform-style: preserve-3d;
-}
+// ---------------------------------------------------------------- seats
 
-.card-inner.is-flipped {
-  transform: rotateY(180deg);
-}
-
-.card-front,
-.card-back {
+.seat {
   position: absolute;
-  width: 100%;
-  height: 100%;
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-  border-radius: 6px;
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
-}
-
-.card-front {
-  background-color: #fff;
-  color: black;
-  transform: rotateY(180deg);
-}
-
-.card-back {
-  background-color: #fff;
-}
-
-.card-image {
-  width: 100%;
-  height: 100%;
-  border-radius: 6px;
-}
-
-.card-placeholder {
-  opacity: 0.3;
-}
-
-// ============================================
-// ACTION BAR - Bottom fixed
-// ============================================
-.actions {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.95) 100%);
-  color: white;
-  padding: 15px 20px;
+  transform: translate(-50%, -50%);
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 15px;
-  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.5);
-  z-index: 200;
+  gap: 0.2rem;
+  z-index: 3;
+  transition: opacity 0.2s ease;
+
+  &.folded { opacity: 0.42; }
 }
 
-.actions button {
-  margin: 0;
-  padding: 12px 25px;
-  border-radius: 25px;
-  background: linear-gradient(180deg, #f0e68c 0%, #d4af37 100%);
-  color: #333;
-  border: 1px solid #c8a436;
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-  font-weight: bold;
-  text-transform: uppercase;
+.pod {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.28rem 0.7rem 0.28rem 0.28rem;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #1d2333 0%, var(--pod-bg) 100%);
+  border: 1px solid var(--pod-border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  min-width: 104px;
+}
+
+.avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
   font-size: 0.85rem;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+  color: #10151f;
+  background: linear-gradient(180deg, #d9c08a, #a5813f);
+  flex: none;
+}
 
-  &:hover {
-    background: linear-gradient(180deg, #fff8dc 0%, #e6c35c 100%);
-    box-shadow: 0 5px 15px rgba(0, 0, 0, 0.4);
-    transform: translateY(-2px);
-  }
+.pod-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+  min-width: 0;
+}
 
-  &:active {
-    transform: translateY(0);
-  }
+.pod-name {
+  font-size: 0.76rem;
+  font-weight: 600;
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-    transform: none;
-  }
+.pod-chips {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--chips);
+  font-variant-numeric: tabular-nums;
+}
+
+// Countdown bar under the pod of whoever is to act.
+.turn-timer {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: -4px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--fold);
+  transform-origin: left center;
+  animation: timer-drain 20s linear forwards;
+}
+
+@keyframes timer-drain {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+
+.seat.hero .pod {
+  min-width: 124px;
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #27304a 0%, #1a2033 100%);
+}
+
+.seat.active-turn .pod {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(224, 168, 60, 0.35), 0 4px 16px rgba(0, 0, 0, 0.55);
+}
+
+.action-badge {
+  padding: 0.08rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  background: var(--raise);
+  color: #1b1205;
+}
+
+.hole-cards {
+  display: flex;
+  gap: 2px;
+  // Tuck the cards behind the top edge of the pod, as on a real client.
+  margin-bottom: -10px;
+  min-height: 1px;
+}
+
+.bet-stack {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.chip-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #5aa9e6, #1f6fb2);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.dealer-button {
+  position: absolute;
+  right: -18px;
+  bottom: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: #fff;
+  background: radial-gradient(circle at 35% 30%, #ef5350, #b71c1c);
+  border: 1px solid #fff;
+}
+
+// Seat ring. Percentages trace the rim of the oval, hero centred at the bottom
+// and the rest running clockwise, matching how a real client seats you.
+.seat-0 { left: 50%; top: 100%; }
+.seat-1 { left: 8%;  top: 74%; }
+.seat-2 { left: 2%;  top: 30%; }
+.seat-3 { left: 50%; top: 0%; }
+.seat-4 { left: 98%; top: 30%; }
+.seat-5 { left: 92%; top: 74%; }
+
+// Fewer players spread out rather than leaving one side of the felt bare.
+.poker-room[data-seats='2'] {
+  .seat-1 { left: 50%; top: 0%; }
+}
+
+.poker-room[data-seats='3'] {
+  .seat-1 { left: 6%; top: 26%; }
+  .seat-2 { left: 94%; top: 26%; }
+}
+
+.poker-room[data-seats='4'] {
+  .seat-1 { left: 3%;  top: 50%; }
+  .seat-2 { left: 50%; top: 0%; }
+  .seat-3 { left: 97%; top: 50%; }
+}
+
+.poker-room[data-seats='5'] {
+  .seat-1 { left: 5%;  top: 66%; }
+  .seat-2 { left: 16%; top: 8%; }
+  .seat-3 { left: 84%; top: 8%; }
+  .seat-4 { left: 95%; top: 66%; }
+}
+
+// ---------------------------------------------------------------- actions
+
+.action-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  width: 100%;
+  max-width: 1040px;
+  padding: 0.5rem 0 0.75rem;
+  z-index: 5;
 }
 
 .action-buttons {
   display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  justify-content: center;
+  gap: 0.5rem;
+}
+
+.act {
+  padding: 0.7rem 1.5rem;
+  min-width: 110px;
+  border: none;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+  transition: filter 0.12s ease, transform 0.12s ease;
+
+  &:hover:not(:disabled) { filter: brightness(1.08); }
+  &:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); }
+  &:disabled { opacity: 0.45; cursor: not-allowed; }
+}
+
+.act-sub {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.act-fold  { background: linear-gradient(180deg, #ec5766, var(--fold)); }
+
+// app-raise-input ships its own styling; pull it into line with the action row.
+.bet-sizing {
+  display: flex;
+  align-items: center;
+
+  ::ng-deep button {
+    padding: 0.7rem 1.3rem;
+    min-width: 96px;
+    border: none;
+    border-radius: 10px;
+    font-size: 1rem;
+    font-weight: 700;
+    color: #fff;
+    cursor: pointer;
+    background: linear-gradient(180deg, #f89b3e, var(--raise));
+    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+  }
+
+  ::ng-deep input[type='number'],
+  ::ng-deep input[type='range'] {
+    accent-color: var(--gold);
+  }
+}
+.act-check { background: linear-gradient(180deg, #38b5a5, var(--check)); }
+.act-raise { background: linear-gradient(180deg, #f89b3e, var(--raise)); }
+.act-ghost {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
 }
 
 .waiting-message,
 .folded-message {
-  color: #888;
-  font-style: italic;
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-
-// ============================================
-// LOADING & ERROR STATES
-// ============================================
-.loading-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.85);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  color: white;
-
-  .spinner {
-    width: 50px;
-    height: 50px;
-    border: 4px solid rgba(255, 255, 255, 0.2);
-    border-top-color: #f0e68c;
-    border-radius: 50%;
-    animation: spin 1s linear infinite;
-    margin-bottom: 15px;
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+  gap: 0.5rem;
+  padding: 0.6rem 1rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.4);
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 
 .spinner-small {
-  width: 20px;
-  height: 20px;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  border-top-color: white;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: var(--gold);
   border-radius: 50%;
-  animation: spin 1s linear infinite;
+  animation: spin 0.8s linear infinite;
 }
+
+.showdown-actions {
+  padding-bottom: 1rem;
+  z-index: 5;
+}
+
+// ---------------------------------------------------------------- overlays
+
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 8, 16, 0.72);
+  z-index: 50;
+}
+
+.spinner {
+  width: 46px;
+  height: 46px;
+  border: 4px solid rgba(255, 255, 255, 0.15);
+  border-top-color: var(--gold);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
 
 .error-banner {
   position: absolute;
-  top: 80px;
+  top: 0.75rem;
   left: 50%;
   transform: translateX(-50%);
-  background: linear-gradient(135deg, #ff4444 0%, #cc0000 100%);
-  color: white;
-  padding: 12px 25px;
-  border-radius: 8px;
-  cursor: pointer;
-  z-index: 150;
-  box-shadow: 0 4px 15px rgba(255, 0, 0, 0.3);
-
-  .close-btn {
-    margin-left: 15px;
-    font-weight: bold;
-  }
-}
-
-.turn-indicator {
-  animation: pulse 1s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-
-// ============================================
-// MODALS
-// ============================================
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.75);
   display: flex;
   align-items: center;
-  justify-content: center;
-  z-index: 2000;
-  backdrop-filter: blur(3px);
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+  border-radius: 10px;
+  background: rgba(224, 67, 82, 0.92);
+  color: #fff;
+  cursor: pointer;
+  z-index: 40;
+
+  .close-btn { font-size: 1.2rem; line-height: 1; }
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 8, 16, 0.78);
+  z-index: 60;
+  padding: 1rem;
 }
 
 .modal-dialog {
-  background: white;
-  border-radius: 16px;
-  padding: 0;
-  max-width: 450px;
-  width: 90%;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
-  animation: modal-in 0.3s ease-out;
-}
-
-@keyframes modal-in {
-  from {
-    opacity: 0;
-    transform: scale(0.9) translateY(-20px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-.modal-content {
-  padding: 0;
+  width: min(440px, 100%);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #1d2333, #141827);
+  border: 1px solid var(--pod-border);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
 }
 
 .modal-header {
-  background: linear-gradient(135deg, #004d00, #008000);
-  color: white;
-  padding: 20px 25px;
-  border-radius: 16px 16px 0 0;
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 1.1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 
-  .modal-title {
-    margin: 0;
-    font-size: 1.4rem;
-    font-weight: 600;
-  }
+  .modal-title { margin: 0; font-size: 1.05rem; color: var(--gold); }
 
   .btn-close {
     background: none;
     border: none;
-    color: white;
-    font-size: 1.5rem;
-    cursor: pointer;
-    padding: 0;
+    color: var(--muted);
+    font-size: 1.4rem;
     line-height: 1;
-    opacity: 0.8;
-    transition: opacity 0.2s;
-
-    &:hover {
-      opacity: 1;
-    }
+    cursor: pointer;
   }
 }
 
 .modal-body {
-  padding: 30px;
-  text-align: center;
+  padding: 1.1rem;
 
-  .winner-message {
-    font-size: 1.3rem;
-    margin-bottom: 15px;
-    color: #333;
-  }
-
+  .winner-message { margin: 0 0 0.5rem; font-size: 1.05rem; }
   .winning-hand,
-  .final-pot {
-    color: #666;
-    margin: 10px 0;
-  }
+  .final-pot { margin: 0.25rem 0; color: var(--muted); font-size: 0.9rem; }
 }
 
 .modal-footer {
-  padding: 20px 25px;
-  border-top: 1px solid #eee;
   display: flex;
-  gap: 12px;
-  justify-content: center;
-  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0 1.1rem 1.1rem;
 
-  .btn {
-    padding: 12px 28px;
-    border: none;
-    border-radius: 8px;
-    cursor: pointer;
-    font-weight: 600;
-    font-size: 0.9rem;
-    transition: all 0.2s;
-  }
-
-  .btn-primary {
-    background: linear-gradient(135deg, #007bff, #0056b3);
-    color: white;
-  }
-
-  .btn-success {
-    background: linear-gradient(135deg, #28a745, #1e7e34);
-    color: white;
-  }
-
-  .btn-secondary {
-    background: linear-gradient(135deg, #6c757d, #545b62);
-    color: white;
-  }
-
-  .btn:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
-  }
+  .act { flex: 1; min-width: 0; padding: 0.6rem 0.5rem; font-size: 0.9rem; }
 }
 
-.modal {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: rgba(0, 0, 0, 0.6);
-  z-index: 1000;
-  padding: 20px;
-  box-sizing: border-box;
-}
+// ---------------------------------------------------------------- portrait
+//
+// On a screen taller than it is wide the wide oval would leave the felt tiny, so
+// the table stands up: the oval becomes vertical, seats run down the long sides,
+// and the action buttons go full-width within thumb reach.
 
-.raise-input-box {
-  background: white;
-  padding: 25px;
-  border-radius: 12px;
-  z-index: 2222;
-  color: #000;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
-}
-
-.showdown-actions {
-  position: fixed;
-  bottom: 100px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 500;
-
-  .btn-lg {
-    padding: 15px 40px;
-    font-size: 1.2rem;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
-  }
-}
-
-// ============================================
-// RESPONSIVE - Mobile
-// ============================================
-@media (max-width: 768px) {
-  .game-table {
-    border-radius: 20px;
-    height: auto;
-    min-height: 100vh;
-    padding: 10px;
+@media (orientation: portrait), (max-width: 820px) {
+  .felt {
+    width: min(92vw, 520px);
+    aspect-ratio: 9 / 15;
+    max-height: 68vh;
   }
 
-  .player,
-  .community-cards {
-    position: static;
-    transform: none;
-    width: 100%;
+  .seat-0 { left: 50%; top: 100%; }
+  .seat-1 { left: 6%;  top: 78%; }
+  .seat-2 { left: 4%;  top: 40%; }
+  .seat-3 { left: 50%; top: 0%; }
+  .seat-4 { left: 96%; top: 40%; }
+  .seat-5 { left: 94%; top: 78%; }
+
+  .poker-room[data-seats='2'] .seat-1 { left: 50%; top: 0%; }
+
+  .poker-room[data-seats='3'] {
+    .seat-1 { left: 5%;  top: 30%; }
+    .seat-2 { left: 95%; top: 30%; }
   }
 
-  .player {
-    display: flex;
-    flex-direction: row;
+  .poker-room[data-seats='4'] {
+    .seat-1 { left: 4%;  top: 58%; }
+    .seat-2 { left: 50%; top: 0%; }
+    .seat-3 { left: 96%; top: 58%; }
+  }
+
+  .poker-room[data-seats='5'] {
+    .seat-1 { left: 5%;  top: 74%; }
+    .seat-2 { left: 6%;  top: 24%; }
+    .seat-3 { left: 94%; top: 24%; }
+    .seat-4 { left: 95%; top: 74%; }
+  }
+
+  .board .cards-container { gap: 0.25rem; }
+
+  .playing-card { width: clamp(34px, 11vw, 48px); }
+  .hero-cards .hero-card { width: clamp(46px, 15vw, 64px); }
+
+  .pod { min-width: 88px; padding-right: 0.5rem; }
+  .pod-name { max-width: 68px; font-size: 0.7rem; }
+  .avatar { width: 26px; height: 26px; font-size: 0.75rem; }
+
+  .action-bar {
     justify-content: center;
+    padding-bottom: 1rem;
+  }
+
+  .action-buttons {
     width: 100%;
-    margin-bottom: 10px;
-    padding: 5px;
 
-    .player-cards {
-      margin: 0 10px 0 0;
-    }
-
-    .player-info {
-      margin: 0;
-      min-width: 90px;
-      padding: 8px 10px;
-    }
-  }
-
-  .card,
-  .community-cards .card {
-    width: 50px;
-    height: 72px;
-  }
-
-  .community-cards {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    margin: 20px 0;
-    padding: 10px;
-
-    .cards-container {
-      gap: 5px;
-    }
-  }
-
-  .game-info-bar {
-    position: relative;
-    top: auto;
-    left: auto;
-    transform: none;
-    margin-bottom: 15px;
-    padding: 10px 15px;
-    gap: 15px;
-  }
-
-  .actions {
-    padding: 10px;
-    gap: 8px;
-
-    button {
-      padding: 10px 18px;
-      font-size: 0.75rem;
+    .act {
+      flex: 1;
+      min-width: 0;
+      padding: 0.8rem 0.4rem;
+      font-size: 0.95rem;
     }
   }
 }
 
-// ============================================
-// RESPONSIVE - Tablet & Desktop
-// ============================================
-@media (min-width: 769px) and (max-width: 1200px) {
-  .card,
-  .community-cards .card {
-    width: 65px;
-    height: 94px;
-  }
-
-  .seat-1 {
-    left: 4%;
-  }
-
-  .seat-3 {
-    right: 4%;
-  }
-}
-
-// ============================================
-// RESPONSIVE - Large Desktop
-// ============================================
-@media (min-width: 1201px) and (max-width: 1920px) {
-  .card,
-  .community-cards .card {
-    width: 85px;
-    height: 122px;
-  }
-}
-
-// ============================================
-// RESPONSIVE - Ultra-wide
-// ============================================
-@media (min-width: 1921px) {
-  .card,
-  .community-cards .card {
-    width: 110px;
-    height: 158px;
-  }
-
-  .player-info {
-    min-width: 140px;
-    padding: 12px 20px;
-  }
-
-  .game-info-bar {
-    padding: 15px 40px;
-    gap: 35px;
-
-    .value {
-      font-size: 1.3rem;
-    }
+@media (prefers-reduced-motion: reduce) {
+  .playing-card.dealt,
+  .hero-cards .hero-card,
+  .turn-timer,
+  .spinner,
+  .spinner-small {
+    animation: none;
   }
 }
