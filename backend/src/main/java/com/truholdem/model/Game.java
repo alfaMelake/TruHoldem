@@ -434,6 +434,8 @@ public class Game {
         for (Player player : players) {
             player.clearHand();
             player.setFolded(false);
+            // Anyone who sat down mid-hand is dealt in from this hand onwards.
+            player.setSittingOut(false);
             player.setBetAmount(0);
             player.setHasActed(false);
             player.setAllIn(false);

@@ -165,6 +165,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
     untracked(() => this.restartTurnTimer(active));
   });
 
+  /** True when this page is showing a multiplayer table rather than a game against bots. */
+  readonly isTableGame = computed(() => this.vm().game?.viewerPlayerId !== undefined || !!this.tableId);
+
   
   
   
@@ -257,6 +260,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.tableId = this.route.snapshot.queryParamMap.get('tableId');
 
     if (this.tableId) {
+      // Tells the store to address this table's game rather than the legacy global one.
+      this.store.setTableId(this.tableId);
       this.store.loadTable(this.tableId);
       this.connectToTable(this.tableId);
       return;
@@ -325,6 +330,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
     // Bot processing subscription - immediately disable buttons when bot detected
     this.store.currentBot$.pipe(
       takeUntil(this.destroy$),
+      // A multiplayer table has no bots, and nothing there should be driven from a
+      // browser: every client would race to push the same action.
+      filter(() => !this.tableId),
       filter((bot): bot is Player => bot !== null),
       tap(bot => {
         console.log('[GameTable] Bot detected, disabling buttons and starting processing:', bot.name);
@@ -595,6 +603,11 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private autoAct(): void {
     if (!this.canPlayerAct()) return;
 
+    // At a table the server runs the clock and acts for absent players. Acting here too
+    // would send the same action twice, and would not help the case that matters most --
+    // a player whose browser is closed.
+    if (this.tableId) return;
+
     if (this.canCheck()) {
       this.check();
     } else {
@@ -654,6 +667,17 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   trackByCardIndex(index: number): number {
     return index;
+  }
+
+  /**
+   * Identifies a card by what it is rather than by object identity.
+   *
+   * Each server update deserializes fresh card objects, so identity tracking rebuilt
+   * every card in the DOM and replayed the deal animation whenever anyone acted. A card
+   * keeps its rank and suit for the whole hand, so this keeps the node in place.
+   */
+  trackByCard(index: number, card: { suit: string; value: string }): string {
+    return `${card.suit}-${card.value}`;
   }
 
   trackByCommunityCard(index: number, card: { suit: string; value: string }): string {

@@ -334,15 +334,21 @@ public class PokerGameService {
         int seat = game.findFreeSeat()
                 .orElseThrow(() -> new IllegalStateException("This table is full"));
 
+        if (isBot) {
+            throw new IllegalArgumentException("Bots cannot be seated at a multiplayer table");
+        }
+
         Player player = new Player(trimmedName, startingChips, isBot);
         player.setSeatPosition(seat);
         player.setUserId(userId);
         game.addPlayer(player);
 
-        // A player arriving mid-hand must not be part of the hand already running.
-        // Folded is the engine's "not in this hand" state; startNewHand clears it.
+        // A player arriving mid-hand watches the rest of it from their seat and is dealt
+        // in from the next hand. `folded` is how the engine skips them; `sittingOut` is
+        // what stops the table presenting them as having folded a hand they never held.
         if (game.getTableStatus() == TableStatus.RUNNING) {
             player.setFolded(true);
+            player.setSittingOut(true);
         }
 
         Game saved = gameRepository.save(game);
@@ -389,7 +395,22 @@ public class PokerGameService {
             throw new IllegalStateException("At least 2 players are needed to start a hand");
         }
 
-        game.getPlayers().forEach(p -> p.setFolded(false));
+        // A table deals its first hand into a clean Game, but every later hand has to
+        // clear the previous one -- pot, board, winner, all-in flags -- and advance the
+        // button and hand number. `isFinished` is the discriminator: it is only true once
+        // a hand has actually been played out at this table.
+        if (game.isFinished()) {
+            game.getPlayers().removeIf(p -> p.getChips() <= 0);
+            if (game.getPlayers().size() < 2) {
+                throw new IllegalStateException("At least 2 players with chips are needed to start a hand");
+            }
+            game.resetForNewHand();
+        } else {
+            game.getPlayers().forEach(p -> {
+                p.setFolded(false);
+                p.setSittingOut(false);
+            });
+        }
 
         Deck deck = new Deck();
         deck.shuffle();
@@ -405,7 +426,8 @@ public class PokerGameService {
         metricsService.incrementGamesCreated();
         metricsService.setActivePlayers(saved.getPlayers().size());
 
-        logger.info("Started first hand at table {} with {} players", gameId, saved.getPlayers().size());
+        logger.info("Dealt hand {} at table {} with {} players",
+                saved.getHandNumber(), gameId, saved.getPlayers().size());
         return saved;
     }
 
@@ -952,6 +974,7 @@ public class PokerGameService {
 
         game.setFinished(true);
         game.setCurrentPot(0);
+        releaseTableForNextHand(game);
 
         if (!allWinners.isEmpty()) {
 
@@ -1032,6 +1055,19 @@ public class PokerGameService {
         return orderedPlayers;
     }
 
+    /**
+     * Returns a multiplayer table to WAITING once its hand is over.
+     *
+     * <p>Without this the table stays RUNNING forever: {@code startTableHand} refuses to
+     * deal into a running table, so no second hand could ever start and anyone who sat
+     * down mid-hand would wait for a hand that never came.
+     */
+    private void releaseTableForNextHand(Game game) {
+        if (game.getTableStatus() == TableStatus.RUNNING) {
+            game.setTableStatus(TableStatus.WAITING);
+        }
+    }
+
     private void awardPotToSingleWinner(Game game, Player winner) {
         int potAmount = game.getCurrentPot();
         winner.addWinnings(potAmount);
@@ -1043,6 +1079,7 @@ public class PokerGameService {
         game.setCurrentPot(0);
         game.setFinished(true);
         game.setPhase(GamePhase.SHOWDOWN);
+        releaseTableForNextHand(game);
 
         playerStatisticsService.recordWin(winner.getName(), potAmount);
 

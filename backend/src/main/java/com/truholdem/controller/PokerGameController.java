@@ -174,7 +174,9 @@ public class PokerGameController {
                     playerId,
                     request.getAction(),
                     request.getAmount());
-            return ResponseEntity.ok(updated);
+            // Returning the entity here would hand the caller every player's hole cards
+            // and the undealt deck, which is exactly what the view exists to prevent.
+            return ResponseEntity.ok(viewFor(updated));
 
         } catch (NoSuchElementException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -284,7 +286,7 @@ public class PokerGameController {
             authorizationService.validateNewHandAction(gameId);
 
             Game game = pokerGameService.startNewHand(gameId);
-            return ResponseEntity.ok(game);
+            return ResponseEntity.ok(viewFor(game));
 
         } catch (AccessDeniedException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)

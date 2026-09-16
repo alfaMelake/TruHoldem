@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Someone who takes a seat while a hand is running watches the rest of it from
+        their seat and is dealt in from the next hand. A default is required so the
+        column can be added to a table that already holds rows: the field maps to a
+        primitive boolean, which is NOT NULL.
+    -->
+    <changeSet id="add-sitting-out-to-players" author="truholdem">
+        <addColumn tableName="players">
+            <column name="sitting_out" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

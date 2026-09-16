@@ -184,6 +184,18 @@
   transition: opacity 0.2s ease;
 
   &.folded { opacity: 0.42; }
+
+  // Sitting out is not folding: they are at the table watching, waiting to be dealt in
+  // next hand, so they stay legible rather than being greyed out like a folded hand.
+  &.sitting-out {
+    opacity: 0.72;
+
+    .action-badge {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.25);
+      color: #dfe6f2;
+    }
+  }
 }
 
 .pod {
@@ -533,7 +545,7 @@
   .close-btn { font-size: 1.2rem; line-height: 1; }
 }
 
-.modal-overlay {
+.result-overlay {
   position: fixed;
   inset: 0;
   display: grid;
@@ -543,7 +555,7 @@
   padding: 1rem;
 }
 
-.modal-dialog {
+.result-dialog {
   width: min(440px, 100%);
   border-radius: 14px;
   background: linear-gradient(180deg, #1d2333, #141827);
@@ -552,16 +564,16 @@
   overflow: hidden;
 }
 
-.modal-header {
+.result-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0.9rem 1.1rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 
-  .modal-title { margin: 0; font-size: 1.05rem; color: var(--gold); }
+  .result-title { margin: 0; font-size: 1.05rem; color: var(--gold); }
 
-  .btn-close {
+  .result-close {
     background: none;
     border: none;
     color: var(--muted);
@@ -571,7 +583,7 @@
   }
 }
 
-.modal-body {
+.result-body {
   padding: 1.1rem;
 
   .winner-message { margin: 0 0 0.5rem; font-size: 1.05rem; }
@@ -579,7 +591,14 @@
   .final-pot { margin: 0.25rem 0; color: var(--muted); font-size: 0.9rem; }
 }
 
-.modal-footer {
+.next-hand-note {
+  flex: 1;
+  align-self: center;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.result-footer {
   display: flex;
   gap: 0.5rem;
   padding: 0 1.1rem 1.1rem;

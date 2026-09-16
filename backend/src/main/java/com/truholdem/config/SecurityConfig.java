@@ -44,6 +44,7 @@ public class SecurityConfig {
     private final CustomOAuth2UserService customOAuth2UserService;
     private final OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler;
     private final OAuth2Config oAuth2Config;
+    private final AppProperties appProperties;
 
     /**
      * When true, /actuator/prometheus is readable without authentication so that a
@@ -56,11 +57,13 @@ public class SecurityConfig {
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                          CustomOAuth2UserService customOAuth2UserService,
                          OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler,
-                         OAuth2Config oAuth2Config) {
+                         OAuth2Config oAuth2Config,
+                         AppProperties appProperties) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.customOAuth2UserService = customOAuth2UserService;
         this.oAuth2AuthenticationSuccessHandler = oAuth2AuthenticationSuccessHandler;
         this.oAuth2Config = oAuth2Config;
+        this.appProperties = appProperties;
     }
 
     @Bean
@@ -152,26 +155,38 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder(12); // Increased strength for better security
     }
 
+    /**
+     * Cross-origin rules for the API, including the WebSocket handshake.
+     *
+     * <p>Driven by {@code app.cors.allowed-origins}. This list used to be hardcoded here,
+     * which made that property -- and the {@code CORS_ORIGINS} environment variable that
+     * feeds it -- dead configuration: setting either changed nothing, and the only way to
+     * allow a new origin was to edit and rebuild. The failure is silent and looks like a
+     * broken frontend rather than a configuration problem.
+     */
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         org.springframework.web.cors.CorsConfiguration configuration = new org.springframework.web.cors.CorsConfiguration();
-        configuration.setAllowedOrigins(Arrays.asList(
-            "http://localhost:4200",
-            "http://localhost:4201",
-            "http://localhost:4202",
-            "http://127.0.0.1:4200",
-            "http://truholdem.porkolab.hu",
-            "https://truholdem.porkolab.hu",
-            "http://www.truholdem.porkolab.hu",
-            "https://www.truholdem.porkolab.hu"
-        ));
-        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("*"));
-        configuration.setAllowCredentials(true);
+
+        configuration.setAllowedOrigins(valueOrDefault(
+                appProperties.getCors().getAllowedOrigins(),
+                List.of("http://localhost:4200")));
+        configuration.setAllowedMethods(valueOrDefault(
+                appProperties.getCors().getAllowedMethods(),
+                Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS")));
+        configuration.setAllowedHeaders(valueOrDefault(
+                appProperties.getCors().getAllowedHeaders(),
+                List.of("*")));
+        configuration.setAllowCredentials(appProperties.getCors().isAllowCredentials());
         configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;
+    }
+
+    /** Falls back when a property is absent, so a missing value cannot lock everyone out. */
+    private static List<String> valueOrDefault(List<String> configured, List<String> fallback) {
+        return configured == null || configured.isEmpty() ? fallback : configured;
     }
 }

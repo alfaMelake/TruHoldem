@@ -41,6 +41,18 @@ public class Player implements Persistable<UUID> {
 
     @JsonProperty("isAllIn")
     private boolean isAllIn;
+
+    /**
+     * Seated, but not part of the hand currently being played.
+     *
+     * <p>Someone who sits down mid-hand watches the rest of it from their seat and is
+     * dealt in from the next hand. The engine skips them via {@code folded}, but that
+     * alone would present them as having folded a hand they were never dealt -- this
+     * separates "chose to fold" from "waiting for the next hand".
+     */
+    @Column(name = "sitting_out", columnDefinition = "boolean not null default false")
+    private boolean sittingOut;
+
     private int seatPosition;
 
     /**
@@ -200,6 +212,14 @@ public class Player implements Persistable<UUID> {
     }
 
     @JsonProperty("isAllIn")
+    public boolean isSittingOut() {
+        return sittingOut;
+    }
+
+    public void setSittingOut(boolean sittingOut) {
+        this.sittingOut = sittingOut;
+    }
+
     public boolean isAllIn() {
         return isAllIn;
     }

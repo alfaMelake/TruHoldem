@@ -60,7 +60,8 @@
 				[ngClass]="'seat-' + i"
 				[class.hero]="isHero(player)"
 				[class.active-turn]="isPlayerTurn(player)"
-				[class.folded]="player.folded"
+				[class.folded]="player.folded && !player.sittingOut"
+				[class.sitting-out]="player.sittingOut"
 				[class.all-in]="player.isAllIn"
 				[attr.data-cy]="!player.isBot ? 'human-seat' : 'bot-seat-' + player.seatPosition"
 				[attr.data-player-name]="player.name"
@@ -70,7 +71,7 @@
 				<div class="hole-cards" data-cy="player-cards"
 					[class.is-revealed]="isWinningCard(player)">
 					<ng-container *ngIf="isHero(player); else opponentCards">
-						<app-playing-card *ngFor="let card of humanHand(); let j = index"
+						<app-playing-card *ngFor="let card of humanHand(); let j = index; trackBy: trackByCard"
 							[card]="card"
 							size="hero"
 							[dealDelay]="0.08 * j"
@@ -82,9 +83,9 @@
 					<!-- An opponent's cards arrive empty unless the server released them at
 					     showdown, so backs are drawn from the count instead. -->
 					<ng-template #opponentCards>
-						<ng-container *ngIf="!player.folded">
+						<ng-container *ngIf="!player.folded && !player.sittingOut">
 							<ng-container *ngIf="isFaceUp(player); else hiddenCards">
-								<app-playing-card *ngFor="let card of player.hand; let j = index"
+								<app-playing-card *ngFor="let card of player.hand; let j = index; trackBy: trackByCard"
 									[card]="card"
 									[faceUp]="true"
 									size="opponent"
@@ -93,7 +94,7 @@
 									data-cy="opponent-card"></app-playing-card>
 							</ng-container>
 							<ng-template #hiddenCards>
-								<app-playing-card *ngFor="let slot of hiddenCardSlots(player)"
+								<app-playing-card *ngFor="let slot of hiddenCardSlots(player); trackBy: trackByCardIndex"
 									[faceUp]="false"
 									size="opponent"
 									[backColor]="cardBackColor()"
@@ -181,15 +182,15 @@
 		</button>
 	</div>
 
-	<div class="modal-overlay" *ngIf="showModal()" (click)="closeModal()" (keydown.escape)="closeModal()"
+	<div class="result-overlay" *ngIf="showModal()" (click)="closeModal()" (keydown.escape)="closeModal()"
 		data-cy="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">
-		<div class="modal-dialog" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()"
+		<div class="result-dialog" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()"
 			data-cy="result-modal" role="document" tabindex="0">
-			<div class="modal-header">
-				<h5 class="modal-title" id="modal-title" data-cy="modal-title">Hand Result</h5>
-				<button type="button" class="btn-close" (click)="closeModal()" aria-label="Close" data-cy="modal-close-btn">×</button>
+			<div class="result-header">
+				<h5 class="result-title" id="modal-title" data-cy="modal-title">Hand Result</h5>
+				<button type="button" class="result-close" (click)="closeModal()" aria-label="Close" data-cy="modal-close-btn">×</button>
 			</div>
-			<div class="modal-body" data-cy="modal-body">
+			<div class="result-body" data-cy="modal-body">
 				<p class="winner-message" data-cy="winner-display">{{ gameResultMessage() }}</p>
 				<p class="winning-hand" *ngIf="winningHandDescription()" data-cy="winning-hand">
 					<strong>Winning hand:</strong> {{ winningHandDescription() }}
@@ -197,17 +198,22 @@
 				<div class="final-pot" *ngIf="potSize() > 0" data-cy="final-pot">
 					<strong>Final pot:</strong> {{ potSize() | number }}
 				</div>
-				<p class="table-broke" *ngIf="!canStartNextHand()" data-cy="table-broke">
+				<p class="table-broke" *ngIf="!canStartNextHand() && !isTableGame()" data-cy="table-broke">
 					Not enough players still have chips to deal another hand.
 				</p>
 			</div>
-			<div class="modal-footer" data-cy="modal-footer">
+			<div class="result-footer" data-cy="modal-footer">
 				<!-- Dealing on is only possible while two players still have chips; the
 				     server rejects it otherwise, which is what made this button look dead. -->
-				<button type="button" class="act act-check" (click)="startNewHand()"
-					*ngIf="canStartNextHand()" data-cy="next-hand-btn">Next Hand</button>
-				<button type="button" class="act act-raise" (click)="startNewGame()"
-					data-cy="new-game-modal-btn">New Game</button>
+				<ng-container *ngIf="!isTableGame()">
+					<button type="button" class="act act-check" (click)="startNewHand()"
+						*ngIf="canStartNextHand()" data-cy="next-hand-btn">Next Hand</button>
+					<button type="button" class="act act-raise" (click)="startNewGame()"
+						data-cy="new-game-modal-btn">New Game</button>
+				</ng-container>
+				<span class="next-hand-note" *ngIf="isTableGame()" data-cy="table-next-hand-note">
+					The next hand is dealt automatically.
+				</span>
 				<button type="button" class="act act-ghost" (click)="goToLobby()" data-cy="back-to-lobby-btn">Lobby</button>
 			</div>
 		</div>

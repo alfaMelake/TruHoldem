@@ -27,6 +27,7 @@ public record PlayerViewDto(
         int betAmount,
         int totalBetInRound,
         boolean folded,
+        boolean sittingOut,
         boolean isBot,
         boolean isAllIn,
         boolean hasActed,

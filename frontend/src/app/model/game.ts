@@ -23,6 +23,14 @@ export class Game {
 	winnerName?: string;
 	winningHandDescription?: string;
 	winnerIds?: string[];
+
+	/**
+	 * Which seat belongs to whoever asked for this state.
+	 *
+	 * Sent per-request by the server. Absent from the shared WebSocket broadcast, which
+	 * has many recipients and so cannot name any one of them.
+	 */
+	viewerPlayerId?: string;
 	
 	
 	isFinished?: boolean;

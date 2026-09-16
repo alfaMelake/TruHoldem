@@ -36,6 +36,7 @@ public record GameViewDto(
         int openSeats,
         boolean joinable,
         List<PlayerViewDto> players,
+        UUID viewerPlayerId,
         List<Card> communityCards,
         int currentPot,
         GamePhase phase,
@@ -101,6 +102,15 @@ public record GameViewDto(
                 .map(p -> toView(p, viewerUserId, ownership, revealWinners, game.getWinnerIds()))
                 .toList();
 
+        // Which seat belongs to the caller. The client used to work this out by taking the
+        // first non-bot seat, which is right for one human at a table and wrong the moment
+        // a second real player sits down -- both browsers would drive the same seat.
+        UUID viewerPlayerId = game.getPlayers().stream()
+                .filter(p -> owns(p, viewerUserId, ownership))
+                .map(Player::getId)
+                .findFirst()
+                .orElse(null);
+
         return new GameViewDto(
                 game.getId(),
                 game.getName(),
@@ -109,6 +119,7 @@ public record GameViewDto(
                 game.getOpenSeats(),
                 game.isJoinable(),
                 players,
+                viewerPlayerId,
                 List.copyOf(game.getCommunityCards()),
                 game.getCurrentPot(),
                 game.getPhase(),
@@ -126,6 +137,15 @@ public record GameViewDto(
                 game.getMinRaiseAmount());
     }
 
+    /** Whether this seat belongs to the viewer, under the given ownership rule. */
+    private static boolean owns(Player player, UUID viewerUserId, Ownership ownership) {
+        return switch (ownership) {
+            case BY_USER_ID -> player.isOwnedBy(viewerUserId);
+            case ANY_HUMAN -> !player.isBot();
+            case NONE -> false;
+        };
+    }
+
     private static PlayerViewDto toView(
             Player player,
             UUID viewerUserId,
@@ -133,11 +153,7 @@ public record GameViewDto(
             boolean revealWinners,
             List<UUID> winnerIds) {
 
-        boolean isOwnSeat = switch (ownership) {
-            case BY_USER_ID -> player.isOwnedBy(viewerUserId);
-            case ANY_HUMAN -> !player.isBot();
-            case NONE -> false;
-        };
+        boolean isOwnSeat = owns(player, viewerUserId, ownership);
 
         // A folded player never shows, even if they are listed as a winner of a side pot
         // they were not contesting.
@@ -156,6 +172,7 @@ public record GameViewDto(
                 player.getBetAmount(),
                 player.getTotalBetInRound(),
                 player.isFolded(),
+                player.isSittingOut(),
                 player.isBot(),
                 player.isAllIn(),
                 player.hasActed(),

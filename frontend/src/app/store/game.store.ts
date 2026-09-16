@@ -60,6 +60,18 @@ export interface GameStoreState {
   processingBots: boolean;
   connectionStatus: ConnectionStatus;
   actionInProgress: boolean;
+  /**
+   * Set when this page was opened for a multiplayer table. Actions are then addressed to
+   * that table's game rather than to the legacy single-player endpoints, which operate on
+   * one global game and know nothing about tables.
+   */
+  tableId: string | null;
+  /**
+   * Which seat is ours, as told by the server. The client used to infer this by taking
+   * the first non-bot seat, which is wrong as soon as a second real player sits down --
+   * both browsers would then drive the same player.
+   */
+  myPlayerId: string | null;
 }
 
 
@@ -101,7 +113,9 @@ const initialState: GameStoreState = {
   lastAction: null,
   processingBots: false,
   connectionStatus: 'disconnected',
-  actionInProgress: false
+  actionInProgress: false,
+  tableId: null,
+  myPlayerId: null
 };
 
 
@@ -146,6 +160,10 @@ export class GameStore extends ComponentStore<GameStoreState> {
   
   readonly actionInProgress$ = this.select(state => state.actionInProgress);
 
+  readonly tableId$ = this.select(state => state.tableId);
+
+  readonly myPlayerId$ = this.select(state => state.myPlayerId);
+
   
   
   
@@ -171,9 +189,31 @@ export class GameStore extends ComponentStore<GameStoreState> {
   );
 
   
+  /**
+   * The seat this browser controls.
+   *
+   * Prefers the id the server assigned to us. The name-based fallback only applies to the
+   * single-player flow, where exactly one seat is human and there is nobody to confuse it
+   * with.
+   */
   readonly humanPlayer$ = this.select(
     this.game$,
-    game => game?.players.find(p => !p.isBot && !p.name?.startsWith('Bot'))
+    this.myPlayerId$,
+    this.tableId$,
+    (game, myPlayerId, tableId) => {
+      if (!game?.players?.length) return undefined;
+
+      if (myPlayerId) {
+        return game.players.find(p => p.id === myPlayerId);
+      }
+
+      // At a table, no named seat means we are watching rather than playing. Falling back
+      // to the first human seat here would show a spectator somebody else's hole cards
+      // and action buttons, and every action they took would be rejected by the server.
+      if (tableId) return undefined;
+
+      return game.players.find(p => !p.isBot && !p.name?.startsWith('Bot'));
+    }
   );
 
   
@@ -474,8 +514,16 @@ export class GameStore extends ComponentStore<GameStoreState> {
   readonly setGame = this.updater((state, game: Game | null) => ({
     ...state,
     game,
+    // Only a per-request payload names our seat; the shared broadcast cannot, so an
+    // absent id leaves whatever we were already told in place.
+    myPlayerId: game?.viewerPlayerId ?? state.myPlayerId,
     error: null,
     isLoading: false
+  }));
+
+  readonly setTableId = this.updater((state, tableId: string | null) => ({
+    ...state,
+    tableId
   }));
 
   /**
@@ -749,10 +797,42 @@ export class GameStore extends ComponentStore<GameStoreState> {
   }>(action$ =>
     action$.pipe(
       tap(() => this.setActionInProgress(true)),
-      withLatestFrom(this.players$),
-      exhaustMap(([{ playerId, action, amount }, players]) => {
+      withLatestFrom(this.players$, this.tableId$),
+      exhaustMap(([{ playerId, action, amount }, players, tableId]) => {
         const player = players.find(p => p.id === playerId);
         const playerName = player?.name ?? 'Unknown';
+
+        const record = () => this.recordAction({
+          type: action, playerId, playerName, amount, timestamp: Date.now()
+        });
+
+        // At a multiplayer table the action has to name the table's game. The legacy
+        // endpoints below act on one global game held in a field on the controller, so
+        // sending a table's actions there either moved the wrong game or failed outright
+        // -- which is why nobody could act at a table.
+        if (tableId) {
+          return this.http.post<Game>(
+            `${environment.apiUrl}/v1/poker/game/${tableId}/player/${playerId}/action`,
+            { playerId, action, amount: amount ?? 0 }
+          ).pipe(
+            tap(record),
+            // Re-read through the table endpoint: the action's response is a view built
+            // for this caller, but going back through loadTable keeps one code path for
+            // how a table's state arrives.
+            switchMap(() => this.http.get<Game>(`${environment.apiUrl}/v1/poker/tables/${tableId}`)),
+            tapResponse(
+              game => {
+                this.setGame(game);
+                this.addToHistory(game);
+                this.setActionInProgress(false);
+              },
+              (error: HttpErrorResponse) => {
+                this.handleError(error);
+                this.setActionInProgress(false);
+              }
+            )
+          );
+        }
 
         let request$: Observable<string>;
 
@@ -786,15 +866,7 @@ export class GameStore extends ComponentStore<GameStoreState> {
         }
 
         return request$.pipe(
-          tap(() => {
-            this.recordAction({
-              type: action,
-              playerId,
-              playerName,
-              amount,
-              timestamp: Date.now()
-            });
-          }),
+          tap(record),
           switchMap(() => this.http.get<Game>(`${this.apiUrl}/status`)),
           tapResponse(
             game => {
@@ -926,6 +998,9 @@ export class GameStore extends ComponentStore<GameStoreState> {
 
   
   getPlayerStatus(player: Player): string {
+    // Checked before `folded`, which the engine also sets on a player who is merely
+    // sitting out, so they would otherwise read as having folded a hand never dealt.
+    if (player.sittingOut) return 'Waiting';
     if (player.folded) return 'Folded';
     if (player.isAllIn) return 'All-In';
     if ((player.chips ?? 0) <= 0) return 'Out';

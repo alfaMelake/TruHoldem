@@ -14,6 +14,11 @@ export class Player {
 	cardCount?: number;
 	/** True when `hand` was sent because this player is showing down as a winner. */
 	revealed?: boolean;
+	/**
+	 * Seated but not in the current hand: they sat down while it was already running and
+	 * are dealt in from the next one. Distinct from having folded.
+	 */
+	sittingOut?: boolean;
 	chips: number;
 	betAmount: number;
 	totalBetInRound: number;
