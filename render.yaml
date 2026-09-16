@@ -1,0 +1,136 @@
+# Render blueprint: https://render.com/docs/blueprint-spec
+#
+# Creates three things: a Postgres instance, the Spring Boot API as a Docker web
+# service, and the Angular bundle as a static site on Render's CDN.
+#
+# The two web-facing services live on different domains, so each has to be told
+# about the other:
+#   - the frontend bakes in API_BASE_URL at build time (Angular resolves
+#     environment.* at compile time, so there is no runtime alternative)
+#   - the backend allows that origin through CORS and the WebSocket handshake
+# Both URLs follow from the service names below. Rename a service and you must
+# update the matching URL in the other one, or the browser gets a CORS failure
+# on every request and the table never receives a card.
+#
+# Redis is deliberately absent. It is only needed to broadcast WebSocket events
+# between multiple backend instances, and this runs one.
+
+databases:
+  - name: truholdem-db
+    databaseName: truholdem
+    user: truholdem
+    plan: free
+    region: frankfurt
+
+services:
+  # ---------------------------------------------------------------- backend --
+  - type: web
+    name: truholdem-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    # SecurityConfig permits this endpoint anonymously; everything else under
+    # /actuator needs ROLE_ADMIN and would fail the check with a 401.
+    healthCheckPath: /api/actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+
+      # Liquibase runs the full changelog against the empty database on first
+      # boot. ddl-auto stays at 'validate', so a missing migration fails loudly
+      # at startup instead of silently half-creating a schema.
+      - key: DB_HOST
+        fromDatabase:
+          name: truholdem-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: truholdem-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: truholdem-db
+          property: database
+      - key: DB_USERNAME
+        fromDatabase:
+          name: truholdem-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: truholdem-db
+          property: password
+
+      # Signs every session token. Generated once by Render and never printed
+      # into the repo; rotating it logs everyone out, which is the intent.
+      - key: JWT_SECRET
+        generateValue: true
+
+      # The free instance has 512 MB. The JVM's default heap sizing reads the
+      # cgroup limit and leaves too little for metaspace and thread stacks on a
+      # container this small, so the first few hands OOM. G1 is also poor value
+      # at this size -- one collector thread costs less than it saves.
+      - key: JAVA_TOOL_OPTIONS
+        value: -XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k
+
+      # No Redis in this topology: in-memory cache, and the health indicator
+      # switched off so a missing Redis cannot mark the service unhealthy.
+      - key: SPRING_CACHE_TYPE
+        value: simple
+      - key: MANAGEMENT_HEALTH_REDIS_ENABLED
+        value: "false"
+      - key: WEBSOCKET_CLUSTER_ENABLED
+        value: "false"
+
+      # No collector is running, and the exporter retries a dead endpoint on a
+      # loop otherwise -- pure log noise and wasted CPU on a free instance.
+      - key: OTEL_ENABLED
+        value: "false"
+      - key: OTEL_SDK_DISABLED
+        value: "true"
+      - key: OTEL_TRACES_EXPORTER
+        value: none
+      - key: OTEL_METRICS_EXPORTER
+        value: none
+
+      # No SMTP credentials here, so email verification is off. Set
+      # MAIL_ENABLED=true plus SMTP_* in the dashboard to turn it on.
+      - key: MAIL_ENABLED
+        value: "false"
+
+      # Must match the static site's URL exactly, scheme included. A trailing
+      # slash makes the origin comparison fail.
+      - key: CORS_ORIGINS
+        value: https://truholdem-web.onrender.com
+      - key: WEBSOCKET_ORIGINS
+        value: https://truholdem-web.onrender.com
+      - key: APP_BASE_URL
+        value: https://truholdem-web.onrender.com
+      - key: OAUTH2_REDIRECT_URI
+        value: https://truholdem-web.onrender.com/auth/oauth-callback
+
+  # --------------------------------------------------------------- frontend --
+  - type: web
+    name: truholdem-web
+    runtime: static
+    # `npm ci` is avoided on purpose: the lockfile this project installs from in
+    # CI lives at the repo root, and npm install --legacy-peer-deps is what the
+    # existing frontend/Dockerfile uses successfully.
+    buildCommand: cd frontend && npm install --legacy-peer-deps && node scripts/set-api-url.js && npm run build:prod
+    staticPublishPath: ./frontend/dist/texas-holdem-frontend
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # Read by frontend/scripts/set-api-url.js, which rewrites
+      # environment.prod.ts before ng build. Points at the API service above.
+      - key: API_BASE_URL
+        value: https://truholdem-api.onrender.com
+    routes:
+      # Angular routing is client-side: a cold load of /tables/<id> is a real
+      # HTTP request for a path with no file behind it, and without this rewrite
+      # the CDN answers 404. Anything under /api is a different origin entirely,
+      # so it never reaches these rules.
+      - type: rewrite
+        source: /*
+        destination: /index.html
