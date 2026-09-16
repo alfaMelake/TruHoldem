@@ -5,18 +5,32 @@
         xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
         http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
 
-    <!-- Add user_id column to players table to link players to authenticated users -->
-    <changeSet id="add-user-id-to-players" author="truholdem">
-        <addColumn tableName="players">
-            <column name="user_id" type="uuid">
-                <constraints nullable="true"/>
-            </column>
-        </addColumn>
+    <!--
+        players.user_id and its foreign key already exist: changeset
+        12-add-user-reference-to-players in 02-add-users-and-authentication.xml adds
+        both. Re-adding the column here failed with "column already exists" and
+        aborted the changelog, so no empty database could ever be migrated past this
+        point.
 
+        What 02 does not provide is the index, or the delete behaviour this file
+        asked for. Deleting an account under 02's constraint is simply refused;
+        the intent here is that the account goes and the seat it held is released.
+    -->
+    <changeSet id="index-players-user-id" author="truholdem">
         <createIndex indexName="idx_players_user_id" tableName="players">
             <column name="user_id"/>
         </createIndex>
+        <rollback>
+            <dropIndex indexName="idx_players_user_id" tableName="players"/>
+        </rollback>
+    </changeSet>
 
+    <changeSet id="players-user-fk-on-delete-set-null" author="truholdem">
+        <comment>
+            Replaces 02's constraint, which defaults to NO ACTION and therefore blocks
+            deleting any account that has ever taken a seat.
+        </comment>
+        <dropForeignKeyConstraint baseTableName="players" constraintName="fk_player_user"/>
         <addForeignKeyConstraint
                 baseTableName="players"
                 baseColumnNames="user_id"
@@ -24,6 +38,15 @@
                 referencedTableName="users"
                 referencedColumnNames="id"
                 onDelete="SET NULL"/>
+        <rollback>
+            <dropForeignKeyConstraint baseTableName="players" constraintName="fk_players_user"/>
+            <addForeignKeyConstraint
+                    baseTableName="players"
+                    baseColumnNames="user_id"
+                    constraintName="fk_player_user"
+                    referencedTableName="users"
+                    referencedColumnNames="id"/>
+        </rollback>
     </changeSet>
 
 </databaseChangeLog>

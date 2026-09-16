@@ -98,6 +98,12 @@ services:
       # MAIL_ENABLED=true plus SMTP_* in the dashboard to turn it on.
       - key: MAIL_ENABLED
         value: "false"
+      # Without this the mail indicator reports DOWN (it cannot reach an SMTP
+      # server that was never configured), /api/actuator/health answers 503, and
+      # Render fails the deploy of a service that is actually running fine. Turn
+      # it back on at the same time as MAIL_ENABLED.
+      - key: MANAGEMENT_HEALTH_MAIL_ENABLED
+        value: "false"
 
       # Must match the static site's URL exactly, scheme included. A trailing
       # slash makes the origin comparison fail.

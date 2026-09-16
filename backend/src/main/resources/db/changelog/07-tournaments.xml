@@ -239,7 +239,12 @@
         <dropColumn tableName="tournaments" columnName="big_blind"/>
         <dropColumn tableName="tournaments" columnName="blind_increase_minutes"/>
         <dropColumn tableName="tournaments" columnName="prize_pool"/>
-        <dropColumn tableName="tournaments" columnName="active_game_id"/>
+        <!--
+            active_game_id is not dropped here: no changeset ever creates it, so the
+            DROP could only fail and abort the changelog. Removed rather than guarded,
+            since there is nothing for a precondition to find.
+        -->
+
     </changeSet>
 
     

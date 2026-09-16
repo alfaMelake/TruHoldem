@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Closes the gap between the changelog and the JPA entities.
+
+        Development runs on spring.jpa.hibernate.ddl-auto=update, which quietly adds
+        whatever an entity asks for, so the schema on a developer machine drifted from
+        the one these changesets build while nothing ever complained. Production runs
+        ddl-auto=validate against a Liquibase-built database, where the same gap is a
+        startup failure.
+
+        Scope is deliberately what validate checks - tables, columns, column types.
+        Columns the entities no longer map (poker_games.game_status, the bot-era
+        leftovers) are left in place: validate ignores them, and dropping data is not
+        this changeset's job.
+    -->
+
+    <!-- ===================== tables the entities expect ===================== -->
+
+    <changeSet id="12-create-side-pots" author="truholdem">
+        <comment>
+            Side pots are their own rows now rather than a serialised blob on the game.
+        </comment>
+        <createTable tableName="side_pots">
+            <column autoIncrement="true" name="id" type="BIGINT">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="side_pots_pkey"/>
+            </column>
+            <column name="amount" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="contribution_per_player" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="game_id" type="UUID"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="12-create-sidepot-eligible-players" author="truholdem">
+        <comment>
+            Which players may win each side pot - an all-in player is eligible only for
+            the pots they contributed to.
+        </comment>
+        <createTable tableName="sidepot_eligible_players">
+            <column name="sidepot_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="player_id" type="UUID"/>
+        </createTable>
+        <addForeignKeyConstraint
+                baseTableName="sidepot_eligible_players"
+                baseColumnNames="sidepot_id"
+                constraintName="fk_sidepot_eligible_sidepot"
+                referencedTableName="side_pots"
+                referencedColumnNames="id"
+                onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="12-create-game-missed-blinds" author="truholdem">
+        <comment>
+            A player who sits out through their blind owes it when they return; the seat
+            is the key because the debt belongs to the seat, not to whoever left it.
+        </comment>
+        <createTable tableName="game_missed_blinds">
+            <column name="game_id" type="UUID">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="game_missed_blinds_pkey"/>
+            </column>
+            <column name="seat_position" type="INTEGER">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="game_missed_blinds_pkey"/>
+            </column>
+            <column name="missed_amount" type="INTEGER"/>
+        </createTable>
+        <addForeignKeyConstraint
+                baseTableName="game_missed_blinds"
+                baseColumnNames="game_id"
+                constraintName="fk_missed_blinds_game"
+                referencedTableName="poker_games"
+                referencedColumnNames="id"
+                onDelete="CASCADE"/>
+    </changeSet>
+
+    <!-- ===================== the multiplayer table columns ===================== -->
+
+    <changeSet id="12-add-table-columns-to-poker-games" author="truholdem">
+        <comment>
+            A game became a seatable table: it has a name and a seat count, tracks the
+            button by seat rather than by list position, and remembers who last put in a
+            raise so the betting round knows where it closes.
+        </comment>
+        <addColumn tableName="poker_games">
+            <column name="name" type="VARCHAR(255)"/>
+            <column name="max_seats" type="INTEGER"/>
+            <column name="table_status" type="VARCHAR(255)"/>
+            <column name="button_seat_position" type="INTEGER"/>
+            <column name="dead_button" type="BOOLEAN"/>
+            <column name="last_aggressor_id" type="UUID"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="12-add-hole-cards-to-hand-history-players" author="truholdem">
+        <comment>
+            Hole cards were named hole_card1_suit here but hole_card1suit by the entity's
+            naming strategy. Added rather than renamed: on a database old enough to hold
+            the underscored columns the values are equally reachable either way, and a
+            rename would need four separate guards for no gain.
+        </comment>
+        <addColumn tableName="hand_history_players">
+            <column name="hole_card1suit" type="VARCHAR(255)"/>
+            <column name="hole_card1value" type="VARCHAR(255)"/>
+            <column name="hole_card2suit" type="VARCHAR(255)"/>
+            <column name="hole_card2value" type="VARCHAR(255)"/>
+        </addColumn>
+    </changeSet>
+
+    <!-- ===================== card column naming ===================== -->
+
+    <changeSet id="12-rename-card-value-columns" author="truholdem">
+        <comment>
+            Card.value maps to "card_value" - "value" is a reserved word in SQL and the
+            entity has always named the column explicitly. Renamed rather than
+            add-and-drop so dealt hands survive the migration.
+        </comment>
+        <renameColumn tableName="game_community_cards" oldColumnName="value" newColumnName="card_value"/>
+        <renameColumn tableName="game_deck" oldColumnName="value" newColumnName="card_value"/>
+        <renameColumn tableName="player_hand" oldColumnName="value" newColumnName="card_value"/>
+        <rollback>
+            <renameColumn tableName="game_community_cards" oldColumnName="card_value" newColumnName="value"/>
+            <renameColumn tableName="game_deck" oldColumnName="card_value" newColumnName="value"/>
+            <renameColumn tableName="player_hand" oldColumnName="card_value" newColumnName="value"/>
+        </rollback>
+    </changeSet>
+
+    <!-- ===================== timezone-aware timestamps ===================== -->
+
+    <changeSet id="12-timestamps-to-timestamptz-users" author="truholdem">
+        <comment>
+            These fields are Instants on the entity, which Hibernate expects to find as
+            TIMESTAMP WITH TIME ZONE. Stored as plain TIMESTAMP they also read back
+            shifted for anyone not in the server's timezone.
+        </comment>
+        <modifyDataType tableName="users" columnName="created_at" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="users" columnName="updated_at" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="users" columnName="last_login" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="refresh_tokens" columnName="created_at" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="refresh_tokens" columnName="expiry_date" newDataType="TIMESTAMP WITH TIME ZONE"/>
+    </changeSet>
+
+    <changeSet id="12-timestamps-to-timestamptz-tournaments" author="truholdem">
+        <modifyDataType tableName="tournaments" columnName="created_at" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="tournaments" columnName="start_time" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="tournaments" columnName="end_time" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="tournaments" columnName="level_start_time" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="tournament_registrations" columnName="registered_at" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="tournament_registrations" columnName="eliminated_at" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="tournament_registrations" columnName="started_playing_at" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="tournament_tables" columnName="created_at" newDataType="TIMESTAMP WITH TIME ZONE"/>
+        <modifyDataType tableName="tournament_tables" columnName="closed_at" newDataType="TIMESTAMP WITH TIME ZONE"/>
+    </changeSet>
+
+</databaseChangeLog>
