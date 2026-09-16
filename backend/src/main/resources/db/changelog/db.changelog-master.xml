@@ -17,5 +17,6 @@
     <include file="db/changelog/10-table-sit-out.xml"/>
     <include file="db/changelog/11-remove-bots.xml"/>
     <include file="db/changelog/12-sync-schema-with-entities.xml"/>
+    <include file="db/changelog/13-table-presence-and-win-amount.xml"/>
 
 </databaseChangeLog>

@@ -19,6 +19,12 @@ export class Player {
 	 * are dealt in from the next one. Distinct from having folded.
 	 */
 	sittingOut?: boolean;
+	/**
+	 * On the way out: they left while a hand was running, so their seat is folded out of
+	 * it and is cleared away before the next one is dealt. They no longer count as a
+	 * player at the table.
+	 */
+	leaving?: boolean;
 	chips: number;
 	betAmount: number;
 	totalBetInRound: number;

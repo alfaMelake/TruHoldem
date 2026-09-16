@@ -696,7 +696,11 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
       canPlayerAct: false,
       dealerPosition: 0,
       winnerName: undefined,
-      winningHandDescription: undefined
+      winningHandDescription: undefined,
+      winningAmount: 0,
+      winnerIds: [],
+      handStrength: null,
+      readyPlayerCount: 0
     }
   });
 

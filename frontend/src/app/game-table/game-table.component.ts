@@ -12,11 +12,12 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Subject, takeUntil, filter, tap } from 'rxjs';
+import { Subject, takeUntil, filter, tap, interval, startWith, switchMap, catchError, of } from 'rxjs';
 
 import { Player } from '../model/player';
 import { RaiseInputComponent } from '../raise-input/raise-input.component';
 import { GameSettingsService } from '../services/game-settings.service';
+import { TableService } from '../services/table.service';
 import { UiStateService } from '../services/ui-state.service';
 import { SoundService } from '../services/sound.service';
 import { WebSocketService } from '../services/websocket.service';
@@ -24,9 +25,19 @@ import { PlayingCardComponent } from '../shared/playing-card/playing-card.compon
 import { GameStore, GameViewModel } from '../store/game.store';
 
 /**
- * How long the winning hand stays on screen before the result popup covers the table.
+ * How often an open table tells the server it is still being watched.
+ *
+ * <p>Comfortably more often than the server's patience for silence, so an occasional
+ * missed request never costs anybody their seat.
  */
-const WINNER_REVEAL_MS = 2000;
+const HEARTBEAT_MS = 10_000;
+
+/**
+ * The pause between hands, mirroring the server's deal delay so the table can count it
+ * down. The server owns the real timer; this only narrates it, and says "dealing" rather
+ * than sit on a negative number if the two ever disagree.
+ */
+const NEXT_HAND_SECONDS = 5;
 
 
 @Component({
@@ -50,6 +61,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly websocket = inject(WebSocketService);
+  private readonly tableService = inject(TableService);
 
   private readonly destroy$ = new Subject<void>();
 
@@ -89,6 +101,14 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly maxRaiseAmount = computed(() => this.vm().maxRaiseAmount);
   readonly activePlayers = computed(() => this.vm().activePlayers);
   readonly dealerPosition = computed(() => this.vm().dealerPosition);
+  readonly winningAmount = computed(() => this.vm().winningAmount);
+  readonly winnerIds = computed(() => this.vm().winnerIds);
+
+  /** What the viewer is holding right now, e.g. "Two Pair, Kings and Fives". */
+  readonly handStrength = computed(() => this.vm().handStrength);
+
+  /** How many players the table could deal a hand to. */
+  readonly readyPlayerCount = computed(() => this.vm().readyPlayerCount);
 
   
   readonly currentBet = computed(() => this.game()?.currentBet ?? 0);
@@ -106,43 +126,30 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
 
   /**
-   * The headline on the result popup.
+   * Whether the winning hand is being shown.
    *
-   * Derived rather than captured once: the phase flips to SHOWDOWN in one update and the
-   * winner's name can land in the next, so snapshotting it when the hand ended left the
-   * popup permanently reading "Hand complete!" even though a winner was known.
+   * <p>A finished hand is a shown hand: the server only releases a winner's cards once
+   * the hand is over, so there is no separate moment to wait for. This used to gate a
+   * popup that covered the table; the result now lives on the winner's own seat, where
+   * the cards it is talking about are.
    */
-  readonly gameResultMessage = computed(() => {
-    const winner = this.winnerName();
-    if (!winner) return 'Hand complete!';
-
-    const winningHand = this.winningHandDescription();
-    return winningHand ? `${winner} wins with ${winningHand}!` : `${winner} wins!`;
-  });
-
-  
-  private readonly _showModal = signal(false);
-  readonly showModal = this._showModal.asReadonly();
-
-  /**
-   * True once the winning hand has been turned face-up. Stays true while the popup is
-   * open so the revealed cards remain visible on the table behind it.
-   */
-  private readonly _revealingWinner = signal(false);
-  readonly revealingWinner = this._revealingWinner.asReadonly();
+  readonly revealingWinner = computed(() => this.isGameFinished());
 
   /** Seconds left on the hero's action clock, or null when it is not their turn. */
   private readonly _secondsLeft = signal<number | null>(null);
   readonly secondsLeft = this._secondsLeft.asReadonly();
 
-  private revealTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Seconds until the table deals again, counted down from the end of the last hand.
+   *
+   * <p>Null whenever no hand is pending -- one is running, or there is nobody to play
+   * against. Zero means the wait is up and the deal is due any moment.
+   */
+  private readonly _nextHandIn = signal<number | null>(null);
+  readonly nextHandIn = this._nextHandIn.asReadonly();
+
   private turnTimer: ReturnType<typeof setInterval> | null = null;
-
-  /** Can another hand be dealt on the current stacks? */
-  readonly canStartNextHand = toSignal(this.store.canStartNextHand$, { initialValue: false });
-
-  /** Was the hand contested to the end, rather than everyone folding to the winner? */
-  readonly wentToShowdown = toSignal(this.store.wentToShowdown$, { initialValue: false });
+  private nextHandTimer: ReturnType<typeof setInterval> | null = null;
 
   /** Card back chosen on the Settings page. */
   readonly cardBackColor = this.gameSettings.cardBackColor;
@@ -264,6 +271,29 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.store.setTableId(this.tableId);
     this.store.loadTable(this.tableId);
     this.connectToTable(this.tableId);
+    this.reportPresence(this.tableId);
+  }
+
+  /**
+   * Tells the server, for as long as this page is open, that the seat is still being
+   * watched.
+   *
+   * <p>A seat nobody is watching is a seat nobody is playing, and the server frees it
+   * after a grace period. That is what keeps a table from dealing hand after hand to a
+   * closed tab, and it is the only way to notice someone leaving without pressing Leave --
+   * a browser that is gone sends nothing, including a goodbye.
+   *
+   * <p>A failed beat is swallowed rather than being allowed to kill the interval: one
+   * dropped request is exactly the transient the grace period exists to absorb.
+   */
+  private reportPresence(tableId: string): void {
+    interval(HEARTBEAT_MS)
+      .pipe(
+        startWith(0),
+        switchMap(() => this.tableService.heartbeat(tableId).pipe(catchError(() => of(null)))),
+        takeUntil(this.destroy$)
+      )
+      .subscribe();
   }
 
   /**
@@ -318,6 +348,14 @@ export class GameTableComponent implements OnInit, OnDestroy {
       takeUntil(this.destroy$),
       filter(finished => finished),
       tap(() => this.handleGameEnd())
+    ).subscribe();
+
+    // Clear the between-hands countdown the moment cards are actually in the air, rather
+    // than leaving "dealing..." on screen over a hand that has already started.
+    this.store.isGameFinished$.pipe(
+      takeUntil(this.destroy$),
+      filter(finished => !finished),
+      tap(() => this._nextHandIn.set(null))
     ).subscribe();
   }
 
@@ -416,21 +454,31 @@ export class GameTableComponent implements OnInit, OnDestroy {
   /**
    * Gives up the seat and goes back to the poker room.
    *
+   * <p>Tells the server before navigating. Walking away from the page on its own was not
+   * enough: the seat stayed occupied, kept counting towards the two players a table needs
+   * and kept being dealt in, so one real player could end up playing hand after hand
+   * against somebody who had long since gone back to the lobby.
+   *
    * <p>There is no "deal the next hand" button to pair with this: the table deals itself
-   * on a timer, the way a real cash game does, so that one player closing a popup does
-   * not decide when everybody else's next hand starts.
+   * on a timer, the way a real cash game does, so that one player does not decide when
+   * everybody else's next hand starts.
    */
   leaveTable(): void {
-    this.endHandPresentation();
-    this.websocket.unsubscribeFromGame();
-    this.router.navigate(['/tables']);
-  }
+    const tableId = this.tableId;
+    const playerId = this.humanPlayer()?.id;
 
-  /** Clears everything belonging to the hand that just finished. */
-  private endHandPresentation(): void {
     this.clearTimers();
-    this._showModal.set(false);
-    this._revealingWinner.set(false);
+    this.websocket.unsubscribeFromGame();
+
+    // Navigate either way. A failed request is not a reason to trap somebody at a table
+    // they have asked to leave -- the server drops a silent seat on its own before long.
+    if (tableId && playerId) {
+      this.tableService.leaveTable(tableId, playerId)
+        .pipe(catchError(() => of(null)))
+        .subscribe();
+    }
+
+    this.router.navigate(['/tables']);
   }
 
   // Methods required by template
@@ -438,31 +486,35 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.raise(amount);
   }
 
-  openModal(): void {
-    this._showModal.set(true);
-  }
-
-  closeModal(): void {
-    this._showModal.set(false);
-  }
-
+  /** Leaves the table and returns to the lobby. */
   goToLobby(): void {
     this.leaveTable();
   }
 
+  /**
+   * Whether this seat took a share of the pot just decided.
+   *
+   * <p>Matched on id rather than name so a split pot lights up every seat that won part
+   * of it, and so two similarly named seats can never be confused for each other.
+   */
+  isWinner(player: Player): boolean {
+    return this.isGameFinished() && this.winnerIds().includes(player.id);
+  }
+
+  /**
+   * Whether this seat's badge should name an amount.
+   *
+   * <p>The server reports one figure for the hand, which is the whole pot only when one
+   * player took it. In a split that number belongs to no single seat, so the badge says
+   * what they won with and leaves the arithmetic alone.
+   */
+  showsWinAmount(player: Player): boolean {
+    return this.isWinner(player) && this.winnerIds().length === 1 && this.winningAmount() > 0;
+  }
+
   private handleGameEnd(): void {
     this.clearTimers();
-
-    // Turn the winning hand over before covering the table. Skipped when the hero folded
-    // -- they asked out of this hand and should not be made to sit through its ending --
-    // and when nobody showed down, because an uncontested pot is won without showing.
-    if (!this.isFolded() && this.wentToShowdown()) {
-      this._revealingWinner.set(true);
-      this.revealTimer = setTimeout(() => this._showModal.set(true), WINNER_REVEAL_MS);
-    } else {
-      this._revealingWinner.set(false);
-      this._showModal.set(true);
-    }
+    this.startNextHandCountdown();
 
     if (this.soundEnabled()) {
       const human = this.humanPlayer();
@@ -472,6 +524,30 @@ export class GameTableComponent implements OnInit, OnDestroy {
         this.soundService.playLoseSound();
       }
     }
+  }
+
+  /**
+   * Counts down the gap the server leaves between hands.
+   *
+   * <p>Purely narration: the server runs the real timer and deals when it is ready. This
+   * stops at zero rather than going negative, so a table whose server is configured for a
+   * different gap reads as "dealing" instead of counting into nonsense.
+   */
+  private startNextHandCountdown(): void {
+    if (this.nextHandTimer) {
+      clearInterval(this.nextHandTimer);
+      this.nextHandTimer = null;
+    }
+
+    this._nextHandIn.set(NEXT_HAND_SECONDS);
+    this.nextHandTimer = setInterval(() => {
+      const remaining = (this._nextHandIn() ?? 0) - 1;
+      this._nextHandIn.set(Math.max(0, remaining));
+      if (remaining <= 0 && this.nextHandTimer) {
+        clearInterval(this.nextHandTimer);
+        this.nextHandTimer = null;
+      }
+    }, 1000);
   }
 
   /**
@@ -546,15 +622,16 @@ export class GameTableComponent implements OnInit, OnDestroy {
   }
 
   private clearTimers(): void {
-    if (this.revealTimer) {
-      clearTimeout(this.revealTimer);
-      this.revealTimer = null;
-    }
     if (this.turnTimer) {
       clearInterval(this.turnTimer);
       this.turnTimer = null;
     }
+    if (this.nextHandTimer) {
+      clearInterval(this.nextHandTimer);
+      this.nextHandTimer = null;
+    }
     this._secondsLeft.set(null);
+    this._nextHandIn.set(null);
   }
 
   
@@ -643,7 +720,11 @@ export class GameTableComponent implements OnInit, OnDestroy {
       canPlayerAct: false,
       dealerPosition: 0,
       winnerName: undefined,
-      winningHandDescription: undefined
+      winningHandDescription: undefined,
+      winningAmount: 0,
+      winnerIds: [],
+      handStrength: null,
+      readyPlayerCount: 0
     };
   }
 }

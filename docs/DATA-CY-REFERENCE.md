@@ -92,24 +92,21 @@ All Angular components have been updated with comprehensive `data-cy` attributes
 | `data-cy=raise-input-component` | component | Raise input component |
 | `data-cy=waiting-message` | div | Waiting message |
 | `data-cy=folded-message` | div | Folded message |
-| `data-cy=showdown-actions` | div | Showdown actions |
-| `data-cy=show-results-btn` | button | Show results button |
+| `data-cy=hand-strength` | div | What the viewer is holding |
+| `data-cy=hand-strength-value` | strong | Named hand, e.g. "Two Pair, Kings and Fives" |
+| `data-cy=waiting-for-players` | div | Table is short of players |
+| `data-cy=next-hand-countdown` | div | Seconds until the next hand |
+| `data-cy=back-to-lobby-btn` | button | Leave the table and return to the lobby |
 
-### Result Modal
+### Hand Result
+A finished hand is announced on the seat that won it rather than in a popup over the
+table, so the badge sits next to the cards and the stack it is talking about.
+
 | Selector | Element | Description |
 |----------|---------|-------------|
-| `data-cy=modal-overlay` | div | Modal overlay |
-| `data-cy=result-modal` | div | Result modal |
-| `data-cy=modal-title` | h5 | Modal title |
-| `data-cy=modal-close-btn` | button | Close button |
-| `data-cy=modal-body` | div | Modal body |
-| `data-cy=winner-display` | p | Winner display |
-| `data-cy=winning-hand` | p | Winning hand |
-| `data-cy=final-pot` | div | Final pot |
-| `data-cy=modal-footer` | div | Modal footer |
-| `data-cy=next-hand-btn` | button | Next hand button |
-| `data-cy=new-game-modal-btn` | button | New game button |
-| `data-cy=back-to-lobby-btn` | button | Back to lobby |
+| `data-cy=win-badge` | div | Result badge on the winning seat |
+| `data-cy=win-amount` | span | Amount won (single-winner pots only) |
+| `data-cy=win-hand` | span | What the pot was won with |
 
 ---
 

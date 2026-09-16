@@ -99,50 +99,76 @@ describe('GameTableComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  describe('Modal Control', () => {
-    it('should open result modal', () => {
-      component.openModal();
-      expect(component.showModal()).toBe(true);
-    });
+  /** Seats two players with chips so the table can deal another hand. */
+  const seatPlayersWithChips = (overrides: Partial<Game> = {}): Game => {
+    const game = new Game();
+    game.players = [
+      createMockPlayer({ id: 'p1', name: 'You', chips: 1000 }),
+      createMockPlayer({ id: 'p2', name: 'Rival', chips: 800 }),
+    ];
+    game.viewerPlayerId = 'p1';
+    Object.assign(game, overrides);
+    component['store'].setGame(game);
+    // vm$ is debounced, so the change only reaches the component's signals once pending
+    // microtasks have run. Every caller is inside fakeAsync for this reason.
+    tick();
+    fixture.detectChanges();
+    return game;
+  };
 
-    it('should close result modal', () => {
-      component.openModal();
-      component.closeModal();
-      expect(component.showModal()).toBe(false);
-    });
+  describe('Hand result', () => {
+    // The result is shown on the winning seat rather than in a popup over the table, so
+    // what is being described -- the winning cards, the stack the pot went into -- is
+    // next to the words describing it.
+    it('marks only the seat that won the pot', fakeAsync(() => {
+      const game = seatPlayersWithChips({
+        isFinished: true,
+        winnerName: 'Rival',
+        winningHandDescription: 'Two Pair, Kings and Fives',
+        winningAmount: 240,
+        winnerIds: ['p2'],
+      });
+
+      expect(component.isWinner(game.players[1])).toBe(true);
+      expect(component.isWinner(game.players[0])).toBe(false);
+    }));
+
+    it('names an amount for a pot with one winner', fakeAsync(() => {
+      const game = seatPlayersWithChips({
+        isFinished: true,
+        winningAmount: 240,
+        winnerIds: ['p2'],
+      });
+
+      expect(component.showsWinAmount(game.players[1])).toBe(true);
+    }));
+
+    // In a split the server reports one figure for the hand, which belongs to no single
+    // seat. Saying what each of them won with is true; putting the whole number on both
+    // of them is not.
+    it('names no amount when the pot was split', fakeAsync(() => {
+      const game = seatPlayersWithChips({
+        isFinished: true,
+        winningAmount: 240,
+        winnerIds: ['p1', 'p2'],
+      });
+
+      expect(component.isWinner(game.players[0])).toBe(true);
+      expect(component.showsWinAmount(game.players[0])).toBe(false);
+    }));
+
+    it('marks nobody while the hand is still being played', fakeAsync(() => {
+      const game = seatPlayersWithChips({ winnerIds: ['p2'] });
+      expect(component.isWinner(game.players[1])).toBe(false);
+    }));
   });
 
   describe('Game Lifecycle', () => {
-    /** Seats two players with chips so the table can deal another hand. */
-    const seatPlayersWithChips = () => {
-      const game = new Game();
-      game.players = [
-        createMockPlayer({ id: 'p1', name: 'You', chips: 1000 }),
-        createMockPlayer({ id: 'p2', name: 'Bot', chips: 800}),
-      ];
-      component['store'].setGame(game);
-      fixture.detectChanges();
-    };
-
-    it('should close the result popup and go back to the poker room', fakeAsync(() => {
+    it('gives up the seat and goes back to the poker room', fakeAsync(() => {
       seatPlayersWithChips();
-      component.openModal();
       component.leaveTable();
       tick();
-      expect(component.showModal()).toBe(false);
       expect(TestBed.inject(Router).url).toBe('/tables');
-    }));
-
-    it('should keep watching the table when the popup is merely closed', fakeAsync(() => {
-      seatPlayersWithChips();
-      const navigate = spyOn(TestBed.inject(Router), 'navigate');
-
-      component.openModal();
-      component.closeModal();
-      tick();
-
-      expect(component.showModal()).toBe(false);
-      expect(navigate).not.toHaveBeenCalled();
     }));
   });
 

@@ -76,7 +76,8 @@ class TableCardVisibilityTest {
                 handHistoryService,
                 playerStatisticsService,
                 notificationService,
-                metricsService);
+                metricsService,
+                new TablePresenceService());
 
         when(gameRepository.save(any(Game.class))).thenAnswer(invocation -> {
             Game game = invocation.getArgument(0);

@@ -76,7 +76,8 @@ class PokerGameServiceTest {
                 handHistoryService,
                 playerStatisticsService,
                 notificationService,
-                metricsService);
+                metricsService,
+                new TablePresenceService());
     }
 
     

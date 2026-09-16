@@ -122,6 +122,16 @@ public class Game {
 
     private String winningHandDescription;
 
+    /**
+     * What the hand just finished was worth to its winner.
+     *
+     * <p>Read off the table after the fact rather than from {@link #currentPot}, which is
+     * zeroed the moment the pot is pushed -- so by the time any client sees the result
+     * there is nothing left there to report.
+     */
+    @Column(name = "winning_amount", columnDefinition = "integer not null default 0")
+    private int winningAmount;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "game_winner_ids", joinColumns = @JoinColumn(name = "game_id"))
     private List<UUID> winnerIds = new ArrayList<>();
@@ -332,6 +342,14 @@ public class Game {
         this.winningHandDescription = winningHandDescription;
     }
 
+    public int getWinningAmount() {
+        return winningAmount;
+    }
+
+    public void setWinningAmount(int winningAmount) {
+        this.winningAmount = winningAmount;
+    }
+
     public List<UUID> getWinnerIds() {
         return winnerIds;
     }
@@ -420,6 +438,7 @@ public class Game {
         this.phase = GamePhase.PRE_FLOP;
         this.winnerName = null;
         this.winningHandDescription = null;
+        this.winningAmount = 0;
         this.winnerIds.clear();
         this.isFinished = false;
         this.sidePots.clear();

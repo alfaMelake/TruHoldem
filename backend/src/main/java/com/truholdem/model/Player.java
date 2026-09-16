@@ -50,6 +50,22 @@ public class Player implements Persistable<UUID> {
     @Column(name = "sitting_out", columnDefinition = "boolean not null default false")
     private boolean sittingOut;
 
+    /**
+     * Seated, but on the way out: they pressed Leave, or the table stopped hearing from
+     * their browser, while a hand was in progress.
+     *
+     * <p>The seat cannot simply be deleted at that moment. {@code currentPlayerIndex} and
+     * {@code dealerPosition} are positions in this list, so removing an element mid-hand
+     * silently re-points them at somebody else. The seat is therefore folded out of the
+     * live hand and marked here, and the list is compacted between hands, where shifting
+     * indices cost nothing.
+     *
+     * <p>A player marked this way is not counted when deciding whether the table has
+     * enough people to deal: they are gone, they just have not been swept up yet.
+     */
+    @Column(name = "leaving", columnDefinition = "boolean not null default false")
+    private boolean leaving;
+
     private int seatPosition;
 
     /**
@@ -207,6 +223,15 @@ public class Player implements Persistable<UUID> {
 
     public void setSittingOut(boolean sittingOut) {
         this.sittingOut = sittingOut;
+    }
+
+    @JsonProperty("leaving")
+    public boolean isLeaving() {
+        return leaving;
+    }
+
+    public void setLeaving(boolean leaving) {
+        this.leaving = leaving;
     }
 
     @JsonProperty("isAllIn")

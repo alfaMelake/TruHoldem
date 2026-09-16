@@ -22,6 +22,13 @@ export class Game {
 	
 	winnerName?: string;
 	winningHandDescription?: string;
+	/**
+	 * What the finished hand was worth to its winner.
+	 *
+	 * Sent separately from `currentPot`, which is zeroed the moment the pot is pushed --
+	 * so by the time a result reaches the table there is nothing left there to read.
+	 */
+	winningAmount?: number;
 	winnerIds?: string[];
 
 	/**
@@ -35,6 +42,12 @@ export class Game {
 	
 	isFinished?: boolean;
 	handNumber?: number;
+
+	/**
+	 * What the table itself is doing, as opposed to what the hand is doing. RUNNING means
+	 * a hand is live; WAITING means the table is between hands or short of players.
+	 */
+	tableStatus?: 'WAITING' | 'RUNNING' | 'CLOSED';
 	
 	
 	minRaiseAmount?: number;

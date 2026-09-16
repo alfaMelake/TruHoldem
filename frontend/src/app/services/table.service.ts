@@ -63,6 +63,17 @@ export class TableService {
     return this.http.post(`${this.API_URL}/${tableId}/leave/${playerId}`, {});
   }
 
+  /**
+   * Tells the server this table's page is still open.
+   *
+   * <p>Called on a short interval for as long as the table is on screen. A seat that
+   * stops reporting is freed, which is what keeps a table from dealing hand after hand
+   * to somebody who closed the tab.
+   */
+  heartbeat(tableId: string): Observable<unknown> {
+    return this.http.post(`${this.API_URL}/${tableId}/heartbeat`, {});
+  }
+
   /** Deals the first hand. Requires at least two seated players. */
   startHand(tableId: string): Observable<unknown> {
     return this.http.post(`${this.API_URL}/${tableId}/start`, {});

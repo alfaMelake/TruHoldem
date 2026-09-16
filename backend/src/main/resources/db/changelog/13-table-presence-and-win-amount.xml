@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        A seat cannot be deleted in the middle of a hand: currentPlayerIndex and
+        dealerPosition are positions in the player list, so removing an element re-points
+        them at somebody else. A player who leaves mid-hand is marked here instead and
+        swept up between hands. Defaults are required because both fields map to
+        primitives, which are NOT NULL, on tables that already hold rows.
+    -->
+    <changeSet id="add-leaving-to-players" author="truholdem">
+        <addColumn tableName="players">
+            <column name="leaving" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <!--
+        The pot is zeroed the instant it is pushed to the winner, so the amount has to be
+        kept somewhere for the table to be able to say what the hand was worth.
+    -->
+    <changeSet id="add-winning-amount-to-games" author="truholdem">
+        <addColumn tableName="poker_games">
+            <column name="winning_amount" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

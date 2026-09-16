@@ -45,6 +45,7 @@ public record GameViewDto(
         int dealerPosition,
         String winnerName,
         String winningHandDescription,
+        int winningAmount,
         List<UUID> winnerIds,
         boolean isFinished,
         int handNumber,
@@ -118,6 +119,7 @@ public record GameViewDto(
                 game.getDealerPosition(),
                 game.getWinnerName(),
                 game.getWinningHandDescription(),
+                game.getWinningAmount(),
                 List.copyOf(game.getWinnerIds()),
                 game.isFinished(),
                 game.getHandNumber(),
@@ -160,6 +162,7 @@ public record GameViewDto(
                 player.getTotalBetInRound(),
                 player.isFolded(),
                 player.isSittingOut(),
+                player.isLeaving(),
                 player.isAllIn(),
                 player.hasActed(),
                 player.getSeatPosition());

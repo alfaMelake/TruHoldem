@@ -28,6 +28,7 @@ public record PlayerViewDto(
         int totalBetInRound,
         boolean folded,
         boolean sittingOut,
+        boolean leaving,
         boolean isAllIn,
         boolean hasActed,
         int seatPosition) {

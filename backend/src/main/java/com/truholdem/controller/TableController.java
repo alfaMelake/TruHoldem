@@ -104,6 +104,22 @@ public class TableController {
         return ResponseEntity.ok(viewFor(pokerGameService.leaveTable(tableId, playerId)));
     }
 
+    @PostMapping("/{tableId}/heartbeat")
+    @Operation(summary = "Report that you are still at the table",
+            description = "An open table page calls this every few seconds. A seat that stops calling it is "
+                    + "freed, so a table never keeps dealing to somebody who has closed the tab.")
+    public ResponseEntity<Void> heartbeat(@PathVariable UUID tableId) {
+        UUID userId = authorizationService.getCurrentUserId()
+                .orElseThrow(() -> new AccessDeniedException("You must be signed in to be at a table"));
+
+        // Silently fine if the caller holds no seat: someone watching a table is welcome
+        // to sit there, they just have no seat for the table to keep alive.
+        pokerGameService.findSeatForUser(tableId, userId)
+                .ifPresent(seat -> pokerGameService.markPresent(tableId, seat.getId()));
+
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{tableId}/start")
     @Operation(summary = "Start the first hand", description = "Deals in every seated player. Needs at least 2.")
     public ResponseEntity<GameViewDto> startHand(@PathVariable UUID tableId) {

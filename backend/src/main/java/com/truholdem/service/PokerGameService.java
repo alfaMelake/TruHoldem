@@ -46,6 +46,7 @@ public class PokerGameService {
     private final PlayerStatisticsService playerStatisticsService;
     private final GameNotificationService notificationService;
     private final GameMetricsService metricsService;
+    private final TablePresenceService presenceService;
 
     public PokerGameService(
             GameRepository gameRepository,
@@ -53,13 +54,15 @@ public class PokerGameService {
             HandHistoryService handHistoryService,
             PlayerStatisticsService playerStatisticsService,
             GameNotificationService notificationService,
-            GameMetricsService metricsService) {
+            GameMetricsService metricsService,
+            TablePresenceService presenceService) {
         this.gameRepository = gameRepository;
         this.handEvaluator = handEvaluator;
         this.handHistoryService = handHistoryService;
         this.playerStatisticsService = playerStatisticsService;
         this.notificationService = notificationService;
         this.metricsService = metricsService;
+        this.presenceService = presenceService;
     }
 
     @CacheEvict(value = "games", key = "#gameId")
@@ -239,6 +242,9 @@ public class PokerGameService {
         }
 
         Game saved = gameRepository.save(game);
+        // Counts as present from the moment they sit down, so a seat is never swept for
+        // silence before its page has had a chance to check in for the first time.
+        presenceService.touch(gameId, player.getId());
         playerStatisticsService.startSession(trimmedName);
         notificationService.broadcastGameUpdate(saved);
 
@@ -247,21 +253,111 @@ public class PokerGameService {
         return saved;
     }
 
-    /** Removes a player from a table, freeing their seat. */
+    /**
+     * Gives up a seat and frees it for somebody else.
+     *
+     * <p>A player who leaves between hands is simply removed. One who leaves in the
+     * middle of a hand cannot be: {@code currentPlayerIndex} and {@code dealerPosition}
+     * are positions in the player list, so deleting an element re-points them at a
+     * different seat and the table starts asking the wrong person to act. Instead they
+     * are folded out of the live hand the way a real player abandoning a pot would be,
+     * marked as leaving, and swept up when the next hand is dealt.
+     *
+     * <p>Either way they stop counting towards the two players a table needs, so the
+     * table stops dealing rather than playing hand after hand against an empty seat.
+     */
     @CacheEvict(value = "games", key = "#gameId")
     public Game leaveTable(UUID gameId, UUID playerId) {
         Game game = findGameById(gameId);
         Player player = findPlayerInGame(game, playerId);
 
-        game.getPlayers().remove(player);
-        player.setGame(null);
+        presenceService.forget(gameId, playerId);
+
+        boolean midHand = game.getTableStatus() == TableStatus.RUNNING && !game.isFinished();
+        if (midHand) {
+            player.setLeaving(true);
+            foldOutOfLiveHand(game, player);
+        } else {
+            game.getPlayers().remove(player);
+            player.setGame(null);
+        }
 
         Game saved = gameRepository.save(game);
         notificationService.broadcastGameUpdate(saved);
 
-        logger.info("Player {} left table {}; {} seats now taken",
-                player.getName(), gameId, saved.getPlayers().size());
+        logger.info("Player {} left table {}; {} players remain",
+                player.getName(), gameId, readyPlayerCount(saved));
         return saved;
+    }
+
+    /**
+     * Takes a departing player out of the hand being played.
+     *
+     * <p>Their chips in the pot stay there -- money that has been bet is the pot's, not
+     * theirs -- which is exactly what folding means. The hand then has to be nudged
+     * forward, because the table is otherwise left waiting on a seat that will never act:
+     * either the action was theirs, or their exit leaves one player holding the pot.
+     */
+    private void foldOutOfLiveHand(Game game, Player player) {
+        if (player.isFolded()) {
+            return;
+        }
+
+        boolean wasTheirTurn = player.equals(game.getCurrentPlayer());
+        player.setFolded(true);
+        player.setHasActed(true);
+
+        if (wasTheirTurn || game.getPlayersStillInHand().size() <= 1) {
+            advanceGame(game);
+        }
+    }
+
+    /**
+     * How many players this table could actually deal a hand to.
+     *
+     * <p>Seats on the way out do not count, and neither do busted stacks. This is the
+     * number the table's "at least two players" rule is about: not how many rows exist,
+     * but how many people are there and able to play.
+     */
+    public int readyPlayerCount(Game game) {
+        return (int) game.getPlayers().stream()
+                .filter(p -> !p.isLeaving())
+                .filter(p -> p.getChips() > 0)
+                .count();
+    }
+
+    /**
+     * Clears out seats that are no longer playing: players who left, and busted stacks.
+     *
+     * <p>Only ever called between hands. Doing this while a hand is live would shift every
+     * index the hand is keeping -- whose turn it is, where the button sits -- onto the
+     * wrong seat.
+     */
+    private void removeDepartedSeats(Game game) {
+        game.getPlayers().removeIf(p -> {
+            boolean departed = p.isLeaving() || p.getChips() <= 0;
+            if (departed) {
+                presenceService.forget(game.getId(), p.getId());
+                p.setGame(null);
+            }
+            return departed;
+        });
+    }
+
+    /** The seat a given account holds at a table, if it holds one. */
+    @Transactional(readOnly = true)
+    public Optional<Player> findSeatForUser(UUID gameId, UUID userId) {
+        if (userId == null) {
+            return Optional.empty();
+        }
+        return getGame(gameId).flatMap(game -> game.getPlayers().stream()
+                .filter(p -> userId.equals(p.getUserId()))
+                .findFirst());
+    }
+
+    /** Records that a seat's page is still open and watching. */
+    public void markPresent(UUID gameId, UUID playerId) {
+        presenceService.touch(gameId, playerId);
     }
 
     /**
@@ -278,8 +374,13 @@ public class PokerGameService {
         if (game.getTableStatus() == TableStatus.CLOSED) {
             throw new IllegalStateException("This table is closed");
         }
-        if (game.getPlayers().size() < 2) {
-            throw new IllegalStateException("At least 2 players are needed to start a hand");
+        // Between hands is the one safe moment to compact the seat list: nothing is
+        // pointing into it by index. Anyone who left mid-hand, and anyone who busted,
+        // goes now -- before the count below decides whether there is a hand to deal.
+        removeDepartedSeats(game);
+
+        if (readyPlayerCount(game) < 2) {
+            throw new IllegalStateException("At least 2 players with chips are needed to start a hand");
         }
 
         // A table deals its first hand into a clean Game, but every later hand has to
@@ -287,10 +388,6 @@ public class PokerGameService {
         // button and hand number. `isFinished` is the discriminator: it is only true once
         // a hand has actually been played out at this table.
         if (game.isFinished()) {
-            game.getPlayers().removeIf(p -> p.getChips() <= 0);
-            if (game.getPlayers().size() < 2) {
-                throw new IllegalStateException("At least 2 players with chips are needed to start a hand");
-            }
             game.resetForNewHand();
         } else {
             game.getPlayers().forEach(p -> {
@@ -629,7 +726,14 @@ public class PokerGameService {
 
         List<Player> playersInHand = game.getPlayersStillInHand();
         if (playersInHand.isEmpty()) {
-            logger.warn("No players in hand - cannot advance game");
+            // Everybody walked out of the hand. There is no winner to pay and nobody left
+            // to act, so the hand has to be closed out here -- left running, the table
+            // would never return to WAITING and could never deal again or be sat at.
+            logger.warn("Every player has left the hand at table {} - abandoning it", game.getId());
+            game.setCurrentPot(0);
+            game.setPhase(GamePhase.SHOWDOWN);
+            game.setFinished(true);
+            releaseTableForNextHand(game);
             return;
         }
         if (playersInHand.size() == 1) {
@@ -865,6 +969,7 @@ public class PokerGameService {
 
             game.setWinnerName(mainWinner.getPlayerName());
             game.setWinningHandDescription(mainWinner.getHandDescription());
+            game.setWinningAmount(mainWinner.getAmountWon());
             game.getWinnerIds().clear();
             allWinners.forEach(w -> game.getWinnerIds().add(w.getPlayerId()));
         }
@@ -955,6 +1060,7 @@ public class PokerGameService {
 
         game.setWinnerName(winner.getName());
         game.setWinningHandDescription("All opponents folded");
+        game.setWinningAmount(potAmount);
         game.getWinnerIds().clear();
         game.getWinnerIds().add(winner.getId());
         game.setCurrentPot(0);

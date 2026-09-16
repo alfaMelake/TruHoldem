@@ -18,6 +18,24 @@
 		<div class="hud-chip" *ngIf="game()?.handNumber" data-cy="hand-number">
 			Hand #{{ game()?.handNumber }}
 		</div>
+
+		<!-- Why the felt is idle. A table with nobody to play against looks identical to
+		     one that has stalled, so it says which it is. -->
+		<div class="hud-chip hud-waiting" *ngIf="isGameFinished() && readyPlayerCount() < 2"
+			data-cy="waiting-for-players">
+			Waiting for another player…
+		</div>
+		<div class="hud-chip hud-next-hand" *ngIf="isGameFinished() && readyPlayerCount() >= 2 && nextHandIn() !== null"
+			data-cy="next-hand-countdown">
+			<ng-container *ngIf="(nextHandIn() ?? 0) > 0; else dealingNow">
+				Next hand in <span class="hud-value">{{ nextHandIn() }}s</span>
+			</ng-container>
+			<ng-template #dealingNow>Dealing…</ng-template>
+		</div>
+
+		<button type="button" class="hud-chip hud-leave" (click)="goToLobby()" data-cy="back-to-lobby-btn">
+			← Back to Lobby
+		</button>
 	</div>
 
 	<!-- The felt. Everything positioned inside is a percentage of this box so the
@@ -63,6 +81,7 @@
 				[class.folded]="player.folded && !player.sittingOut"
 				[class.sitting-out]="player.sittingOut"
 				[class.all-in]="player.isAllIn"
+				[class.winner]="isWinner(player)"
 				[attr.data-cy]="'seat-' + player.seatPosition"
 				[attr.data-player-name]="player.name"
 				[attr.aria-current]="isPlayerTurn(player) ? 'true' : null">
@@ -122,6 +141,18 @@
 					</div>
 				</div>
 
+				<!-- The result of the hand, on the seat that won it. This replaces a popup
+				     over the whole table: what the badge is talking about -- the winning
+				     cards, the stack the pot just went into -- is right here. -->
+				<div class="win-badge" *ngIf="isWinner(player)" data-cy="win-badge">
+					<span class="win-amount" *ngIf="showsWinAmount(player)" data-cy="win-amount">
+						+{{ winningAmount() | number }}
+					</span>
+					<span class="win-hand" *ngIf="winningHandDescription()" data-cy="win-hand">
+						{{ winningHandDescription() }}
+					</span>
+				</div>
+
 				<div class="bet-stack" *ngIf="player.betAmount > 0" data-cy="player-bet">
 					<span class="chip-dot"></span>
 					<span class="bet-amount">{{ player.betAmount | number }}</span>
@@ -131,6 +162,13 @@
 			</div>
 
 		</div>
+	</div>
+
+	<!-- What the viewer is holding, named in full, for as long as they hold cards.
+	     Worked out in the browser: the server never narrates a live hand to anybody. -->
+	<div class="hand-strength" *ngIf="handStrength()" data-cy="hand-strength">
+		<span class="hand-strength-label">You have</span>
+		<strong class="hand-strength-value" data-cy="hand-strength-value">{{ handStrength() }}</strong>
 	</div>
 
 	<!-- Action bar -->
@@ -174,42 +212,6 @@
 				You folded this hand.
 			</div>
 		</ng-template>
-	</div>
-
-	<div class="showdown-actions" *ngIf="isGameFinished() && !showModal()" data-cy="showdown-actions">
-		<button class="act act-raise" (click)="openModal()" data-cy="show-results-btn" type="button">
-			Show Results
-		</button>
-	</div>
-
-	<div class="result-overlay" *ngIf="showModal()" (click)="closeModal()" (keydown.escape)="closeModal()"
-		data-cy="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">
-		<div class="result-dialog" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()"
-			data-cy="result-modal" role="document" tabindex="0">
-			<div class="result-header">
-				<h5 class="result-title" id="modal-title" data-cy="modal-title">Hand Result</h5>
-				<button type="button" class="result-close" (click)="closeModal()" aria-label="Close" data-cy="modal-close-btn">×</button>
-			</div>
-			<div class="result-body" data-cy="modal-body">
-				<p class="winner-message" data-cy="winner-display">{{ gameResultMessage() }}</p>
-				<p class="winning-hand" *ngIf="winningHandDescription()" data-cy="winning-hand">
-					<strong>Winning hand:</strong> {{ winningHandDescription() }}
-				</p>
-				<div class="final-pot" *ngIf="potSize() > 0" data-cy="final-pot">
-					<strong>Final pot:</strong> {{ potSize() | number }}
-				</div>
-			</div>
-			<div class="result-footer" data-cy="modal-footer">
-				<!-- The table deals itself on a timer, so there is nothing to press to carry
-				     on. One player closing this popup must not decide when everyone else's
-				     next hand starts. -->
-				<span class="next-hand-note" data-cy="table-next-hand-note">
-					The next hand is dealt automatically.
-				</span>
-				<button type="button" class="act act-ghost" (click)="closeModal()" data-cy="keep-watching-btn">Keep Watching</button>
-				<button type="button" class="act act-ghost" (click)="leaveTable()" data-cy="leave-table-btn">Leave Table</button>
-			</div>
-		</div>
 	</div>
 
 </div>

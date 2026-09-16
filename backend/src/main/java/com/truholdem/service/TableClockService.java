@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -46,8 +47,10 @@ public class TableClockService {
     private static final Logger logger = LoggerFactory.getLogger(TableClockService.class);
 
     private final PokerGameService pokerGameService;
+    private final TablePresenceService presenceService;
     private final int turnSeconds;
     private final int dealDelaySeconds;
+    private final int absentSeconds;
 
     /** Deadline for the turn currently in front of each table. */
     private final Map<UUID, TurnDeadline> turnDeadlines = new ConcurrentHashMap<>();
@@ -57,11 +60,15 @@ public class TableClockService {
 
     public TableClockService(
             PokerGameService pokerGameService,
+            TablePresenceService presenceService,
             @Value("${app.table.turn-seconds:30}") int turnSeconds,
-            @Value("${app.table.deal-delay-seconds:5}") int dealDelaySeconds) {
+            @Value("${app.table.deal-delay-seconds:5}") int dealDelaySeconds,
+            @Value("${app.table.absent-seconds:60}") int absentSeconds) {
         this.pokerGameService = pokerGameService;
+        this.presenceService = presenceService;
         this.turnSeconds = turnSeconds;
         this.dealDelaySeconds = dealDelaySeconds;
+        this.absentSeconds = absentSeconds;
     }
 
     /**
@@ -83,6 +90,13 @@ public class TableClockService {
     public void tick() {
         for (Game table : pokerGameService.listTables()) {
             try {
+                // Freeing a seat changes whose turn it is and how many players are left,
+                // and the copy of the table held here is now stale. Pick it up fresh on
+                // the next tick rather than reasoning about it from out-of-date state.
+                if (releaseAbsentSeats(table)) {
+                    continue;
+                }
+
                 if (table.getTableStatus() == TableStatus.RUNNING) {
                     readySince.remove(table.getId());
                     enforceTurnClock(table);
@@ -97,12 +111,46 @@ public class TableClockService {
         }
     }
 
-    /** Deals a table that has been sitting with enough players for long enough. */
+    /**
+     * Frees seats whose player is no longer there.
+     *
+     * <p>An open table page checks in every few seconds. A seat that has gone quiet for
+     * longer than the grace period has lost its player -- tab closed, connection dropped,
+     * walked away -- and holding it open is what lets a table keep dealing hand after hand
+     * to somebody who will never act. The grace period is long enough that an ordinary
+     * network hiccup or page reload does not cost anyone their seat.
+     *
+     * @return whether any seat was freed, which makes the caller's copy of the table stale
+     */
+    private boolean releaseAbsentSeats(Game table) {
+        List<Player> absent = table.getPlayers().stream()
+                .filter(p -> !p.isLeaving())
+                .filter(p -> presenceService.silenceFor(table.getId(), p.getId()).getSeconds() >= absentSeconds)
+                .toList();
+
+        for (Player player : absent) {
+            logger.info("Seat {} at table {} has been silent for {}s -- releasing it",
+                    player.getName(), table.getId(), absentSeconds);
+            pokerGameService.leaveTable(table.getId(), player.getId());
+        }
+
+        return !absent.isEmpty();
+    }
+
+    /**
+     * Deals a table that has been sitting with enough players for long enough.
+     *
+     * <p>The wait is what puts a readable gap between hands: the table returns to WAITING
+     * the moment a hand is settled, so the countdown below starts from the end of the
+     * previous hand and the result stays on screen for the whole of it.
+     */
     private void dealWhenReady(Game table) {
         UUID tableId = table.getId();
 
-        long withChips = table.getPlayers().stream().filter(p -> p.getChips() > 0).count();
-        if (withChips < 2) {
+        // Nobody plays a hand alone. Seats on the way out and busted stacks are not
+        // players the table can deal to, so they do not count towards the two it needs.
+        int ready = pokerGameService.readyPlayerCount(table);
+        if (ready < 2) {
             readySince.remove(tableId);
             return;
         }
@@ -114,7 +162,7 @@ public class TableClockService {
 
         readySince.remove(tableId);
         pokerGameService.startTableHand(tableId);
-        logger.info("Table {} dealt automatically with {} players", tableId, withChips);
+        logger.info("Table {} dealt automatically with {} players", tableId, ready);
     }
 
     /** Acts for a seat whose time has run out. */

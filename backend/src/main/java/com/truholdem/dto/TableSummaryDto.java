@@ -31,11 +31,15 @@ public class TableSummaryDto {
     private List<String> playerNames;
 
     public static TableSummaryDto from(Game game) {
+        // Somebody who has left mid-hand still holds a row until the table is compacted
+        // between hands. The lobby should not advertise them as sitting there.
+        List<Player> seated = game.getPlayers().stream().filter(p -> !p.isLeaving()).toList();
+
         TableSummaryDto summary = new TableSummaryDto();
         summary.id = game.getId();
         summary.name = game.getName();
         summary.status = game.getTableStatus();
-        summary.seatedPlayers = game.getPlayers().size();
+        summary.seatedPlayers = seated.size();
         summary.maxSeats = game.getMaxSeats();
         summary.openSeats = game.getOpenSeats();
         summary.joinable = game.isJoinable();
@@ -44,7 +48,7 @@ public class TableSummaryDto {
         summary.handNumber = game.getHandNumber();
         summary.currentPot = game.getCurrentPot();
         summary.createdAt = game.getCreatedAt();
-        summary.playerNames = game.getPlayers().stream().map(Player::getName).toList();
+        summary.playerNames = seated.stream().map(Player::getName).toList();
         return summary;
     }
 

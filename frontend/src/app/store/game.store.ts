@@ -13,6 +13,7 @@ import { environment } from '../../environments/environment';
 import { Game } from '../model/game';
 import { Player } from '../model/player';
 import { Card } from '../model/card';
+import { describeBestHand } from '../model/hand-strength';
 
 
 
@@ -84,6 +85,12 @@ export interface GameViewModel {
   dealerPosition: number;
   winnerName: string | undefined;
   winningHandDescription: string | undefined;
+  winningAmount: number;
+  winnerIds: string[];
+  /** What the viewer is currently holding, e.g. "Two Pair, Kings and Fives". */
+  handStrength: string | null;
+  /** How many seated players could actually be dealt into a hand right now. */
+  readyPlayerCount: number;
 }
 
 
@@ -359,26 +366,49 @@ export class GameStore extends ComponentStore<GameStoreState> {
     game => game?.winningHandDescription
   );
 
-  /**
-   * Whether the table can deal another hand on the current stacks.
-   *
-   * The server refuses `/new-match` once fewer than two players still hold chips, and
-   * used to do so with an empty 400 -- so "Next Hand" appeared to do nothing at exactly
-   * the moment a player busted. Knowing this up front lets the result popup offer a new
-   * game instead of an action that cannot succeed.
-   */
-  readonly canStartNextHand$ = this.select(
-    this.players$,
-    players => players.filter(p => p.chips > 0).length >= 2
+  /** What the finished hand paid its winner. */
+  readonly winningAmount$ = this.select(
+    this.game$,
+    game => game?.winningAmount ?? 0
+  );
+
+  /** Every seat that took a share of the pot, including split pots. */
+  readonly winnerIds$ = this.select(
+    this.game$,
+    game => game?.winnerIds ?? []
   );
 
   /**
-   * Whether the hand was contested to the end. When everyone folds to the winner there
-   * is no showdown and no hand is shown, exactly as at a real table.
+   * The best hand the viewer currently holds, named in full.
+   *
+   * <p>Worked out in the browser rather than asked of the server, because the server
+   * deliberately does not narrate anyone's hand while it is being played -- that is the
+   * point of hiding hole cards. Our own two cards and the board are already here, and
+   * they are all this needs.
    */
-  readonly wentToShowdown$ = this.select(
+  readonly handStrength$ = this.select(
+    this.humanPlayer$,
+    this.communityCards$,
+    (humanPlayer, communityCards) => {
+      if (!humanPlayer || !humanPlayer.hand?.length) return null;
+      // Nothing to say for a hand that is not being played: someone who has folded is
+      // out of the pot, and someone sitting out was never dealt in. Naming what they
+      // hold would read as though it still counted for something.
+      if (humanPlayer.folded || humanPlayer.sittingOut) return null;
+      return describeBestHand(humanPlayer.hand, communityCards);
+    }
+  );
+
+  /**
+   * How many players the table could deal a hand to.
+   *
+   * <p>Seats on the way out and busted stacks are not players: a table with one of each
+   * left has nobody to play against, and the server will not deal it a hand. The table
+   * says so rather than looking like it has stalled.
+   */
+  readonly readyPlayerCount$ = this.select(
     this.players$,
-    players => players.filter(p => !p.folded).length >= 2
+    players => players.filter(p => !p.leaving && (p.chips ?? 0) > 0).length
   );
 
   
@@ -410,12 +440,17 @@ export class GameStore extends ComponentStore<GameStoreState> {
     this.dealerPosition$,
     this.winnerName$,
     this.winningHandDescription$,
+    this.winningAmount$,
+    this.winnerIds$,
+    this.handStrength$,
+    this.readyPlayerCount$,
     (
       game, currentPlayer, humanPlayer, isLoading, error,
       isHumanTurn, canCheck, canCall, callAmount, minRaiseAmount, maxRaiseAmount,
       potSize, phase, phaseDisplayName, communityCards, isGameFinished,
       activePlayers, lastAction, canPlayerAct,
-      dealerPosition, winnerName, winningHandDescription
+      dealerPosition, winnerName, winningHandDescription,
+      winningAmount, winnerIds, handStrength, readyPlayerCount
     ): GameViewModel => ({
       game,
       currentPlayer,
@@ -438,7 +473,11 @@ export class GameStore extends ComponentStore<GameStoreState> {
       canPlayerAct,
       dealerPosition,
       winnerName,
-      winningHandDescription
+      winningHandDescription,
+      winningAmount,
+      winnerIds,
+      handStrength,
+      readyPlayerCount
     }),
     { debounce: true }
   );
