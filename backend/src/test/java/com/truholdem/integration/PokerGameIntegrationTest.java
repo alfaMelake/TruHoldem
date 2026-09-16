@@ -1,5 +1,6 @@
 package com.truholdem.integration;
 
+import com.truholdem.TestFixtures;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -58,11 +59,11 @@ class PokerGameIntegrationTest {
     @BeforeEach
     void setUp() {
         List<PlayerInfo> players = List.of(
-                new PlayerInfo("Alice", 1000, false),
-                new PlayerInfo("Bot1", 1000, true),
-                new PlayerInfo("Bot2", 1000, true));
+                new PlayerInfo("Alice", 1000),
+                new PlayerInfo("Bot1", 1000),
+                new PlayerInfo("Bot2", 1000));
 
-        game = pokerGameService.createNewGame(players);
+        game = TestFixtures.dealTableWith(pokerGameService, players);
         gameId = game.getId();
         player1Id = game.getPlayers().get(0).getId();
         player2Id = game.getPlayers().get(1).getId();
@@ -219,15 +220,15 @@ class PokerGameIntegrationTest {
 
     @Test
     @Order(8)
-    @DisplayName("Should execute bot action correctly")
-    void shouldExecuteBotActionCorrectly() {
+    @DisplayName("Should let the next player act after a call")
+    void shouldLetNextPlayerActAfterCall() {
 
         game = pokerGameService.playerAct(gameId, player1Id, PlayerAction.CALL, 0);
 
-        game = pokerGameService.executeBotAction(gameId, player2Id);
+        game = pokerGameService.playerAct(gameId, player2Id, PlayerAction.CALL, 0);
 
-        Player bot1 = findPlayer(game, player2Id);
-        assertTrue(bot1.hasActed() || bot1.isFolded());
+        Player second = findPlayer(game, player2Id);
+        assertTrue(second.hasActed() || second.isFolded());
     }
 
     @Test

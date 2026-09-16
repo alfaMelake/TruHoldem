@@ -52,9 +52,6 @@ public class TracingAspect {
     public void controllerMethods() {}
 
     
-    @Pointcut("execution(* com.truholdem.service.AdvancedBotAIService.*(..))")
-    public void botAiMethods() {}
-
     
 
     
@@ -155,44 +152,6 @@ public class TracingAspect {
     }
 
     
-    @Around("botAiMethods()")
-    public Object traceBotAiMethod(ProceedingJoinPoint joinPoint) throws Throwable {
-        MethodSignature signature = (MethodSignature) joinPoint.getSignature();
-        String methodName = signature.getName();
-
-        Span span = tracer.spanBuilder("bot.ai." + methodName)
-                .setSpanKind(SpanKind.INTERNAL)
-                .setAttribute("component", "bot-ai")
-                .startSpan();
-
-        long startTime = System.nanoTime();
-        
-        try (Scope scope = span.makeCurrent()) {
-            Object result = joinPoint.proceed();
-            
-            long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime);
-            
-            
-            if ("decide".equals(methodName)) {
-                gameMetrics.recordBotDecision("advanced", durationMs, 
-                        result != null ? result.toString() : "null");
-            }
-            
-            span.setAttribute("thinking_time_ms", durationMs);
-            span.setStatus(StatusCode.OK);
-            return result;
-        } catch (Exception e) {
-            span.setStatus(StatusCode.ERROR, e.getMessage());
-            span.recordException(e);
-            throw e;
-        } finally {
-            span.end();
-        }
-    }
-
-    
-
-    
     private void extractGameAttributes(ProceedingJoinPoint joinPoint, Span span) {
         Object[] args = joinPoint.getArgs();
         String[] paramNames = ((MethodSignature) joinPoint.getSignature()).getParameterNames();
@@ -230,9 +189,7 @@ public class TracingAspect {
         long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTimeNanos);
         
         switch (methodName) {
-            case "createNewGame" -> gameMetrics.recordGameCreationTime(durationMs, 0);
             case "playerAct" -> gameMetrics.recordActionProcessingTime(durationMs, "player_action");
-            case "executeBotAction" -> gameMetrics.recordActionProcessingTime(durationMs, "bot_action");
             default -> logger.trace("No specific metrics for method: {}", methodName);
         }
     }

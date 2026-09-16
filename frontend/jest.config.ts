@@ -6,6 +6,9 @@ module.exports = {
     '<rootDir>/node_modules/',
     '<rootDir>/dist/',
     '<rootDir>/cypress/',
+    // Playwright's multiplayer specs drive real browsers against a running stack;
+    // jest would try to run them in jsdom and fail on the first import.
+    '<rootDir>/e2e/',
   ],
   moduleNameMapper: {
     '^@app/(.*)$': '<rootDir>/src/app/$1',

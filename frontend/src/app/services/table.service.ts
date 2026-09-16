@@ -27,10 +27,12 @@ export interface CreateTableRequest {
   bigBlind: number;
 }
 
+/**
+ * Taking a seat carries no name: the server labels the seat with your own account
+ * username, which is also what your private card messages are addressed to.
+ */
 export interface JoinTableRequest {
-  playerName: string;
   startingChips: number;
-  isBot?: boolean;
 }
 
 /**

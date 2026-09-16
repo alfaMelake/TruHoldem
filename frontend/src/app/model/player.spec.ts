@@ -16,7 +16,6 @@ describe('Player', () => {
       expect(player.betAmount).toBe(0);
       expect(player.totalBetInRound).toBe(0);
       expect(player.folded).toBe(false);
-      expect(player.isBot).toBe(false);
       expect(player.isAllIn).toBe(false);
       expect(player.hasActed).toBe(false);
       expect(player.seatPosition).toBe(0);
@@ -57,14 +56,11 @@ describe('Player', () => {
   });
 
   describe('getDisplayName', () => {
-    it('should return name without Bot prefix for bots', () => {
+    it('should show an account name verbatim, whatever it is', () => {
+      // A seat is labelled with its owner's account name, so nothing is stripped from
+      // it -- "Bot1" is just somebody's username.
       player.name = 'Bot1';
-      expect(player.getDisplayName()).toBe('1');
-    });
-
-    it('should return "Bot" for player named just "Bot"', () => {
-      player.name = 'Bot';
-      expect(player.getDisplayName()).toBe('Bot');
+      expect(player.getDisplayName()).toBe('Bot1');
     });
 
     it('should return actual name for human players', () => {
@@ -75,29 +71,6 @@ describe('Player', () => {
     it('should return "Anonymous" for empty name', () => {
       player.name = '';
       expect(player.getDisplayName()).toBe('Anonymous');
-    });
-  });
-
-  describe('isHuman', () => {
-    it('should return true for non-bot player without Bot prefix', () => {
-      player.isBot = false;
-      player.name = 'Alice';
-
-      expect(player.isHuman()).toBe(true);
-    });
-
-    it('should return false for bot player', () => {
-      player.isBot = true;
-      player.name = 'Bot1';
-
-      expect(player.isHuman()).toBe(false);
-    });
-
-    it('should return false for player with Bot-prefixed name', () => {
-      player.isBot = false;
-      player.name = 'BotPlayer';
-
-      expect(player.isHuman()).toBe(false);
     });
   });
 

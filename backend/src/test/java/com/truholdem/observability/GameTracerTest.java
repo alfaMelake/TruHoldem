@@ -136,7 +136,6 @@ class GameTracerTest {
             
             gameTracer.recordPlayerAction(null, UUID.randomUUID(), "Test", "FOLD", 0);
             gameTracer.recordPhaseTransition(null, "PRE_FLOP", "FLOP");
-            gameTracer.recordBotDecision(null, UUID.randomUUID(), "CALL", "reason", 100);
         }
 
         @Test
@@ -153,20 +152,6 @@ class GameTracerTest {
             verify(span).addEvent(eq("phase_transition"), any(Attributes.class));
             // Uses AttributeKey<String> for game.phase
             verify(span).setAttribute(any(AttributeKey.class), eq("FLOP"));
-        }
-
-        @Test
-        @DisplayName("Should record bot decision with timing")
-        void shouldRecordBotDecision() {
-            
-            when(span.isRecording()).thenReturn(true);
-            UUID botId = UUID.randomUUID();
-
-            
-            gameTracer.recordBotDecision(span, botId, "RAISE", "Strong hand detected", 150L);
-
-            
-            verify(span).addEvent(eq("bot_decision"), any(Attributes.class));
         }
 
         @Test

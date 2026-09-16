@@ -318,7 +318,7 @@ class ObservabilityIntegrationTest {
                 executor.submit(() -> {
                     try {
                         for (int j = 0; j < operationsPerThread; j++) {
-                            gameMetrics.recordPlayerAction("RAISE", false);
+                            gameMetrics.recordPlayerAction("RAISE");
                             gameMetrics.recordHandCompleted(
                                     Duration.ofMillis(j * 10), 
                                     j * 100, 
@@ -359,12 +359,12 @@ class ObservabilityIntegrationTest {
             Span gameSpan = gameTracer.startGameSpan(gameId, "game-session");
             try (Scope scope = gameSpan.makeCurrent()) {
                 
-                gameMetrics.recordPlayerAction("RAISE", false);
+                gameMetrics.recordPlayerAction("RAISE");
                 gameTracer.recordPlayerAction(gameSpan, UUID.randomUUID(), "P1", "RAISE", 100);
                 gameMetrics.recordHandCompleted(Duration.ofMillis(5000), 500, "SHOWDOWN");
                 
                 
-                gameMetrics.recordPlayerAction("FOLD", false);
+                gameMetrics.recordPlayerAction("FOLD");
                 gameTracer.recordPlayerAction(gameSpan, UUID.randomUUID(), "P2", "FOLD", 0);
                 gameMetrics.recordHandCompleted(Duration.ofMillis(2000), 200, "FOLD");
             }

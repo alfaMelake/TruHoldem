@@ -40,7 +40,7 @@ public record TournamentDetailResponse(
     
     
     int tableCount,
-    List<TableSummary> tables,
+    List<TableSummaryDto> tables,
     
     
     Instant createdAt,
@@ -73,8 +73,8 @@ public record TournamentDetailResponse(
             durationStr = String.format("%d:%02d:%02d", d.toHours(), d.toMinutesPart(), d.toSecondsPart());
         }
         
-        List<TableSummary> tableSummaries = tournament.getActiveTables().stream()
-            .map(TableSummary::from)
+        List<TableSummaryDto> tableSummaries = tournament.getActiveTables().stream()
+            .map(TableSummaryDto::from)
             .toList();
         
         return new TournamentDetailResponse(
@@ -124,14 +124,14 @@ public record TournamentDetailResponse(
     }
     
     
-    public record TableSummary(
+    public record TableSummaryDto(
         UUID id,
         int tableNumber,
         int playerCount,
         boolean isFinalTable
     ) {
-        public static TableSummary from(TournamentTable table) {
-            return new TableSummary(
+        public static TableSummaryDto from(TournamentTable table) {
+            return new TableSummaryDto(
                 table.getId(),
                 table.getTableNumber(),
                 table.getPlayerCount(),

@@ -1,5 +1,6 @@
 package com.truholdem.integration;
 
+import com.truholdem.TestFixtures;
 import com.truholdem.dto.ShowdownResult;
 import com.truholdem.dto.WebSocketGameUpdateMessage;
 import com.truholdem.model.*;
@@ -79,9 +80,6 @@ class FullGameFlowIT {
     private HandHistoryService handHistoryService;
 
     @Autowired
-    private AdvancedBotAIService botAIService;
-
-    @Autowired
     private GameRepository gameRepository;
 
     @Autowired
@@ -126,13 +124,13 @@ class FullGameFlowIT {
         void shouldCompleteFullGameThroughAllPhases() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("Alice", 1000, false),
-                    new PlayerInfo("Bob", 1000, false),
-                    new PlayerInfo("Charlie", 1000, false)
+                    new PlayerInfo("Alice", 1000),
+                    new PlayerInfo("Bob", 1000),
+                    new PlayerInfo("Charlie", 1000)
             );
 
             
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             
@@ -187,12 +185,12 @@ class FullGameFlowIT {
         void shouldEndGameWhenAllPlayersFoldToRaise() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("Raiser", 1000, false),
-                    new PlayerInfo("Folder1", 1000, false),
-                    new PlayerInfo("Folder2", 1000, false)
+                    new PlayerInfo("Raiser", 1000),
+                    new PlayerInfo("Folder1", 1000),
+                    new PlayerInfo("Folder2", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             
@@ -229,11 +227,11 @@ class FullGameFlowIT {
         void shouldHandleSplitPotCorrectly() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("Player1", 1000, false),
-                    new PlayerInfo("Player2", 1000, false)
+                    new PlayerInfo("Player1", 1000),
+                    new PlayerInfo("Player2", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             int initialPot = game.getCurrentPot();
@@ -270,12 +268,12 @@ class FullGameFlowIT {
         void shouldCreateSidePotWhenPlayerGoesAllIn() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("BigStack", 2000, false),
-                    new PlayerInfo("ShortStack", 200, false),
-                    new PlayerInfo("MediumStack", 1000, false)
+                    new PlayerInfo("BigStack", 2000),
+                    new PlayerInfo("ShortStack", 200),
+                    new PlayerInfo("MediumStack", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             
@@ -319,11 +317,11 @@ class FullGameFlowIT {
         void shouldHandleMultipleHandsInGame() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("Alice", 1000, false),
-                    new PlayerInfo("Bob", 1000, false)
+                    new PlayerInfo("Alice", 1000),
+                    new PlayerInfo("Bob", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             
@@ -359,12 +357,12 @@ class FullGameFlowIT {
         void shouldRotateDealerPositionBetweenHands() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("Player1", 1000, false),
-                    new PlayerInfo("Player2", 1000, false),
-                    new PlayerInfo("Player3", 1000, false)
+                    new PlayerInfo("Player1", 1000),
+                    new PlayerInfo("Player2", 1000),
+                    new PlayerInfo("Player3", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
             int initialDealer = game.getDealerPosition();
 
@@ -385,177 +383,6 @@ class FullGameFlowIT {
     
 
     @Nested
-    @DisplayName("2. Bot Integration Tests")
-    @TestMethodOrder(OrderAnnotation.class)
-    class BotIntegrationTests {
-
-        
-        @Test
-        @Order(1)
-        @DisplayName("Should play game with 1 human and 2 bots successfully")
-        void shouldPlayGameWithHumanAndBots() {
-            
-            List<PlayerInfo> players = List.of(
-                    new PlayerInfo("Human", 1000, false),
-                    new PlayerInfo("Bot1", 1000, true),
-                    new PlayerInfo("Bot2", 1000, true)
-            );
-
-            game = pokerGameService.createNewGame(players);
-            gameId = game.getId();
-
-            int maxIterations = 50;
-            int iterations = 0;
-
-            
-            while (!game.isFinished() && iterations < maxIterations) {
-                refreshGame();
-                Player current = game.getCurrentPlayer();
-                
-                if (current == null || current.isFolded() || current.isAllIn()) {
-                    iterations++;
-                    continue;
-                }
-
-                if (current.isBot()) {
-                    
-                    game = pokerGameService.executeBotAction(gameId, current.getId());
-                } else {
-                    
-                    if (current.getBetAmount() < game.getCurrentBet()) {
-                        game = pokerGameService.playerAct(gameId, current.getId(), PlayerAction.CALL, 0);
-                    } else {
-                        game = pokerGameService.playerAct(gameId, current.getId(), PlayerAction.CHECK, 0);
-                    }
-                }
-                iterations++;
-            }
-
-            
-            refreshGame();
-            assertThat(game.isFinished()).isTrue();
-            assertThat(game.getWinnerName()).isNotNull();
-        }
-
-        
-        @Test
-        @Order(2)
-        @DisplayName("Should make appropriate decisions based on hand strength")
-        void shouldMakeDecisionsBasedOnHandStrength() {
-            
-            List<PlayerInfo> players = List.of(
-                    new PlayerInfo("AggressiveBot", 1000, true),
-                    new PlayerInfo("ConservativeBot", 1000, true)
-            );
-
-            game = pokerGameService.createNewGame(players);
-            gameId = game.getId();
-
-            
-            Player bot = game.getCurrentPlayer();
-            assertThat(bot.isBot()).isTrue();
-
-            
-            AdvancedBotAIService.BotDecision decision = botAIService.decide(game, bot);
-
-            
-            assertThat(decision).isNotNull();
-            assertThat(decision.action()).isIn(
-                    PlayerAction.FOLD, 
-                    PlayerAction.CHECK, 
-                    PlayerAction.CALL, 
-                    PlayerAction.BET, 
-                    PlayerAction.RAISE
-            );
-            assertThat(decision.reasoning()).isNotBlank();
-        }
-
-        
-        @Test
-        @Order(3)
-        @DisplayName("Should complete game with Bot vs Bot")
-        void shouldCompleteGameBotVsBot() {
-            
-            List<PlayerInfo> players = List.of(
-                    new PlayerInfo("Bot1", 1000, true),
-                    new PlayerInfo("Bot2", 1000, true),
-                    new PlayerInfo("Bot3", 1000, true)
-            );
-
-            game = pokerGameService.createNewGame(players);
-            gameId = game.getId();
-
-            int maxIterations = 100;
-            int iterations = 0;
-
-            
-            while (!game.isFinished() && iterations < maxIterations) {
-                refreshGame();
-                Player current = game.getCurrentPlayer();
-                
-                if (current == null || current.isFolded() || current.isAllIn()) {
-                    iterations++;
-                    continue;
-                }
-
-                assertThat(current.isBot()).isTrue();
-                game = pokerGameService.executeBotAction(gameId, current.getId());
-                iterations++;
-            }
-
-            
-            refreshGame();
-            assertThat(game.isFinished()).isTrue();
-            assertThat(game.getWinnerName()).isNotNull();
-            
-            
-            assertThat(iterations).isLessThan(maxIterations);
-        }
-
-        
-        @Test
-        @Order(4)
-        @DisplayName("Should handle bot decisions in raise scenarios")
-        void shouldHandleBotDecisionsInRaiseScenarios() {
-            
-            List<PlayerInfo> players = List.of(
-                    new PlayerInfo("Human", 1000, false),
-                    new PlayerInfo("Bot", 1000, true)
-            );
-
-            game = pokerGameService.createNewGame(players);
-            gameId = game.getId();
-
-            
-            Player human = game.getPlayers().stream()
-                    .filter(p -> !p.isBot())
-                    .findFirst()
-                    .orElseThrow();
-
-            if (game.getCurrentPlayer().getId().equals(human.getId())) {
-                game = pokerGameService.playerAct(gameId, human.getId(), 
-                        PlayerAction.RAISE, game.getBigBlind() * 3);
-            }
-
-            refreshGame();
-
-            
-            Player bot = game.getCurrentPlayer();
-            if (bot != null && bot.isBot()) {
-                game = pokerGameService.executeBotAction(gameId, bot.getId());
-                
-                refreshGame();
-                
-                assertThat(bot.hasActed() || bot.isFolded()).isTrue();
-            }
-        }
-    }
-
-    
-    
-    
-
-    @Nested
     @DisplayName("3. Statistics Persistence Tests")
     @TestMethodOrder(OrderAnnotation.class)
     class StatisticsPersistenceTests {
@@ -568,11 +395,11 @@ class FullGameFlowIT {
             
             String playerName = "StatsPlayer_" + UUID.randomUUID().toString().substring(0, 8);
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo(playerName, 1000, false),
-                    new PlayerInfo("Opponent", 1000, false)
+                    new PlayerInfo(playerName, 1000),
+                    new PlayerInfo("Opponent", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             
@@ -595,11 +422,11 @@ class FullGameFlowIT {
             
             for (int i = 0; i < 3; i++) {
                 List<PlayerInfo> players = List.of(
-                        new PlayerInfo(winnerName, 1000, false),
-                        new PlayerInfo("Loser" + i, 1000, false)
+                        new PlayerInfo(winnerName, 1000),
+                        new PlayerInfo("Loser" + i, 1000)
                 );
 
-                game = pokerGameService.createNewGame(players);
+                game = TestFixtures.dealTableWith(pokerGameService, players);
                 gameId = game.getId();
                 completeHandQuickly();
             }
@@ -619,11 +446,11 @@ class FullGameFlowIT {
         void shouldRecordHandHistory() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("HistoryPlayer1", 1000, false),
-                    new PlayerInfo("HistoryPlayer2", 1000, false)
+                    new PlayerInfo("HistoryPlayer1", 1000),
+                    new PlayerInfo("HistoryPlayer2", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             
@@ -647,11 +474,11 @@ class FullGameFlowIT {
             
             String playerName = "WinStatsPlayer_" + UUID.randomUUID().toString().substring(0, 8);
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo(playerName, 1000, false),
-                    new PlayerInfo("OtherPlayer", 100, false)  
+                    new PlayerInfo(playerName, 1000),
+                    new PlayerInfo("OtherPlayer", 100)  
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             
@@ -687,12 +514,12 @@ class FullGameFlowIT {
         void shouldBroadcastGameUpdates() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("WSPlayer1", 1000, false),
-                    new PlayerInfo("WSPlayer2", 1000, false)
+                    new PlayerInfo("WSPlayer1", 1000),
+                    new PlayerInfo("WSPlayer2", 1000)
             );
 
             
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             
@@ -707,11 +534,11 @@ class FullGameFlowIT {
         void shouldBroadcastPlayerActionNotifications() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("ActionPlayer1", 1000, false),
-                    new PlayerInfo("ActionPlayer2", 1000, false)
+                    new PlayerInfo("ActionPlayer1", 1000),
+                    new PlayerInfo("ActionPlayer2", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
             reset(messagingTemplate);
 
@@ -731,11 +558,11 @@ class FullGameFlowIT {
         void shouldBroadcastShowdownResult() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("ShowdownPlayer1", 1000, false),
-                    new PlayerInfo("ShowdownPlayer2", 1000, false)
+                    new PlayerInfo("ShowdownPlayer1", 1000),
+                    new PlayerInfo("ShowdownPlayer2", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             
@@ -754,11 +581,11 @@ class FullGameFlowIT {
         void shouldSendCorrectlyFormattedMessages() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("FormatPlayer1", 1000, false),
-                    new PlayerInfo("FormatPlayer2", 1000, false)
+                    new PlayerInfo("FormatPlayer1", 1000),
+                    new PlayerInfo("FormatPlayer2", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             
@@ -784,11 +611,11 @@ class FullGameFlowIT {
         void shouldRejectInvalidActionAndContinueGame() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("ErrorPlayer1", 1000, false),
-                    new PlayerInfo("ErrorPlayer2", 1000, false)
+                    new PlayerInfo("ErrorPlayer1", 1000),
+                    new PlayerInfo("ErrorPlayer2", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             Player current = game.getCurrentPlayer();
@@ -815,11 +642,11 @@ class FullGameFlowIT {
         void shouldHandleConcurrentActionsGracefully() throws Exception {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("ConcurrentPlayer1", 1000, false),
-                    new PlayerInfo("ConcurrentPlayer2", 1000, false)
+                    new PlayerInfo("ConcurrentPlayer1", 1000),
+                    new PlayerInfo("ConcurrentPlayer2", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
             
             Player current = game.getCurrentPlayer();
@@ -861,11 +688,11 @@ class FullGameFlowIT {
         void shouldMaintainGameStateConsistencyAfterError() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("ConsistencyPlayer1", 1000, false),
-                    new PlayerInfo("ConsistencyPlayer2", 1000, false)
+                    new PlayerInfo("ConsistencyPlayer1", 1000),
+                    new PlayerInfo("ConsistencyPlayer2", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             int initialPot = game.getCurrentPot();
@@ -893,11 +720,11 @@ class FullGameFlowIT {
         void shouldRejectInvalidRaiseAmount() {
             
             List<PlayerInfo> players = List.of(
-                    new PlayerInfo("RaisePlayer1", 1000, false),
-                    new PlayerInfo("RaisePlayer2", 1000, false)
+                    new PlayerInfo("RaisePlayer1", 1000),
+                    new PlayerInfo("RaisePlayer2", 1000)
             );
 
-            game = pokerGameService.createNewGame(players);
+            game = TestFixtures.dealTableWith(pokerGameService, players);
             gameId = game.getId();
 
             Player current = game.getCurrentPlayer();

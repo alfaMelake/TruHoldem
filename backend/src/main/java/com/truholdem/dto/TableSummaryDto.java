@@ -14,7 +14,7 @@ import java.util.UUID;
  * <p>Deliberately excludes the deck and hole cards: the lobby is visible to players who
  * have not sat down, and serialising the full {@link Game} there would leak every hand.
  */
-public class TableSummary {
+public class TableSummaryDto {
 
     private UUID id;
     private String name;
@@ -30,8 +30,8 @@ public class TableSummary {
     private Instant createdAt;
     private List<String> playerNames;
 
-    public static TableSummary from(Game game) {
-        TableSummary summary = new TableSummary();
+    public static TableSummaryDto from(Game game) {
+        TableSummaryDto summary = new TableSummaryDto();
         summary.id = game.getId();
         summary.name = game.getName();
         summary.status = game.getTableStatus();

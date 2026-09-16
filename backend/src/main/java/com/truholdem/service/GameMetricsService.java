@@ -32,7 +32,6 @@ public class GameMetricsService {
     private final Timer gameCreationTimer;
     private final Timer actionProcessingTimer;
     private final Timer showdownTimer;
-    private final Timer botDecisionTimer;
 
     public GameMetricsService(MeterRegistry meterRegistry) {
         this.meterRegistry = meterRegistry;
@@ -86,10 +85,6 @@ public class GameMetricsService {
         this.showdownTimer = Timer.builder("poker.showdown.time")
                 .description("Time to resolve a showdown")
                 .register(meterRegistry);
-
-        this.botDecisionTimer = Timer.builder("poker.bot.decision.time")
-                .description("Time for bot AI to make a decision")
-                .register(meterRegistry);
     }
 
     
@@ -140,11 +135,6 @@ public class GameMetricsService {
         return showdownTimer.record(operation);
     }
 
-    public void recordBotDecisionTime(long durationMs) {
-        botDecisionTimer.record(durationMs, TimeUnit.MILLISECONDS);
-    }
-
-    
     public void recordHandOutcome(String handType) {
         Counter.builder("poker.hand.outcomes")
                 .tag("hand_type", handType)

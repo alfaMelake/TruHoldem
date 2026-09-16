@@ -23,7 +23,6 @@ export class Player {
 	betAmount: number;
 	totalBetInRound: number;
 	folded: boolean;
-	isBot: boolean;
 	isAllIn: boolean;
 	hasActed: boolean;
 	seatPosition: number;
@@ -38,7 +37,6 @@ export class Player {
 		this.betAmount = 0;
 		this.totalBetInRound = 0;
 		this.folded = false;
-		this.isBot = false;
 		this.isAllIn = false;
 		this.hasActed = false;
 		this.seatPosition = 0;
@@ -49,17 +47,9 @@ export class Player {
 		return !this.folded && !this.isAllIn && this.chips > 0;
 	}
 
-	
+	/** A seat is labelled with its owner's account name. */
 	getDisplayName(): string {
-		if (this.name.startsWith('Bot')) {
-			return this.name.substring(3) || 'Bot';
-		}
 		return this.name || 'Anonymous';
-	}
-
-	
-	isHuman(): boolean {
-		return !this.isBot && !this.name.startsWith('Bot');
 	}
 
 	

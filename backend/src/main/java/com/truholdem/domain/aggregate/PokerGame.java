@@ -112,7 +112,7 @@ public class PokerGame {
         List<UUID> playerIds = new ArrayList<>();
         int seatPosition = 0;
         for (PlayerInfo info : playerInfos) {
-            Player player = new Player(info.getName(), info.getStartingChips(), info.isBot());
+            Player player = new Player(info.getName(), info.getStartingChips());
             player.setSeatPosition(seatPosition++);
             game.players.add(player);
             playerIds.add(player.getId());

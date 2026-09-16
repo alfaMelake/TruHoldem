@@ -54,51 +54,6 @@ public class PokerGameController {
         this.authorizationService = authorizationService;
     }
 
-    @PostMapping("/start")
-    @Operation(
-        summary = "Start a new game",
-        description = """
-            Initializes a new Texas Hold'em poker game.
-            
-            **Player Configuration:**
-            - Minimum 2 players, maximum 10
-            - Mix of human and AI players supported
-            - Each player starts with specified chip count
-            
-            **Initial State:**
-            - Dealer position randomly assigned
-            - Blinds posted automatically
-            - Cards dealt to all players
-            """
-    )
-    @ApiResponses(value = {
-        @ApiResponse(
-            responseCode = "201",
-            description = "Game created successfully",
-            content = @Content(
-                mediaType = "application/json",
-                schema = @Schema(implementation = Game.class)
-            )
-        ),
-        @ApiResponse(
-            responseCode = "400",
-            description = "Invalid player configuration",
-            content = @Content(
-                mediaType = "application/json",
-                schema = @Schema(implementation = ErrorResponse.class)
-            )
-        )
-    })
-    public ResponseEntity<GameViewDto> startGame(
-            @io.swagger.v3.oas.annotations.parameters.RequestBody(
-                description = "List of players to join the game",
-                required = true
-            )
-            @RequestBody @NotEmpty(message = "Players list cannot be empty") @Valid List<PlayerInfo> playersInfo) {
-        Game newGame = pokerGameService.createNewGame(playersInfo);
-        return ResponseEntity.status(HttpStatus.CREATED).body(viewFor(newGame));
-    }
-
     @GetMapping("/{gameId}")
     @Operation(
         summary = "Get game status",
@@ -191,56 +146,6 @@ public class PokerGameController {
                 .body(new ErrorResponse("FORBIDDEN", e.getMessage()));
 
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest()
-                .body(new ErrorResponse("BAD_REQUEST", e.getMessage()));
-        }
-    }
-
-    @PostMapping("/{gameId}/bot/{botId}/action")
-    @Operation(
-        summary = "Execute bot action",
-        description = """
-            Triggers AI bot to make a decision and execute an action.
-            
-            **Bot AI Features:**
-            - Monte Carlo simulation for hand strength
-            - Position-aware play
-            - Opponent modeling
-            - GTO-influenced decisions
-            """
-    )
-    @ApiResponses(value = {
-        @ApiResponse(
-            responseCode = "200",
-            description = "Bot action executed",
-            content = @Content(schema = @Schema(implementation = Game.class))
-        ),
-        @ApiResponse(
-            responseCode = "400",
-            description = "Player is not a bot or invalid game state",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
-        ),
-        @ApiResponse(
-            responseCode = "404",
-            description = "Game or bot not found",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
-        )
-    })
-    public ResponseEntity<?> executeBotAction(
-            @Parameter(description = "UUID of the game") @PathVariable UUID gameId,
-            @Parameter(description = "UUID of the bot player") @PathVariable UUID botId) {
-        try {
-            // Validate that the authenticated user can trigger this bot action
-            authorizationService.validateBotAction(gameId, botId);
-
-            Game updatedGame = pokerGameService.executeBotAction(gameId, botId);
-            return ResponseEntity.ok(updatedGame);
-
-        } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(new ErrorResponse("FORBIDDEN", e.getMessage()));
-
-        } catch (IllegalArgumentException | IllegalStateException e) {
             return ResponseEntity.badRequest()
                 .body(new ErrorResponse("BAD_REQUEST", e.getMessage()));
         }

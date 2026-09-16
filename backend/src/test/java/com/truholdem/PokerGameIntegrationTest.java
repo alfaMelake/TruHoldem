@@ -40,8 +40,8 @@ public class PokerGameIntegrationTest {
     @BeforeEach
     void setUp() {
         playersInfo = Arrays.asList(
-                new PlayerInfo("Player 1", 1000, false),
-                new PlayerInfo("Player 2", 1000, true)
+                new PlayerInfo("Player 1", 1000),
+                new PlayerInfo("Player 2", 1000)
         );
     }
 
@@ -165,9 +165,9 @@ public class PokerGameIntegrationTest {
     void testPlayerAction_Call_ShouldUpdatePlayerState() {
         // Arrange
         List<PlayerInfo> threePlayersInfo = Arrays.asList(
-                new PlayerInfo("Player 1", 1000, false),
-                new PlayerInfo("Player 2", 1000, true),
-                new PlayerInfo("Player 3", 1000, false)
+                new PlayerInfo("Player 1", 1000),
+                new PlayerInfo("Player 2", 1000),
+                new PlayerInfo("Player 3", 1000)
         );
         ResponseEntity<Game> createGameResponse = restTemplate.postForEntity("/api/poker/game/start", threePlayersInfo, Game.class);
         Game createdGame = createGameResponse.getBody();

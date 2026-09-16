@@ -41,7 +41,6 @@ describe('TournamentTableComponent', () => {
       betAmount: overrides.betAmount ?? 0,
       totalBetInRound: overrides.totalBetInRound ?? 0,
       folded: overrides.folded ?? false,
-      isBot: overrides.isBot ?? false,
       isAllIn: overrides.isAllIn ?? false,
       hasActed: overrides.hasActed ?? false,
       seatPosition: overrides.seatPosition ?? 0,
@@ -60,13 +59,7 @@ describe('TournamentTableComponent', () => {
         return !this.folded && !this.isAllIn && this.chips > 0;
       },
       getDisplayName: function() {
-        if (this.name.startsWith('Bot')) {
-          return this.name.substring(3) || 'Bot';
-        }
         return this.name || 'Anonymous';
-      },
-      isHuman: function() {
-        return !this.isBot && !this.name.startsWith('Bot');
       },
       getStatusText: function() {
         if (this.folded) return 'Folded';
@@ -83,7 +76,7 @@ describe('TournamentTableComponent', () => {
     tableNumber: overrides.tableNumber ?? 1,
     players: overrides.players ?? [
       createMockPlayer({ id: 'p1', seatPosition: 0 }),
-      createMockPlayer({ id: 'p2', seatPosition: 1, isBot: true })
+      createMockPlayer({ id: 'p2', seatPosition: 1})
     ],
     currentHandNumber: overrides.currentHandNumber ?? 1,
     dealerPosition: overrides.dealerPosition ?? 0,

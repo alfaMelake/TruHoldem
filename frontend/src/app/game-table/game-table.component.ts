@@ -17,12 +17,11 @@ import { Subject, takeUntil, filter, tap } from 'rxjs';
 import { Player } from '../model/player';
 import { RaiseInputComponent } from '../raise-input/raise-input.component';
 import { GameSettingsService } from '../services/game-settings.service';
-import { PlayerService } from '../services/player.service';
 import { UiStateService } from '../services/ui-state.service';
 import { SoundService } from '../services/sound.service';
 import { WebSocketService } from '../services/websocket.service';
 import { PlayingCardComponent } from '../shared/playing-card/playing-card.component';
-import { GameStore, GameViewModel, PlayerInfo } from '../store/game.store';
+import { GameStore, GameViewModel } from '../store/game.store';
 
 /**
  * How long the winning hand stays on screen before the result popup covers the table.
@@ -46,7 +45,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
   protected readonly store = inject(GameStore);
   private readonly uiState = inject(UiStateService);
-  private readonly playerService = inject(PlayerService);
   private readonly gameSettings = inject(GameSettingsService);
   private readonly soundService = inject(SoundService);
   private readonly router = inject(Router);
@@ -87,7 +85,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly winnerName = computed(() => this.vm().winnerName);
   readonly winningHandDescription = computed(() => this.vm().winningHandDescription);
   readonly lastAction = computed(() => this.vm().lastAction);
-  readonly processingBots = computed(() => this.vm().processingBots);
   readonly minRaiseAmount = computed(() => this.vm().minRaiseAmount);
   readonly maxRaiseAmount = computed(() => this.vm().maxRaiseAmount);
   readonly activePlayers = computed(() => this.vm().activePlayers);
@@ -156,17 +153,17 @@ export class GameTableComponent implements OnInit, OnDestroy {
   /**
    * Drives the hero's action clock.
    *
-   * The time limit has existed in Settings all along but nothing ever read it, so the
-   * table waited forever. The clock starts whenever the hero may act and is torn down
-   * the moment they may not -- including when a bot takes over or the hand ends.
+   * The clock starts whenever the hero may act and is torn down the moment they may
+   * not. It is a display of the server's clock, not a replacement for it: the server
+   * runs the authoritative deadline and acts for a player who has gone quiet.
    */
   private readonly turnClock = effect(() => {
     const active = this.canPlayerAct();
     untracked(() => this.restartTurnTimer(active));
   });
 
-  /** True when this page is showing a multiplayer table rather than a game against bots. */
-  readonly isTableGame = computed(() => this.vm().game?.viewerPlayerId !== undefined || !!this.tableId);
+  /** True once the server has told us which seat at this table is ours. */
+  readonly isSeated = computed(() => !!this.vm().game?.viewerPlayerId);
 
   
   
@@ -255,30 +252,18 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private tableId: string | null = null;
 
   private initializeGame(): void {
-    // Arriving from the poker room carries the table to open; without it this is
-    // the single-player flow, which creates a fresh game against bots.
+    // Every game is a seat at a server-side table, and the route guard guarantees the
+    // id is here -- there is no local game to fall back on.
     this.tableId = this.route.snapshot.queryParamMap.get('tableId');
 
-    if (this.tableId) {
-      // Tells the store to address this table's game rather than the legacy global one.
-      this.store.setTableId(this.tableId);
-      this.store.loadTable(this.tableId);
-      this.connectToTable(this.tableId);
+    if (!this.tableId) {
+      this.router.navigate(['/tables']);
       return;
     }
 
-    const registeredPlayers = this.playerService.getPlayers();
-
-    if (registeredPlayers && registeredPlayers.length > 0) {
-      const playerInfos: PlayerInfo[] = registeredPlayers.map(p => ({
-        name: p.name,
-        startingChips: p.startingChips,
-        isBot: p.isBot
-      }));
-      this.store.startGame(playerInfos);
-    } else {
-      this.store.startGame();
-    }
+    this.store.setTableId(this.tableId);
+    this.store.loadTable(this.tableId);
+    this.connectToTable(this.tableId);
   }
 
   /**
@@ -293,18 +278,25 @@ export class GameTableComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$), filter(connected => connected))
       .subscribe(() => this.websocket.subscribeToGame(tableId));
 
-    // The broadcast carries the new state, so apply it directly rather than
-    // spending a round trip re-fetching what we were just told.
+    // The shared feed: what everyone at the table can see. It carries no hole cards at
+    // all, so it is merged over what we already hold rather than replacing it.
     this.websocket.gameUpdates$
       .pipe(takeUntil(this.destroy$))
       .subscribe(update => {
         if (update.gameState) {
-          // The topic is shared, so the broadcast carries no hole cards at all. Merge it
-          // rather than replacing outright, or the hero's own cards vanish on every
-          // opponent action.
           this.store.setGameFromBroadcast(update.gameState);
         } else {
           this.store.loadTable(tableId);
+        }
+      });
+
+    // Our own view, which nobody else receives. This is where our two cards arrive, so
+    // it is authoritative and replaces state outright.
+    this.websocket.privateGameUpdates$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(update => {
+        if (update.gameState) {
+          this.store.setGameFromPrivateView(update.gameState);
         }
       });
   }
@@ -318,26 +310,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
         if (this.soundEnabled() && action) {
           this.soundService.playActionSound(action.type);
         }
-      })
-    ).subscribe();
-
-    // Watch for bot turns - log ALL emissions from currentBot$
-    this.store.currentBot$.pipe(
-      takeUntil(this.destroy$),
-      tap(bot => console.log('[GameTable] currentBot$ emitted:', bot ? { name: bot.name, isBot: bot.isBot, id: bot.id } : null))
-    ).subscribe();
-
-    // Bot processing subscription - immediately disable buttons when bot detected
-    this.store.currentBot$.pipe(
-      takeUntil(this.destroy$),
-      // A multiplayer table has no bots, and nothing there should be driven from a
-      // browser: every client would race to push the same action.
-      filter(() => !this.tableId),
-      filter((bot): bot is Player => bot !== null),
-      tap(bot => {
-        console.log('[GameTable] Bot detected, disabling buttons and starting processing:', bot.name);
-        // Immediately call processBots - it handles the delay internally
-        this.store.processBots();
       })
     ).subscribe();
 
@@ -441,30 +413,17 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
   
 
-  /** Deals the next hand, carrying the current chip stacks forward. */
-  startNewHand(): void {
-    if (!this.canStartNextHand()) {
-      // The server would reject this with "Not enough players with chips to continue".
-      // Say so here rather than firing a request that can only fail.
-      this.startNewGame();
-      return;
-    }
-
+  /**
+   * Gives up the seat and goes back to the poker room.
+   *
+   * <p>There is no "deal the next hand" button to pair with this: the table deals itself
+   * on a timer, the way a real cash game does, so that one player closing a popup does
+   * not decide when everybody else's next hand starts.
+   */
+  leaveTable(): void {
     this.endHandPresentation();
-    this.store.startNewHand();
-  }
-
-  /** Resets every stack to its starting size and deals hand one with the same players. */
-  startNewGame(): void {
-    this.endHandPresentation();
-    this.store.startNewGame(this.registeredPlayerInfos());
-  }
-
-  /** Leaves the table and returns to the lobby where players are set up. */
-  returnToLobby(): void {
-    this.endHandPresentation();
-    this.store.resetGame();
-    this.router.navigate(['/lobby']);
+    this.websocket.unsubscribeFromGame();
+    this.router.navigate(['/tables']);
   }
 
   /** Clears everything belonging to the hand that just finished. */
@@ -472,21 +431,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.clearTimers();
     this._showModal.set(false);
     this._revealingWinner.set(false);
-  }
-
-  /**
-   * The player list the game was set up with, so a new game can re-seat the same table.
-   * Falls back to whatever the store defaults to when nothing was registered.
-   */
-  private registeredPlayerInfos(): PlayerInfo[] | undefined {
-    const registered = this.playerService.getPlayers();
-    if (!registered?.length) return undefined;
-
-    return registered.map(p => ({
-      name: p.name,
-      startingChips: p.startingChips,
-      isBot: p.isBot
-    }));
   }
 
   // Methods required by template
@@ -503,7 +447,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
   }
 
   goToLobby(): void {
-    this.returnToLobby();
+    this.leaveTable();
   }
 
   private handleGameEnd(): void {
@@ -593,26 +537,12 @@ export class GameTableComponent implements OnInit, OnDestroy {
         return;
       }
 
+      // The bar just runs out on screen. Acting here as well would send a second
+      // action for a turn the server has already timed out and closed -- and it would
+      // not cover the case that matters most, a player whose browser is gone.
       this._secondsLeft.set(0);
       this.restartTurnTimer(false);
-      this.autoAct();
     }, 1000);
-  }
-
-  /** The action taken on the hero's behalf when their clock runs out. */
-  private autoAct(): void {
-    if (!this.canPlayerAct()) return;
-
-    // At a table the server runs the clock and acts for absent players. Acting here too
-    // would send the same action twice, and would not help the case that matters most --
-    // a player whose browser is closed.
-    if (this.tableId) return;
-
-    if (this.canCheck()) {
-      this.check();
-    } else {
-      this.fold();
-    }
   }
 
   private clearTimers(): void {
@@ -637,7 +567,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   retryAction(): void {
     this.store.clearError();
-    this.store.refreshGame();
+    if (this.tableId) {
+      this.store.loadTable(this.tableId);
+    }
   }
 
   
@@ -708,7 +640,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
       isGameFinished: false,
       activePlayers: [],
       lastAction: null,
-      processingBots: false,
       canPlayerAct: false,
       dealerPosition: 0,
       winnerName: undefined,

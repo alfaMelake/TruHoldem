@@ -15,7 +15,6 @@ describe('RaiseInputComponent', () => {
     player.betAmount = overrides.betAmount ?? 0;
     player.totalBetInRound = overrides.totalBetInRound ?? 0;
     player.folded = overrides.folded ?? false;
-    player.isBot = overrides.isBot ?? false;
     player.isAllIn = overrides.isAllIn ?? false;
     player.hasActed = overrides.hasActed ?? false;
     player.seatPosition = overrides.seatPosition ?? 0;
@@ -29,7 +28,7 @@ describe('RaiseInputComponent', () => {
     game.currentPot = 100;
     game.players = [
       createMockPlayer({ id: 'player-1', name: 'Alice', chips: 980 }),
-      createMockPlayer({ id: 'player-2', name: 'Bot1', isBot: true, seatPosition: 1 }),
+      createMockPlayer({ id: 'player-2', name: 'Bot1', seatPosition: 1 }),
     ];
     game.communityCards = [];
     game.phase = 'PRE_FLOP';

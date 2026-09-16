@@ -34,7 +34,6 @@ describe('TournamentLobbyComponent', () => {
       betAmount: overrides.betAmount ?? 0,
       totalBetInRound: overrides.totalBetInRound ?? 0,
       folded: overrides.folded ?? false,
-      isBot: overrides.isBot ?? false,
       isAllIn: overrides.isAllIn ?? false,
       hasActed: overrides.hasActed ?? false,
       seatPosition: overrides.seatPosition ?? 0,
@@ -46,8 +45,7 @@ describe('TournamentLobbyComponent', () => {
       knockouts: overrides.knockouts ?? 0,
       // Player methods
       canAct: () => !player.folded && !player.isAllIn && player.chips > 0,
-      getDisplayName: () => player.name.startsWith('Bot') ? player.name.substring(3) || 'Bot' : player.name || 'Anonymous',
-      isHuman: () => !player.isBot && !player.name.startsWith('Bot'),
+      getDisplayName: () => player.name || 'Anonymous',
       getStatusText: () => {
         if (player.folded) return 'Folded';
         if (player.isAllIn) return 'All-In';
@@ -284,7 +282,7 @@ describe('TournamentLobbyComponent', () => {
     });
 
     it('should highlight current player with "You" badge', () => {
-      const myPlayer = createMockPlayer({ id: 'me', name: 'MyName', isBot: false });
+      const myPlayer = createMockPlayer({ id: 'me', name: 'MyName'});
       const players = [
         createMockPlayer({ id: 'p1', name: 'OtherPlayer' }),
         myPlayer

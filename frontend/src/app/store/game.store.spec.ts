@@ -2,7 +2,6 @@ import { TestBed, fakeAsync, tick, flush } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import {
   GameStore,
-  PlayerInfo,
   PlayerActionRecord,
   GameViewModel
 } from './game.store';
@@ -13,7 +12,8 @@ import { environment } from '../../environments/environment';
 describe('GameStore', () => {
   let store: GameStore;
   let httpMock: HttpTestingController;
-  const apiUrl = `${environment.apiUrl}/poker`;
+  const tableId = 'table-1';
+  const tableUrl = `${environment.apiUrl}/v1/poker/tables/${tableId}`;
 
 
 
@@ -26,7 +26,6 @@ describe('GameStore', () => {
     betAmount: overrides.betAmount ?? 0,
     totalBetInRound: overrides.totalBetInRound ?? 0,
     folded: overrides.folded ?? false,
-    isBot: overrides.isBot ?? false,
     isAllIn: overrides.isAllIn ?? false,
     hasActed: overrides.hasActed ?? false,
     seatPosition: overrides.seatPosition ?? 0,
@@ -38,8 +37,8 @@ describe('GameStore', () => {
     currentPot: overrides.currentPot ?? 100,
     players: overrides.players || [
       createMockPlayer({ id: 'human-1', name: 'Alice', chips: 980, betAmount: 20 }),
-      createMockPlayer({ id: 'bot-1', name: 'Bot1', chips: 970, betAmount: 10, isBot: true }),
-      createMockPlayer({ id: 'bot-2', name: 'Bot2', chips: 990, betAmount: 0, isBot: true }),
+      createMockPlayer({ id: 'bot-1', name: 'Bot1', chips: 970, betAmount: 10}),
+      createMockPlayer({ id: 'bot-2', name: 'Bot2', chips: 990, betAmount: 0}),
     ],
     communityCards: overrides.communityCards || [],
     phase: overrides.phase || 'PRE_FLOP',
@@ -227,16 +226,6 @@ describe('GameStore', () => {
       });
     });
 
-    describe('setProcessingBots', () => {
-      it('should set bot processing state', (done) => {
-        store.setProcessingBots(true);
-        store.processingBots$.subscribe(processing => {
-          expect(processing).toBe(true);
-          done();
-        });
-      });
-    });
-
     describe('setConnectionStatus', () => {
       it('should set connected status', (done) => {
         store.setConnectionStatus('connected');
@@ -306,7 +295,9 @@ describe('GameStore', () => {
 
   describe('Selectors', () => {
     beforeEach(() => {
-      store.setGame(createMockGame());
+      // The server names our seat in every payload; selectors that describe "our" seat
+      // read it from there rather than guessing, so it has to be present here.
+      store.setGame({ ...createMockGame(), viewerPlayerId: 'human-1' } as Game);
     });
 
     describe('players$', () => {
@@ -344,10 +335,23 @@ describe('GameStore', () => {
     });
 
     describe('humanPlayer$', () => {
-      it('should return non-bot player', (done) => {
+      it('should return the seat the server named as ours', (done) => {
+        // The server names our seat in the payload; the client never picks one itself.
+        store.setGame({ ...createMockGame(), viewerPlayerId: 'human-1' } as Game);
+
         store.humanPlayer$.subscribe(player => {
           expect(player?.name).toBe('Alice');
-          expect(player?.isBot).toBe(false);
+          done();
+        });
+      });
+
+      it('should return nothing when no seat is ours', (done) => {
+        // A spectator: the table is visible, but no seat at it belongs to us.
+        store.reset();
+        store.setGame(createMockGame());
+
+        store.humanPlayer$.subscribe(player => {
+          expect(player).toBeUndefined();
           done();
         });
       });
@@ -564,7 +568,7 @@ describe('GameStore', () => {
       it('should return false when human folded', (done) => {
         const players = [
           createMockPlayer({ id: 'human-1', name: 'Alice', folded: true }),
-          createMockPlayer({ id: 'bot-1', name: 'Bot1', isBot: true }),
+          createMockPlayer({ id: 'bot-1', name: 'Bot1'}),
         ];
         store.setGame(createMockGame({ players, currentPlayerIndex: 0 }));
 
@@ -584,48 +588,6 @@ describe('GameStore', () => {
       });
     });
 
-    describe('activeBots$', () => {
-      it('should return active bots', (done) => {
-        store.activeBots$.subscribe(bots => {
-          expect(bots.length).toBe(2);
-          expect(bots.every(b => b.isBot)).toBe(true);
-          done();
-        });
-      });
-
-      it('should exclude folded bots', (done) => {
-        const players = [
-          createMockPlayer({ id: 'human', name: 'Alice' }),
-          createMockPlayer({ id: 'bot1', name: 'Bot1', isBot: true, folded: true }),
-          createMockPlayer({ id: 'bot2', name: 'Bot2', isBot: true }),
-        ];
-        store.setGame(createMockGame({ players }));
-
-        store.activeBots$.subscribe(bots => {
-          expect(bots.length).toBe(1);
-          done();
-        });
-      });
-    });
-
-    describe('currentBot$', () => {
-      it('should return null when human turn', (done) => {
-        store.currentBot$.subscribe(bot => {
-          expect(bot).toBeNull();
-          done();
-        });
-      });
-
-      it('should return bot when bot turn', (done) => {
-        const game = createMockGame({ currentPlayerIndex: 1 });
-        store.setGame(game);
-
-        store.currentBot$.subscribe(bot => {
-          expect(bot?.name).toBe('Bot1');
-          done();
-        });
-      });
-    });
   });
 
 
@@ -634,7 +596,7 @@ describe('GameStore', () => {
 
   describe('View Model (vm$)', () => {
     it('should combine all relevant state', (done) => {
-      store.setGame(createMockGame());
+      store.setGame({ ...createMockGame(), viewerPlayerId: 'human-1' } as Game);
 
       store.vm$.subscribe((vm: GameViewModel) => {
         expect(vm.game).toBeTruthy();
@@ -676,63 +638,29 @@ describe('GameStore', () => {
 
 
   describe('Effects', () => {
-    describe('startGame', () => {
-      it('should start game with default players', fakeAsync(() => {
-        store.startGame();
+    describe('loadTable', () => {
+      it('should load a table by id', fakeAsync(() => {
+        store.loadTable(tableId);
         tick();
 
-        const req = httpMock.expectOne(`${apiUrl}/start`);
-        expect(req.request.method).toBe('POST');
-        expect(req.request.body.length).toBe(3);
+        const req = httpMock.expectOne(tableUrl);
+        expect(req.request.method).toBe('GET');
 
-        const game = createMockGame();
-        req.flush(game);
+        req.flush(createMockGame());
         tick();
 
-        store.game$.subscribe(g => {
-          expect(g).toEqual(game);
+        store.game$.subscribe(game => {
+          expect(game?.players.length).toBe(3);
         });
         flush();
       }));
 
-      it('should start game with custom players', fakeAsync(() => {
-        const players: PlayerInfo[] = [
-          { name: 'Custom', startingChips: 2000, isBot: false },
-          { name: 'Bot', startingChips: 2000, isBot: true }
-        ];
-
-        store.startGame(players);
+      it('should surface a load failure as an error', fakeAsync(() => {
+        store.loadTable(tableId);
         tick();
 
-        const req = httpMock.expectOne(`${apiUrl}/start`);
-        expect(req.request.body).toEqual(players);
-
-        req.flush(createMockGame());
-        tick();
-        flush();
-      }));
-
-      it('should set loading during request', fakeAsync(() => {
-        const loadingStates: boolean[] = [];
-        store.isLoading$.subscribe(l => loadingStates.push(l));
-
-        store.startGame();
-        tick();
-
-        const req = httpMock.expectOne(`${apiUrl}/start`);
-        expect(loadingStates).toContain(true);
-
-        req.flush(createMockGame());
-        tick();
-        flush();
-      }));
-
-      it('should handle error', fakeAsync(() => {
-        store.startGame();
-        tick();
-
-        const req = httpMock.expectOne(`${apiUrl}/start`);
-        req.flush({ message: 'Server error' }, { status: 500, statusText: 'Error' });
+        httpMock.expectOne(tableUrl)
+          .flush({ message: 'Table not found' }, { status: 404, statusText: 'Not Found' });
         tick();
 
         store.error$.subscribe(error => {
@@ -742,113 +670,32 @@ describe('GameStore', () => {
       }));
     });
 
-    describe('refreshGame', () => {
-      it('should fetch game status', fakeAsync(() => {
-        store.refreshGame();
-        tick();
-
-        const req = httpMock.expectOne(`${apiUrl}/status`);
-        expect(req.request.method).toBe('GET');
-
-        const game = createMockGame();
-        req.flush(game);
-        tick();
-
-        store.game$.subscribe(g => {
-          expect(g).toEqual(game);
-        });
-        flush();
-      }));
-
-      it('should add to history', fakeAsync(() => {
-        store.refreshGame();
-        tick();
-
-        const req = httpMock.expectOne(`${apiUrl}/status`);
-        req.flush(createMockGame());
-        tick();
-
-        store.gameHistory$.subscribe(history => {
-          expect(history.length).toBe(1);
-        });
-        flush();
-      }));
-    });
-
-    describe('startNewHand', () => {
-      it('should start new hand', fakeAsync(() => {
-        store.startNewHand();
-        tick();
-
-        const req = httpMock.expectOne(`${apiUrl}/new-match`);
-        expect(req.request.method).toBe('POST');
-
-        req.flush(createMockGame({ handNumber: 2 }));
-        tick();
-
-        store.game$.subscribe(g => {
-          expect(g?.handNumber).toBe(2);
-        });
-        flush();
-      }));
-
-      it('should clear last action', fakeAsync(() => {
-        store.recordAction({
-          type: 'FOLD',
-          playerId: 'p1',
-          playerName: 'Alice',
-          timestamp: Date.now()
-        });
-
-        store.startNewHand();
-        tick();
-
-        const req = httpMock.expectOne(`${apiUrl}/new-match`);
-        req.flush(createMockGame());
-        tick();
-
-        store.lastAction$.subscribe(action => {
-          expect(action).toBeNull();
-        });
-        flush();
-      }));
-    });
-
-    describe('resetGame', () => {
-      it('should reset game', fakeAsync(() => {
-        store.setGame(createMockGame());
-        store.resetGame();
-        tick();
-
-        const req = httpMock.expectOne(`${apiUrl}/reset`);
-        req.flush('OK');
-        tick();
-
-        store.game$.subscribe(g => {
-          expect(g).toBeNull();
-        });
-        flush();
-      }));
-    });
-
     describe('playerAction', () => {
       beforeEach(() => {
+        store.setTableId(tableId);
         store.setGame(createMockGame());
       });
 
-      it('should execute fold action', fakeAsync(() => {
+      /** Answers the action POST and the table re-read that follows it. */
+      const completeAction = () => {
+        const actionReq = httpMock.expectOne(
+          `${environment.apiUrl}/v1/poker/game/${tableId}/player/human-1/action`
+        );
+        expect(actionReq.request.method).toBe('POST');
+        actionReq.flush(createMockGame());
+        tick();
+
+        httpMock.expectOne(tableUrl).flush(createMockGame());
+        tick();
+        return actionReq;
+      };
+
+      it('should send a fold to the table', fakeAsync(() => {
         store.playerAction({ playerId: 'human-1', action: 'FOLD' });
         tick();
 
-        const foldReq = httpMock.expectOne(req =>
-          req.url.includes('/fold') && req.method === 'POST'
-        );
-        foldReq.flush('OK');
-        tick();
-
-        const statusReq = httpMock.expectOne(`${apiUrl}/status`);
-        statusReq.flush(createMockGame());
-        tick();
+        const req = completeAction();
+        expect(req.request.body.action).toBe('FOLD');
 
         store.lastAction$.subscribe(action => {
           expect(action?.type).toBe('FOLD');
@@ -856,65 +703,13 @@ describe('GameStore', () => {
         flush();
       }));
 
-      it('should execute check action', fakeAsync(() => {
-        store.playerAction({ playerId: 'human-1', action: 'CHECK' });
-        tick();
-
-        const checkReq = httpMock.expectOne(req =>
-          req.url.includes('/check') && req.method === 'POST'
-        );
-        checkReq.flush('OK');
-        tick();
-
-        const statusReq = httpMock.expectOne(`${apiUrl}/status`);
-        statusReq.flush(createMockGame());
-        tick();
-        flush();
-      }));
-
-      it('should execute call action', fakeAsync(() => {
-        store.playerAction({ playerId: 'human-1', action: 'CALL' });
-        tick();
-
-        const callReq = httpMock.expectOne(req =>
-          req.url.includes('/call') && req.method === 'POST'
-        );
-        callReq.flush('OK');
-        tick();
-
-        const statusReq = httpMock.expectOne(`${apiUrl}/status`);
-        statusReq.flush(createMockGame());
-        tick();
-        flush();
-      }));
-
-      it('should execute bet action with amount', fakeAsync(() => {
-        store.playerAction({ playerId: 'human-1', action: 'BET', amount: 50 });
-        tick();
-
-        const betReq = httpMock.expectOne(`${apiUrl}/bet`);
-        expect(betReq.request.body).toEqual({ playerId: 'human-1', amount: 50 });
-        betReq.flush('OK');
-        tick();
-
-        const statusReq = httpMock.expectOne(`${apiUrl}/status`);
-        statusReq.flush(createMockGame());
-        tick();
-        flush();
-      }));
-
-      it('should execute raise action', fakeAsync(() => {
+      it('should send a raise with its amount', fakeAsync(() => {
         store.playerAction({ playerId: 'human-1', action: 'RAISE', amount: 100 });
         tick();
 
-        const raiseReq = httpMock.expectOne(`${apiUrl}/raise`);
-        expect(raiseReq.request.body).toEqual({ playerId: 'human-1', amount: 100 });
-        raiseReq.flush('OK');
-        tick();
-
-        const statusReq = httpMock.expectOne(`${apiUrl}/status`);
-        statusReq.flush(createMockGame());
-        tick();
+        const req = completeAction();
+        expect(req.request.body.action).toBe('RAISE');
+        expect(req.request.body.amount).toBe(100);
 
         store.lastAction$.subscribe(action => {
           expect(action?.type).toBe('RAISE');
@@ -932,13 +727,7 @@ describe('GameStore', () => {
 
         expect(inProgressStates).toContain(true);
 
-        const foldReq = httpMock.expectOne(req => req.url.includes('/fold'));
-        foldReq.flush('OK');
-        tick();
-
-        const statusReq = httpMock.expectOne(`${apiUrl}/status`);
-        statusReq.flush(createMockGame());
-        tick();
+        completeAction();
         flush();
       }));
 
@@ -946,8 +735,9 @@ describe('GameStore', () => {
         store.playerAction({ playerId: 'human-1', action: 'FOLD' });
         tick();
 
-        const foldReq = httpMock.expectOne(req => req.url.includes('/fold'));
-        foldReq.flush({ message: 'Invalid action' }, { status: 400, statusText: 'Bad Request' });
+        httpMock
+          .expectOne(`${environment.apiUrl}/v1/poker/game/${tableId}/player/human-1/action`)
+          .flush({ message: 'Invalid action' }, { status: 400, statusText: 'Bad Request' });
         tick();
 
         store.error$.subscribe(error => {
@@ -955,9 +745,79 @@ describe('GameStore', () => {
         });
         flush();
       }));
+
+      it('should send nothing when no table is open', fakeAsync(() => {
+        store.setTableId(null);
+
+        store.playerAction({ playerId: 'human-1', action: 'FOLD' });
+        tick();
+
+        httpMock.expectNone(() => true);
+        flush();
+      }));
+    });
+
+    describe('incoming table state', () => {
+      /** The shared topic carries no hole cards; the private queue is where ours arrive. */
+      const cardless = (game: Game): Game =>
+        ({ ...game, players: game.players.map(p => ({ ...p, hand: [] })) }) as unknown as Game;
+
+      it('should keep our own cards when a broadcast lands mid-hand', () => {
+        const dealt = createMockGame();
+        dealt.players[0].hand = [
+          { suit: 'HEARTS', value: 'ACE' },
+          { suit: 'SPADES', value: 'KING' }
+        ] as never;
+        store.setGameFromPrivateView(dealt);
+
+        store.setGameFromBroadcast(cardless(createMockGame()));
+
+        store.players$.subscribe(players => {
+          expect(players[0].hand.length).toBe(2);
+        });
+      });
+
+      it('should drop last hand cards when the hand number moves on', () => {
+        const dealt = createMockGame();
+        dealt.players[0].hand = [
+          { suit: 'HEARTS', value: 'ACE' },
+          { suit: 'SPADES', value: 'KING' }
+        ] as never;
+        store.setGameFromPrivateView(dealt);
+
+        store.setGameFromBroadcast(cardless(createMockGame({ handNumber: 2 })));
+
+        store.players$.subscribe(players => {
+          expect(players[0].hand.length).toBe(0);
+        });
+      });
+
+      it('should take the private view as authoritative', () => {
+        store.setGameFromBroadcast(cardless(createMockGame({ handNumber: 2 })));
+
+        const mine = createMockGame({ handNumber: 2 });
+        mine.players[0].hand = [
+          { suit: 'CLUBS', value: 'TWO' },
+          { suit: 'CLUBS', value: 'THREE' }
+        ] as never;
+        store.setGameFromPrivateView(mine);
+
+        store.players$.subscribe(players => {
+          expect(players[0].hand.length).toBe(2);
+        });
+      });
+
+      it('should ignore an empty private view rather than blanking the table', () => {
+        store.setGame(createMockGame());
+
+        store.setGameFromPrivateView(null);
+
+        store.game$.subscribe(game => {
+          expect(game).not.toBeNull();
+        });
+      });
     });
   });
-
 
 
 

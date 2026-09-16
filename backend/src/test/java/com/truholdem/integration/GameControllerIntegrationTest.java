@@ -1,6 +1,8 @@
 package com.truholdem.integration;
 
+import com.truholdem.TestFixtures;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.everyItem;
@@ -68,22 +70,22 @@ class GameControllerIntegrationTest {
         @BeforeEach
         void setUp() {
                 testPlayers = Arrays.asList(
-                                new PlayerInfo("Alice", 1000, false),
-                                new PlayerInfo("Bob", 1000, true),
-                                new PlayerInfo("Charlie", 1000, true));
+                                new PlayerInfo("Alice", 1000),
+                                new PlayerInfo("Bob", 1000),
+                                new PlayerInfo("Charlie", 1000));
         }
 
         @Nested
-        @DisplayName("Game Creation Tests")
-        class GameCreationTests {
+        @DisplayName("Table Dealing Tests")
+        class TableDealingTests {
 
                 @Test
-                @DisplayName("Should create new game with valid players")
-                void shouldCreateNewGame() throws Exception {
-                        mockMvc.perform(post(BASE_URL + "/start")
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(testPlayers)))
-                                        .andExpect(status().isCreated())
+                @DisplayName("Should deal a hand once players are seated")
+                void shouldDealSeatedTable() throws Exception {
+                        Game game = TestFixtures.dealTableWith(pokerGameService, testPlayers);
+
+                        mockMvc.perform(get(BASE_URL + "/{gameId}", game.getId()))
+                                        .andExpect(status().isOk())
                                         .andExpect(jsonPath("$.id").exists())
                                         .andExpect(jsonPath("$.players", hasSize(3)))
                                         .andExpect(jsonPath("$.phase").value("PRE_FLOP"))
@@ -91,28 +93,31 @@ class GameControllerIntegrationTest {
                 }
 
                 @Test
-                @DisplayName("Should reject game with too few players")
-                void shouldRejectTooFewPlayers() throws Exception {
-                        List<PlayerInfo> singlePlayer = Collections.singletonList(
-                                        new PlayerInfo("Alone", 1000, false));
+                @DisplayName("Should refuse to deal to a single seated player")
+                void shouldRejectTooFewPlayers() {
+                        com.truholdem.model.Game table =
+                                        pokerGameService.createTable("Lonely", 2, 10, 20);
+                        pokerGameService.joinTable(table.getId(), "Alone", 1000, UUID.randomUUID());
 
-                        mockMvc.perform(post(BASE_URL + "/start")
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(singlePlayer)))
-                                        .andExpect(status().isBadRequest());
+                        assertThatThrownBy(() -> pokerGameService.startTableHand(table.getId()))
+                                        .isInstanceOf(IllegalStateException.class)
+                                        .hasMessageContaining("At least 2 players");
                 }
 
                 @Test
-                @DisplayName("Should reject game with too many players")
-                void shouldRejectTooManyPlayers() throws Exception {
-                        List<PlayerInfo> manyPlayers = new ArrayList<>();
-                        for (int i = 0; i < 15; i++)
-                                manyPlayers.add(new PlayerInfo("Player" + i, 1000, true));
+                @DisplayName("Should refuse more players than the table has seats")
+                void shouldRejectTooManyPlayers() {
+                        com.truholdem.model.Game table =
+                                        pokerGameService.createTable("Small", 3, 10, 20);
+                        for (int i = 0; i < 3; i++) {
+                                pokerGameService.joinTable(
+                                                table.getId(), "Player" + i, 1000, UUID.randomUUID());
+                        }
 
-                        mockMvc.perform(post(BASE_URL + "/start")
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(manyPlayers)))
-                                        .andExpect(status().isBadRequest());
+                        assertThatThrownBy(() -> pokerGameService.joinTable(
+                                        table.getId(), "OneTooMany", 1000, UUID.randomUUID()))
+                                        .isInstanceOf(IllegalStateException.class)
+                                        .hasMessageContaining("full");
                 }
 
                 @Test
@@ -120,10 +125,10 @@ class GameControllerIntegrationTest {
                 void shouldDealHoleCards() throws Exception {
                         // The response no longer carries other players' cards, so the deal is
                         // asserted through the card count the view does expose.
-                        mockMvc.perform(post(BASE_URL + "/start")
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(testPlayers)))
-                                        .andExpect(status().isCreated())
+                        Game game = TestFixtures.dealTableWith(pokerGameService, testPlayers);
+
+                        mockMvc.perform(get(BASE_URL + "/{gameId}", game.getId()))
+                                        .andExpect(status().isOk())
                                         .andExpect(jsonPath("$.players[*].cardCount",
                                                         everyItem(equalTo(2))));
                 }
@@ -131,12 +136,13 @@ class GameControllerIntegrationTest {
                 @Test
                 @DisplayName("Should not expose other players' hole cards or the deck")
                 void shouldNotExposeHiddenCards() throws Exception {
-                        MvcResult result = mockMvc.perform(post(BASE_URL + "/start")
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(testPlayers)))
-                                        .andExpect(status().isCreated())
-                                        // Nobody is showing down on the first deal, so no hand is
-                                        // released and the undealt deck is absent entirely.
+                        Game game = TestFixtures.dealTableWith(pokerGameService, testPlayers);
+
+                        MvcResult result = mockMvc.perform(get(BASE_URL + "/{gameId}", game.getId()))
+                                        .andExpect(status().isOk())
+                                        // The caller owns none of these seats, and nobody is showing
+                                        // down on the first deal, so no hand is released and the
+                                        // undealt deck is absent entirely.
                                         .andExpect(jsonPath("$.players[*].hand", everyItem(empty())))
                                         .andExpect(jsonPath("$.players[*].revealed",
                                                         everyItem(equalTo(false))))
@@ -150,14 +156,8 @@ class GameControllerIntegrationTest {
 
                 @Test
                 @DisplayName("Should post blinds correctly")
-                void shouldPostBlinds() throws Exception {
-                        MvcResult result = mockMvc.perform(post(BASE_URL + "/start")
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(testPlayers)))
-                                        .andExpect(status().isCreated())
-                                        .andReturn();
-
-                        Game game = objectMapper.readValue(result.getResponse().getContentAsString(), Game.class);
+                void shouldPostBlinds() {
+                        Game game = TestFixtures.dealTableWith(pokerGameService, testPlayers);
 
                         assertThat(game.getCurrentPot()).isEqualTo(30);
                         assertThat(game.getCurrentBet()).isEqualTo(20);
@@ -172,7 +172,7 @@ class GameControllerIntegrationTest {
 
                 @BeforeEach
                 void createGame() {
-                        testGame = pokerGameService.createNewGame(testPlayers);
+                        testGame = TestFixtures.dealTableWith(pokerGameService, testPlayers);
                 }
 
                 @Test
@@ -260,7 +260,7 @@ class GameControllerIntegrationTest {
                 @Test
                 @DisplayName("Should retrieve game by ID")
                 void shouldRetrieveGameById() throws Exception {
-                        Game game = pokerGameService.createNewGame(testPlayers);
+                        Game game = TestFixtures.dealTableWith(pokerGameService, testPlayers);
 
                         mockMvc.perform(get(BASE_URL + "/{g}", game.getId()))
                                         .andExpect(status().isOk())
@@ -280,11 +280,11 @@ class GameControllerIntegrationTest {
                 void shouldAdvanceToNextPhase() throws Exception {
                         
                         List<PlayerInfo> humanPlayers = Arrays.asList(
-                                        new PlayerInfo("Alice", 1000, false),
-                                        new PlayerInfo("Bob", 1000, false),
-                                        new PlayerInfo("Charlie", 1000, false));
+                                        new PlayerInfo("Alice", 1000),
+                                        new PlayerInfo("Bob", 1000),
+                                        new PlayerInfo("Charlie", 1000));
                         
-                        Game game = pokerGameService.createNewGame(humanPlayers);
+                        Game game = TestFixtures.dealTableWith(pokerGameService, humanPlayers);
                         assertThat(game.getPhase()).isEqualTo(GamePhase.PRE_FLOP);
 
                         
@@ -323,50 +323,6 @@ class GameControllerIntegrationTest {
         }
 
         @Nested
-        @DisplayName("Bot Action Tests")
-        class BotActionTests {
-
-                @Test
-                @DisplayName("Should execute bot action")
-                void shouldExecuteBotAction() throws Exception {
-                        Game game = pokerGameService.createNewGame(testPlayers);
-
-                        Player bot = game.getPlayers().stream()
-                                        .filter(Player::isBot)
-                                        .findFirst().orElseThrow();
-
-                        while (game.getPlayers().get(game.getCurrentPlayerIndex()) != bot) {
-                                Player current = game.getPlayers().get(game.getCurrentPlayerIndex());
-                                if (!current.isBot()) {
-                                        game = pokerGameService.playerAct(
-                                                        game.getId(), current.getId(), PlayerAction.CALL, 0);
-                                }
-                                if (game.isFinished())
-                                        break;
-                        }
-
-                        if (!game.isFinished() && game.getPlayers().get(game.getCurrentPlayerIndex()).isBot()) {
-                                mockMvc.perform(post(BASE_URL + "/{g}/bot/{b}/action", game.getId(), bot.getId()))
-                                                .andExpect(status().isOk());
-                        }
-                }
-
-                @Test
-                @DisplayName("Should reject bot action for human")
-                void shouldRejectBotActionForHuman() throws Exception {
-                        Game game = pokerGameService.createNewGame(testPlayers);
-
-                        Player human = game.getPlayers().stream()
-                                        .filter(p -> !p.isBot())
-                                        .findFirst().orElseThrow();
-
-                        mockMvc.perform(post(BASE_URL + "/{g}/bot/{b}/action",
-                                        game.getId(), human.getId()))
-                                        .andExpect(status().isBadRequest());
-                }
-        }
-
-        @Nested
         @DisplayName("New Hand Tests")
         class NewHandTests {
 
@@ -374,10 +330,10 @@ class GameControllerIntegrationTest {
                 @DisplayName("Should start new hand")
                 void shouldStartNewHand() throws Exception {
                         List<PlayerInfo> two = Arrays.asList(
-                                        new PlayerInfo("Alice", 1000, false),
-                                        new PlayerInfo("Bob", 1000, false));
+                                        new PlayerInfo("Alice", 1000),
+                                        new PlayerInfo("Bob", 1000));
 
-                        Game game = pokerGameService.createNewGame(two);
+                        Game game = TestFixtures.dealTableWith(pokerGameService, two);
 
                         Player current = game.getPlayers().get(game.getCurrentPlayerIndex());
                         game = pokerGameService.playerAct(
@@ -402,10 +358,10 @@ class GameControllerIntegrationTest {
                 void shouldCompleteFullGameWithShowdown() throws Exception {
                         
                         List<PlayerInfo> two = Arrays.asList(
-                                        new PlayerInfo("Alice", 500, false),
-                                        new PlayerInfo("Bob", 500, false));
+                                        new PlayerInfo("Alice", 500),
+                                        new PlayerInfo("Bob", 500));
 
-                        Game game = pokerGameService.createNewGame(two);
+                        Game game = TestFixtures.dealTableWith(pokerGameService, two);
                         assertThat(game.getPhase()).isEqualTo(GamePhase.PRE_FLOP);
 
                         int maxIterations = 50;

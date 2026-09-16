@@ -92,7 +92,7 @@ export class TablesComponent implements OnInit, OnDestroy {
     this.error.set(null);
     this.busyTableId.set(table.id);
     this.tableService
-      .joinTable(table.id, { playerName: this.playerName, startingChips: this.buyIn })
+      .joinTable(table.id, { startingChips: this.buyIn })
       .subscribe({
         next: () => {
           this.busyTableId.set(null);

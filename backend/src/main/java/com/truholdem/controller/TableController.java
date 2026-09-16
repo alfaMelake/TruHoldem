@@ -4,7 +4,7 @@ import com.truholdem.config.api.ApiV1Config;
 import com.truholdem.dto.CreateTableRequest;
 import com.truholdem.dto.GameViewDto;
 import com.truholdem.dto.JoinTableRequest;
-import com.truholdem.dto.TableSummary;
+import com.truholdem.dto.TableSummaryDto;
 import com.truholdem.model.Game;
 import com.truholdem.service.GameAuthorizationService;
 import com.truholdem.service.PokerGameService;
@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,6 +33,9 @@ import java.util.UUID;
  * Lobby operations: see which tables exist and sit down at one.
  *
  * <p>Distinct from {@link PokerGameController}, which drives a hand already in progress.
+ *
+ * <p>Every seat here belongs to a signed-in account, which is what lets the server decide
+ * whose hole cards each connected client is allowed to see.
  */
 @RestController
 @ApiV1Config
@@ -53,22 +57,22 @@ public class TableController {
 
     @GetMapping
     @Operation(summary = "List tables", description = "Tables open for seating or currently running.")
-    public ResponseEntity<List<TableSummary>> listTables() {
-        List<TableSummary> tables = pokerGameService.listTables().stream()
-                .map(TableSummary::from)
+    public ResponseEntity<List<TableSummaryDto>> listTables() {
+        List<TableSummaryDto> tables = pokerGameService.listTables().stream()
+                .map(TableSummaryDto::from)
                 .toList();
         return ResponseEntity.ok(tables);
     }
 
     @PostMapping
     @Operation(summary = "Create a table", description = "Creates an empty table. No cards are dealt until the first hand starts.")
-    public ResponseEntity<TableSummary> createTable(@Valid @RequestBody CreateTableRequest request) {
+    public ResponseEntity<TableSummaryDto> createTable(@Valid @RequestBody CreateTableRequest request) {
         Game table = pokerGameService.createTable(
                 request.getName(),
                 request.getMaxSeats(),
                 request.getSmallBlind(),
                 request.getBigBlind());
-        return ResponseEntity.status(HttpStatus.CREATED).body(TableSummary.from(table));
+        return ResponseEntity.status(HttpStatus.CREATED).body(TableSummaryDto.from(table));
     }
 
     @GetMapping("/{tableId}")
@@ -80,17 +84,16 @@ public class TableController {
     }
 
     @PostMapping("/{tableId}/join")
-    @Operation(summary = "Join a table", description = "Takes a free seat. Joining mid-hand seats you for the next hand.")
+    @Operation(summary = "Join a table", description = "Takes a free seat under your own account name. Joining mid-hand seats you for the next hand.")
     public ResponseEntity<GameViewDto> joinTable(@PathVariable UUID tableId,
                                           @Valid @RequestBody JoinTableRequest request) {
-        UUID userId = authorizationService.getCurrentUserId().orElse(null);
-        Game table = pokerGameService.joinTable(
-                tableId,
-                request.getPlayerName(),
-                request.getStartingChips(),
-                request.isBot(),
-                request.isBot() ? null : userId);
-        logger.info("{} joined table {}", request.getPlayerName(), tableId);
+        UUID userId = authorizationService.getCurrentUserId()
+                .orElseThrow(() -> new AccessDeniedException("You must be signed in to take a seat"));
+        String username = authorizationService.getCurrentUsername()
+                .orElseThrow(() -> new AccessDeniedException("You must be signed in to take a seat"));
+
+        Game table = pokerGameService.joinTable(tableId, username, request.getStartingChips(), userId);
+        logger.info("{} joined table {}", username, tableId);
         return ResponseEntity.ok(viewFor(table));
     }
 

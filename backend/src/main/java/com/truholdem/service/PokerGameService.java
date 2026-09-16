@@ -28,7 +28,6 @@ import com.truholdem.model.GamePhase;
 import com.truholdem.model.Player;
 import com.truholdem.model.PlayerAction;
 import com.truholdem.model.TableStatus;
-import com.truholdem.model.PlayerInfo;
 import com.truholdem.repository.GameRepository;
 
 @Service
@@ -46,7 +45,6 @@ public class PokerGameService {
     private final HandHistoryService handHistoryService;
     private final PlayerStatisticsService playerStatisticsService;
     private final GameNotificationService notificationService;
-    private final AdvancedBotAIService botAIService;
     private final GameMetricsService metricsService;
 
     public PokerGameService(
@@ -55,70 +53,13 @@ public class PokerGameService {
             HandHistoryService handHistoryService,
             PlayerStatisticsService playerStatisticsService,
             GameNotificationService notificationService,
-            AdvancedBotAIService botAIService,
             GameMetricsService metricsService) {
         this.gameRepository = gameRepository;
         this.handEvaluator = handEvaluator;
         this.handHistoryService = handHistoryService;
         this.playerStatisticsService = playerStatisticsService;
         this.notificationService = notificationService;
-        this.botAIService = botAIService;
         this.metricsService = metricsService;
-    }
-
-    public Game createNewGame(List<PlayerInfo> playersInfo) {
-        return metricsService.timeGameCreation(() -> {
-            validatePlayerCount(playersInfo);
-
-            // Log received player info
-            logger.info("Received player info for game creation:");
-            for (PlayerInfo info : playersInfo) {
-                logger.info("  - Name: {}, isBot: {}, startingChips: {}",
-                    info.getName(), info.isBot(), info.getStartingChips());
-            }
-
-            Game game = new Game();
-            // A single-player game against bots is private: nobody can sit down at
-            // it, so keep it out of the lobby listing.
-            game.setTableStatus(TableStatus.CLOSED);
-            Deck deck = new Deck();
-            deck.shuffle();
-
-            for (int i = 0; i < playersInfo.size(); i++) {
-                PlayerInfo info = playersInfo.get(i);
-                Player player = new Player(info.getName(), info.getStartingChips(), info.isBot());
-                player.setSeatPosition(i);
-                game.addPlayer(player);
-                logger.info("Created player {} with isBot={}", player.getName(), player.isBot());
-
-                playerStatisticsService.startSession(info.getName());
-            }
-
-            dealHoleCards(game, deck);
-
-            game.setDeck(deck.getCards());
-            postBlinds(game);
-            game.setPhase(GamePhase.PRE_FLOP);
-
-            // Log who is first to act
-            Player firstToAct = game.getCurrentPlayer();
-            logger.info("First to act after blinds: {} (isBot: {}, index: {})",
-                firstToAct != null ? firstToAct.getName() : "null",
-                firstToAct != null ? firstToAct.isBot() : "N/A",
-                game.getCurrentPlayerIndex());
-
-            Game savedGame = gameRepository.save(game);
-
-            handHistoryService.startRecording(savedGame);
-
-            notificationService.broadcastGameUpdate(savedGame);
-
-            metricsService.incrementGamesCreated();
-            metricsService.setActivePlayers(playersInfo.size());
-
-            logger.info("Created new game {} with {} players", savedGame.getId(), playersInfo.size());
-            return savedGame;
-        });
     }
 
     @CacheEvict(value = "games", key = "#gameId")
@@ -156,77 +97,23 @@ public class PokerGameService {
                 playerStatisticsService.recordAllIn(player.getName());
             }
 
-            notificationService.broadcastPlayerAction(game, player, action.name(), actualAmount);
-
             advanceGame(game);
 
-            // Log the next player after advancing
+            // Broadcast after the turn has moved, not before. Announcing the action first
+            // sends every other client a state whose currentPlayerIndex still points at
+            // the player who just acted -- their tables sat on "waiting for" the folder
+            // and the next player was never given their buttons. The acting client hid
+            // this from itself by re-reading over REST; nobody else got a second chance.
+            notificationService.broadcastPlayerAction(game, player, action.name(), actualAmount);
+
             Player nextPlayer = game.getCurrentPlayer();
-            logger.info("After {} by {}: next player is {} (isBot: {}, index: {})",
+            logger.info("After {} by {}: next to act is {} (index {})",
                 action, player.getName(),
                 nextPlayer != null ? nextPlayer.getName() : "null",
-                nextPlayer != null ? nextPlayer.isBot() : "N/A",
                 game.getCurrentPlayerIndex());
 
             return gameRepository.save(game);
         });
-    }
-
-    @CacheEvict(value = "games", key = "#gameId")
-    public Game executeBotAction(UUID gameId, UUID botId) {
-        Game game = findGameById(gameId);
-        Player bot = findPlayerInGame(game, botId);
-
-        if (!bot.isBot()) {
-            throw new IllegalStateException("Player is not a bot");
-        }
-
-        // Skip bot action if player is all-in or folded
-        if (bot.isAllIn()) {
-            logger.debug("Bot {} is all-in, skipping action and advancing to next player", bot.getName());
-            advanceToNextPlayer(game);
-            return gameRepository.save(game);
-        }
-
-        if (bot.isFolded()) {
-            logger.debug("Bot {} is folded, skipping action and advancing to next player", bot.getName());
-            advanceToNextPlayer(game);
-            return gameRepository.save(game);
-        }
-
-        validatePlayerTurn(game, botId);
-
-        AdvancedBotAIService.BotDecision decision = botAIService.decide(game, bot);
-
-        if (decision == null) {
-
-            decision = new AdvancedBotAIService.BotDecision(
-                    PlayerAction.CHECK,
-                    0,
-                    "fallback-null-decision");
-        }
-
-        // Safety check: if bot tries to CHECK but can't, convert to CALL or FOLD
-        PlayerAction finalAction = decision.action();
-        int finalAmount = decision.amount();
-
-        if (finalAction == PlayerAction.CHECK && bot.getBetAmount() < game.getCurrentBet()) {
-            int toCall = game.getCurrentBet() - bot.getBetAmount();
-            if (bot.getChips() >= toCall) {
-                logger.warn("Bot {} tried to CHECK but must CALL {} - converting action",
-                        bot.getName(), toCall);
-                finalAction = PlayerAction.CALL;
-            } else {
-                logger.warn("Bot {} tried to CHECK but must FOLD (insufficient chips) - converting action",
-                        bot.getName());
-                finalAction = PlayerAction.FOLD;
-            }
-        }
-
-        logger.info("Bot {} decided: {} (amount: {}, reason: {})",
-                bot.getName(), finalAction, finalAmount, decision.reasoning());
-
-        return playerAct(gameId, botId, finalAction, finalAmount);
     }
 
     @Cacheable(value = "games", key = "#gameId", unless = "#result == null")
@@ -262,9 +149,8 @@ public class PokerGameService {
     // ------------------------------------------------------------------
     // Table seating
     //
-    // createNewGame() deals immediately, which leaves no window for a second
-    // player to sit down. The methods below let a table exist in WAITING while
-    // players join, then deal once someone starts the first hand.
+    // A table exists in WAITING while players sit down, and only deals once
+    // enough of them are seated. Every seat belongs to a signed-in account.
     // ------------------------------------------------------------------
 
     /** Creates an empty table that players can sit down at. No cards are dealt. */
@@ -304,10 +190,10 @@ public class PokerGameService {
      * <p>Joining a table whose hand is already in progress is allowed: the player takes a
      * free seat and is dealt in from the next hand, which is how a real cash game behaves.
      *
-     * @param userId owner of the seat, or null for a guest/bot
+     * @param userId the signed-in account taking the seat; required
      */
     @CacheEvict(value = "games", key = "#gameId")
-    public Game joinTable(UUID gameId, String playerName, int startingChips, boolean isBot, UUID userId) {
+    public Game joinTable(UUID gameId, String playerName, int startingChips, UUID userId) {
         Game game = findGameById(gameId);
 
         if (game.getTableStatus() == TableStatus.CLOSED) {
@@ -315,6 +201,11 @@ public class PokerGameService {
         }
         if (playerName == null || playerName.isBlank()) {
             throw new IllegalArgumentException("Player name is required");
+        }
+        // Every seat is owned by an account. Without that link there is no way to decide
+        // whose hole cards a given client may see, so an unauthenticated seat cannot exist.
+        if (userId == null) {
+            throw new IllegalArgumentException("You must be signed in to take a seat");
         }
 
         String trimmedName = playerName.trim();
@@ -334,11 +225,7 @@ public class PokerGameService {
         int seat = game.findFreeSeat()
                 .orElseThrow(() -> new IllegalStateException("This table is full"));
 
-        if (isBot) {
-            throw new IllegalArgumentException("Bots cannot be seated at a multiplayer table");
-        }
-
-        Player player = new Player(trimmedName, startingChips, isBot);
+        Player player = new Player(trimmedName, startingChips);
         player.setSeatPosition(seat);
         player.setUserId(userId);
         game.addPlayer(player);
@@ -379,7 +266,7 @@ public class PokerGameService {
 
     /**
      * Deals the first hand at a WAITING table. Uses the same dealing and blind-posting
-     * path as {@link #createNewGame}, so seated players get an ordinary hand of poker.
+     * path as every later hand, so seated players get an ordinary hand of poker.
      */
     @CacheEvict(value = "games", key = "#gameId")
     public Game startTableHand(UUID gameId) {
@@ -429,12 +316,6 @@ public class PokerGameService {
         logger.info("Dealt hand {} at table {} with {} players",
                 saved.getHandNumber(), gameId, saved.getPlayers().size());
         return saved;
-    }
-
-    private void validatePlayerCount(List<PlayerInfo> playersInfo) {
-        if (playersInfo == null || playersInfo.size() < 2 || playersInfo.size() > 10) {
-            throw new IllegalArgumentException("Player count must be between 2 and 10");
-        }
     }
 
     private void validatePlayerTurn(Game game, UUID playerId) {

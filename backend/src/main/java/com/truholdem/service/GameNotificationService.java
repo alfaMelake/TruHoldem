@@ -15,6 +15,25 @@ import org.springframework.stereotype.Service;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * Every WebSocket message a table sends out.
+ *
+ * <p>Each update goes to two kinds of destination, and the split is the whole reason
+ * a player sees their own cards and nobody else's:
+ *
+ * <ul>
+ *   <li>{@code /topic/game/{id}} — the shared feed. One set of bytes reaches every
+ *       subscriber, so it carries {@link GameViewDto#forBroadcast}: board, pot, bets,
+ *       whose turn it is, and face-down card counts. No hole cards at all.</li>
+ *   <li>{@code /user/queue/game/{id}} — one private message per seated player, carrying
+ *       {@link GameViewDto#forViewer} for that player's own account. This is where a
+ *       player's two cards arrive.</li>
+ * </ul>
+ *
+ * <p>Both go out together on every update. Sending the public message alone would leave
+ * a client that just had a hand dealt with no way to learn its own cards short of
+ * polling REST, which is what the private queue exists to avoid.
+ */
 @Service
 public class GameNotificationService {
 
@@ -24,6 +43,29 @@ public class GameNotificationService {
 
     public GameNotificationService(SimpMessagingTemplate messagingTemplate) {
         this.messagingTemplate = messagingTemplate;
+    }
+
+    /**
+     * Sends every seated player the table as they alone are allowed to see it.
+     *
+     * <p>A seat's display name is its owner's account username, which is also the STOMP
+     * principal, so it addresses the user destination directly.
+     */
+    private void sendPrivateViews(Game game, GameUpdateType type, String message) {
+        for (Player seat : game.getPlayers()) {
+            if (seat.getUserId() == null) {
+                continue;
+            }
+            messagingTemplate.convertAndSendToUser(
+                    seat.getName(),
+                    "/queue/game/" + game.getId(),
+                    new WebSocketGameUpdateMessage(
+                            type,
+                            GameViewDto.forViewer(game, seat.getUserId()),
+                            null,
+                            message));
+        }
+        logger.debug("Sent private views for game {} to {} seats", game.getId(), game.getPlayers().size());
     }
 
     public void broadcastGameUpdate(Game game) {
@@ -40,6 +82,7 @@ public class GameNotificationService {
 
 
         messagingTemplate.convertAndSend((String) destination, message);
+        sendPrivateViews(game, GameUpdateType.PRIVATE_STATE, "Game state updated");
         logger.debug("Broadcast game update to {}", destination);
     }
 
@@ -65,6 +108,7 @@ public class GameNotificationService {
         );
 
         messagingTemplate.convertAndSend((String) destination, message);
+        sendPrivateViews(game, GameUpdateType.PRIVATE_STATE, player.getName() + " performed " + action);
         logger.debug("Broadcast player action: {} {} {}", player.getName(), action, amount);
     }
 
@@ -81,6 +125,7 @@ public class GameNotificationService {
         );
 
         messagingTemplate.convertAndSend((String) destination, message);
+        sendPrivateViews(game, GameUpdateType.PRIVATE_STATE, "Phase changed to " + game.getPhase());
         logger.info("Broadcast phase change to {}: {}", destination, game.getPhase());
     }
 
@@ -97,6 +142,7 @@ public class GameNotificationService {
         );
 
         messagingTemplate.convertAndSend((String) destination, message);
+        sendPrivateViews(game, GameUpdateType.PRIVATE_STATE, result.getMessage());
         logger.info("Broadcast showdown result: {}", result.getMessage());
     }
 
@@ -114,6 +160,7 @@ public class GameNotificationService {
 
 
         messagingTemplate.convertAndSend((String) destination, message);
+        sendPrivateViews(game, GameUpdateType.PRIVATE_STATE, "Game ended. Winner: " + winnerName);
         logger.info("Broadcast game ended: Winner {}", winnerName);
     }
 

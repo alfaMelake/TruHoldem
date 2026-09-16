@@ -63,7 +63,7 @@
 				[class.folded]="player.folded && !player.sittingOut"
 				[class.sitting-out]="player.sittingOut"
 				[class.all-in]="player.isAllIn"
-				[attr.data-cy]="!player.isBot ? 'human-seat' : 'bot-seat-' + player.seatPosition"
+				[attr.data-cy]="'seat-' + player.seatPosition"
 				[attr.data-player-name]="player.name"
 				[attr.aria-current]="isPlayerTurn(player) ? 'true' : null">
 
@@ -198,23 +198,16 @@
 				<div class="final-pot" *ngIf="potSize() > 0" data-cy="final-pot">
 					<strong>Final pot:</strong> {{ potSize() | number }}
 				</div>
-				<p class="table-broke" *ngIf="!canStartNextHand() && !isTableGame()" data-cy="table-broke">
-					Not enough players still have chips to deal another hand.
-				</p>
 			</div>
 			<div class="result-footer" data-cy="modal-footer">
-				<!-- Dealing on is only possible while two players still have chips; the
-				     server rejects it otherwise, which is what made this button look dead. -->
-				<ng-container *ngIf="!isTableGame()">
-					<button type="button" class="act act-check" (click)="startNewHand()"
-						*ngIf="canStartNextHand()" data-cy="next-hand-btn">Next Hand</button>
-					<button type="button" class="act act-raise" (click)="startNewGame()"
-						data-cy="new-game-modal-btn">New Game</button>
-				</ng-container>
-				<span class="next-hand-note" *ngIf="isTableGame()" data-cy="table-next-hand-note">
+				<!-- The table deals itself on a timer, so there is nothing to press to carry
+				     on. One player closing this popup must not decide when everyone else's
+				     next hand starts. -->
+				<span class="next-hand-note" data-cy="table-next-hand-note">
 					The next hand is dealt automatically.
 				</span>
-				<button type="button" class="act act-ghost" (click)="goToLobby()" data-cy="back-to-lobby-btn">Lobby</button>
+				<button type="button" class="act act-ghost" (click)="closeModal()" data-cy="keep-watching-btn">Keep Watching</button>
+				<button type="button" class="act act-ghost" (click)="leaveTable()" data-cy="leave-table-btn">Leave Table</button>
 			</div>
 		</div>
 	</div>

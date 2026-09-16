@@ -9,7 +9,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { Router, ActivatedRoute } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Subject, takeUntil, filter, tap } from 'rxjs';
+import { Subject } from 'rxjs';
 
 import { TournamentStore } from '../../store/tournament.store';
 import { GameStore } from '../../store/game.store';
@@ -136,7 +136,7 @@ import { SoundService } from '../../services/sound.service';
                 [attr.data-cy]="'player-seat-' + i"
               >
                 <div class="player-avatar">
-                  {{ player.isBot ? '🤖' : '👤' }}
+                  👤
                 </div>
                 <div class="player-info">
                   <span class="player-name">{{ player.name }}</span>
@@ -693,7 +693,6 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
       isGameFinished: false,
       activePlayers: [],
       lastAction: null,
-      processingBots: false,
       canPlayerAct: false,
       dealerPosition: 0,
       winnerName: undefined,
@@ -751,24 +750,11 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
       this.tournamentStore.loadTournament(tournamentId);
       this.tournamentStore.subscribeTournamentUpdates(tournamentId);
     }
-
-    this.setupSideEffects();
   }
 
   ngOnDestroy(): void {
     this.destroy$.next();
     this.destroy$.complete();
-  }
-
-  private setupSideEffects(): void {
-    
-    this.gameStore.currentBot$.pipe(
-      takeUntil(this.destroy$),
-      filter(bot => bot !== null),
-      tap(() => {
-        setTimeout(() => this.gameStore.processBots(), 800);
-      })
-    ).subscribe();
   }
 
   

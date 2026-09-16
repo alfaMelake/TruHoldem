@@ -141,7 +141,7 @@ import { AuthService } from '../../services/auth.service';
                   [attr.data-cy]="'player-' + i"
                 >
                   <span class="player-index">{{ i + 1 }}</span>
-                  <span class="player-icon">{{ player.isBot ? '🤖' : '👤' }}</span>
+                  <span class="player-icon">👤</span>
                   <span class="player-name">{{ player.name }}</span>
                   @if (player.id === myPlayer()?.id) {
                     <span class="you-badge" data-cy="you-badge">You</span>

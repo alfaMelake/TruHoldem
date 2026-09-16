@@ -90,6 +90,19 @@ globalAny.jasmine = {
 };
 
 
+// jsdom does not provide TextEncoder/TextDecoder, but @stomp/stompjs constructs a
+// TextEncoder as soon as a client is created -- so without these the WebSocket suite
+// dies at require time rather than failing a test.
+import { TextDecoder, TextEncoder } from 'util';
+
+if (typeof globalAny.TextEncoder === 'undefined') {
+  globalAny.TextEncoder = TextEncoder;
+}
+if (typeof globalAny.TextDecoder === 'undefined') {
+  globalAny.TextDecoder = TextDecoder;
+}
+
+
 Object.defineProperty(window, 'CSS', { value: null });
 Object.defineProperty(document, 'doctype', {
   value: '<!DOCTYPE html>',

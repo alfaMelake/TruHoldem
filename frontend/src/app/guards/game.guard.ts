@@ -1,27 +1,21 @@
-import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { PlayerService } from '../services/player.service';
+import { inject } from '@angular/core';
 
-
+/**
+ * A game is always a seat at a server-side table, so the route needs to say which one.
+ *
+ * <p>There is no local game to fall back on: seats, cards and turn order all live on the
+ * server and belong to a signed-in account. Without a table to open, the only sensible
+ * destination is the room where you pick one.
+ */
 export const gameGuard: CanActivateFn = (route) => {
-  const playerService = inject(PlayerService);
   const router = inject(Router);
 
-  // Opening a multiplayer table you have already joined: the seats live on the
-  // server, so there is nothing to set up locally and the setup lobby would be
-  // the wrong destination.
   if (route.queryParamMap.get('tableId')) {
     return true;
   }
 
-  const hasPlayers = playerService.getPlayers().length >= 2;
-
-  if (hasPlayers) {
-    return true;
-  }
-
-
-  return router.createUrlTree(['/lobby']);
+  return router.createUrlTree(['/tables']);
 };
 
 

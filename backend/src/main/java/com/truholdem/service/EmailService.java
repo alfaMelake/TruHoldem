@@ -166,7 +166,7 @@ public class EmailService {
                         <h2>Hello %s!</h2>
                         <p>Your account has been verified and you're ready to play!</p>
                         <h3>What you can do:</h3>
-                        <div class="feature">&#127183; Play Texas Hold'em against smart bots</div>
+                        <div class="feature">&#127183; Play Texas Hold'em against real players</div>
                         <div class="feature">&#128200; Track your statistics and improve</div>
                         <div class="feature">&#127942; Compete on the leaderboard</div>
                         <div class="feature">&#128214; Review your hand history</div>

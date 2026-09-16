@@ -6,6 +6,8 @@ package com.truholdem.model;
  */
 public enum GameUpdateType {
     GAME_STATE,
+    /** A single player's own view of the table, sent only to that player. */
+    PRIVATE_STATE,
     PLAYER_ACTION,
     PHASE_CHANGE,
     SHOWDOWN,

@@ -30,9 +30,6 @@ public class GameTracer {
     private static final AttributeKey<String> ACTION_TYPE = AttributeKey.stringKey("action.type");
     private static final AttributeKey<Long> ACTION_AMOUNT = AttributeKey.longKey("action.amount");
     private static final AttributeKey<String> GAME_PHASE = AttributeKey.stringKey("game.phase");
-    private static final AttributeKey<String> BOT_TYPE = AttributeKey.stringKey("bot.type");
-    private static final AttributeKey<String> BOT_REASONING = AttributeKey.stringKey("bot.reasoning");
-    private static final AttributeKey<Long> THINKING_TIME_MS = AttributeKey.longKey("bot.thinking_time_ms");
     private static final AttributeKey<Long> POT_SIZE = AttributeKey.longKey("pot.size");
     private static final AttributeKey<Long> HAND_NUMBER = AttributeKey.longKey("hand.number");
     private static final AttributeKey<String> WINNER_NAME = AttributeKey.stringKey("winner.name");
@@ -85,22 +82,6 @@ public class GameTracer {
 
         span.setAttribute(GAME_PHASE, toPhase);
         logger.debug("Recorded phase transition: {} -> {}", fromPhase, toPhase);
-    }
-
-    
-    public void recordBotDecision(Span span, UUID botId, String decision, String reasoning, long thinkingTimeMs) {
-        if (span == null || !span.isRecording()) {
-            return;
-        }
-
-        span.addEvent("bot_decision", Attributes.builder()
-                .put(PLAYER_ID, botId.toString())
-                .put(ACTION_TYPE, decision)
-                .put(BOT_REASONING, reasoning != null ? reasoning : "unknown")
-                .put(THINKING_TIME_MS, thinkingTimeMs)
-                .build());
-
-        logger.debug("Recorded bot decision: {} ({}ms) - {}", decision, thinkingTimeMs, reasoning);
     }
 
     

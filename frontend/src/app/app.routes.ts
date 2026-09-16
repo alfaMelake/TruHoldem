@@ -20,14 +20,8 @@ export const routes: Routes = [
   },
 
   {
-    path: 'lobby',
-    loadComponent: () =>
-      import('./lobby/lobby.component').then((m) => m.LobbyComponent),
-    title: 'Game Lobby - TruHoldem',
-  },
-
-  {
-    // Multiplayer room: tables other real players are sitting at.
+    // The poker room: every table real players are sitting at. This is the only
+    // way into a game, so it is where anything without a table lands.
     path: 'tables',
     loadComponent: () =>
       import('./tables/tables.component').then((m) => m.TablesComponent),
@@ -86,7 +80,12 @@ export const routes: Routes = [
 
   {
     path: 'start',
-    redirectTo: 'game',
+    redirectTo: 'tables',
+    pathMatch: 'full',
+  },
+  {
+    path: 'lobby',
+    redirectTo: 'tables',
     pathMatch: 'full',
   },
   {

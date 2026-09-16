@@ -18,7 +18,6 @@ import java.util.UUID;
  *
  * Validates that authenticated users can only:
  * - Control their own human players
- * - Trigger bot actions only for bots in games they participate in
  * - View games they are part of
  *
  * Authorization can be disabled for testing via the app.security.authorization.enabled property.
@@ -67,52 +66,12 @@ public class GameAuthorizationService {
                 .findFirst()
                 .orElseThrow(() -> new AccessDeniedException("Player not found in game"));
 
-        // Bot players can be controlled by anyone in the game (for triggering AI actions)
-        if (player.isBot()) {
-            validateUserIsInGame(currentUser, game);
-            return;
-        }
-
-        // Human players can only be controlled by their owner
+        // A seat can only be driven by the account that owns it.
         if (!player.isOwnedBy(currentUser.getId())) {
             logger.warn("User {} attempted to control player {} owned by {}",
                     currentUser.getUsername(), player.getName(), player.getUserId());
             throw new AccessDeniedException("You can only control your own player");
         }
-    }
-
-    /**
-     * Validates that the authenticated user can trigger a bot action.
-     *
-     * @param gameId The game UUID
-     * @param botId  The bot player UUID
-     * @throws AccessDeniedException if the user is not authorized
-     */
-    public void validateBotAction(UUID gameId, UUID botId) {
-        if (!authorizationEnabled) {
-            logger.debug("Authorization disabled - skipping bot action validation");
-            return;
-        }
-
-        User currentUser = getCurrentUser();
-        if (currentUser == null) {
-            throw new AccessDeniedException("Authentication required");
-        }
-
-        Game game = pokerGameService.getGame(gameId)
-                .orElseThrow(() -> new AccessDeniedException("Game not found"));
-
-        Player bot = game.getPlayers().stream()
-                .filter(p -> p.getId().equals(botId))
-                .findFirst()
-                .orElseThrow(() -> new AccessDeniedException("Bot not found in game"));
-
-        if (!bot.isBot()) {
-            throw new AccessDeniedException("Player is not a bot");
-        }
-
-        // Any authenticated user in the game can trigger bot actions
-        validateUserIsInGame(currentUser, game);
     }
 
     /**
@@ -166,12 +125,24 @@ public class GameAuthorizationService {
     /**
      * UUID of the signed-in user, or empty when the caller is a guest.
      *
-     * <p>Used when seating a player so the seat can be bound to its owner; guests get a
-     * seat with no owner, which {@link #validatePlayerAction} treats as unowned.
+     * <p>Used when seating a player so the seat can be bound to its owner. A seat with
+     * no owner cannot be created, and {@link #validatePlayerAction} would treat one as
+     * drivable by nobody.
      */
     public java.util.Optional<UUID> getCurrentUserId() {
         User user = getCurrentUser();
         return user == null ? java.util.Optional.empty() : java.util.Optional.ofNullable(user.getId());
+    }
+
+    /**
+     * Username of the signed-in caller, or empty when there is none.
+     *
+     * <p>This is also the STOMP principal name, so it is what private per-player
+     * WebSocket messages are addressed to.
+     */
+    public java.util.Optional<String> getCurrentUsername() {
+        User user = getCurrentUser();
+        return user == null ? java.util.Optional.empty() : java.util.Optional.ofNullable(user.getUsername());
     }
 
     /**
@@ -196,7 +167,7 @@ public class GameAuthorizationService {
      */
     private void validateUserIsInGame(User user, Game game) {
         boolean isInGame = game.getPlayers().stream()
-                .anyMatch(p -> !p.isBot() && p.isOwnedBy(user.getId()));
+                .anyMatch(p -> p.isOwnedBy(user.getId()));
 
         if (!isInGame) {
             logger.warn("User {} is not a participant in game {}", user.getUsername(), game.getId());

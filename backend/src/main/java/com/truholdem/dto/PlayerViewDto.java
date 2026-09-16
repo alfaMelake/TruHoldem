@@ -14,8 +14,8 @@ import java.util.UUID;
  * and {@link #cardCount} exists so the client can still draw the right number of
  * face-down backs for a hand it cannot see.
  *
- * <p>Record component names are the JSON keys, so {@code folded}, {@code isBot} and
- * {@code isAllIn} deliberately keep the names the entity exposed via {@code @JsonProperty}.
+ * <p>Record component names are the JSON keys, so {@code folded} and {@code isAllIn}
+ * deliberately keep the names the entity exposed via {@code @JsonProperty}.
  */
 public record PlayerViewDto(
         UUID id,
@@ -28,7 +28,6 @@ public record PlayerViewDto(
         int totalBetInRound,
         boolean folded,
         boolean sittingOut,
-        boolean isBot,
         boolean isAllIn,
         boolean hasActed,
         int seatPosition) {

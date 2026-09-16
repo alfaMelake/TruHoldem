@@ -30,7 +30,6 @@ import com.truholdem.model.HandRanking;
 import com.truholdem.model.HandType;
 import com.truholdem.model.Player;
 import com.truholdem.model.PlayerAction;
-import com.truholdem.model.PlayerInfo;
 import com.truholdem.model.Suit;
 import com.truholdem.model.Value;
 import com.truholdem.repository.GameRepository;
@@ -56,9 +55,6 @@ class PokerGameServiceTest {
     private GameNotificationService notificationService;
 
     @Mock
-    private AdvancedBotAIService botAIService;
-
-    @Mock
     private GameMetricsService metricsService;
 
     private PokerGameService pokerGameService;
@@ -80,7 +76,6 @@ class PokerGameServiceTest {
                 handHistoryService,
                 playerStatisticsService,
                 notificationService,
-                botAIService,
                 metricsService);
     }
 
@@ -98,12 +93,27 @@ class PokerGameServiceTest {
         });
     }
 
-    private List<PlayerInfo> createPlayerInfoList(int count) {
-        List<PlayerInfo> players = new ArrayList<>();
-        for (int i = 0; i < count; i++) {
-            players.add(new PlayerInfo("Player" + (i + 1), 1000, false));
+    /**
+     * Creates a ten-seat table and sits {@code playerCount} accounts down at it, without
+     * dealing. Each seat gets its own user id, which is what the service uses to decide
+     * who owns it.
+     */
+    private Game seatTable(int playerCount) {
+        setupRepositorySaveToReturnArgument();
+
+        Game table = pokerGameService.createTable("Test Table", 10, 10, 20);
+        lenient().when(gameRepository.findById(table.getId())).thenReturn(Optional.of(table));
+
+        for (int i = 0; i < playerCount; i++) {
+            pokerGameService.joinTable(table.getId(), "Player" + (i + 1), 1000, UUID.randomUUID());
         }
-        return players;
+        return table;
+    }
+
+    /** Seats {@code playerCount} players and deals them in, the way a live table starts. */
+    private Game seatTableAndDeal(int playerCount) {
+        Game table = seatTable(playerCount);
+        return pokerGameService.startTableHand(table.getId());
     }
 
     private Game createGameWithPlayers(int playerCount, int startingChips) {
@@ -115,8 +125,9 @@ class PokerGameServiceTest {
         game.setMinRaiseAmount(game.getBigBlind());
 
         for (int i = 0; i < playerCount; i++) {
-            Player player = new Player("Player" + (i + 1), startingChips, false);
+            Player player = new Player("Player" + (i + 1), startingChips);
             player.setId(UUID.randomUUID());
+            player.setUserId(UUID.randomUUID());
             player.setSeatPosition(i);
             game.addPlayer(player);
         }
@@ -154,16 +165,13 @@ class PokerGameServiceTest {
     class GameLifecycleTests {
 
         @Nested
-        @DisplayName("1.1 createNewGame - Player Count Validation")
-        class CreateNewGameValidationTests {
+        @DisplayName("1.1 Seating a table - Player Count Validation")
+        class TableSeatingValidationTests {
 
             @Test
-            @DisplayName("Should create game with exactly 2 players (minimum)")
-            void shouldCreateGameWithMinimumPlayers() {
-                List<PlayerInfo> players = createPlayerInfoList(2);
-                setupRepositorySaveToReturnArgument();
-
-                Game game = pokerGameService.createNewGame(players);
+            @DisplayName("Should deal with exactly 2 players (minimum)")
+            void shouldDealWithMinimumPlayers() {
+                Game game = seatTableAndDeal(2);
 
                 assertNotNull(game);
                 assertEquals(2, game.getPlayers().size());
@@ -171,82 +179,94 @@ class PokerGameServiceTest {
             }
 
             @Test
-            @DisplayName("Should create game with exactly 10 players (maximum)")
-            void shouldCreateGameWithMaximumPlayers() {
-                List<PlayerInfo> players = createPlayerInfoList(10);
-                setupRepositorySaveToReturnArgument();
-
-                Game game = pokerGameService.createNewGame(players);
+            @DisplayName("Should deal with exactly 10 players (maximum)")
+            void shouldDealWithMaximumPlayers() {
+                Game game = seatTableAndDeal(10);
 
                 assertNotNull(game);
                 assertEquals(10, game.getPlayers().size());
             }
 
-            @ParameterizedTest(name = "Should create game with {0} players")
+            @ParameterizedTest(name = "Should deal with {0} players")
             @ValueSource(ints = {2, 3, 4, 5, 6, 7, 8, 9, 10})
-            @DisplayName("Should create game with valid player counts")
-            void shouldCreateGameWithValidPlayerCounts(int playerCount) {
-                List<PlayerInfo> players = createPlayerInfoList(playerCount);
-                setupRepositorySaveToReturnArgument();
-
-                Game game = pokerGameService.createNewGame(players);
+            @DisplayName("Should deal with valid player counts")
+            void shouldDealWithValidPlayerCounts(int playerCount) {
+                Game game = seatTableAndDeal(playerCount);
 
                 assertNotNull(game);
                 assertEquals(playerCount, game.getPlayers().size());
             }
 
             @Test
-            @DisplayName("Should throw exception for 1 player (too few)")
-            void shouldThrowExceptionForOnePlayer() {
-                List<PlayerInfo> players = createPlayerInfoList(1);
+            @DisplayName("Should refuse to deal to a single player")
+            void shouldRefuseToDealToOnePlayer() {
+                Game table = seatTable(1);
 
+                IllegalStateException exception = assertThrows(
+                        IllegalStateException.class,
+                        () -> pokerGameService.startTableHand(table.getId()));
+
+                assertTrue(exception.getMessage().contains("At least 2 players"));
+            }
+
+            @Test
+            @DisplayName("Should refuse an eleventh player at a ten-seat table")
+            void shouldRefuseEleventhPlayer() {
+                Game table = seatTable(10);
+
+                IllegalStateException exception = assertThrows(
+                        IllegalStateException.class,
+                        () -> pokerGameService.joinTable(table.getId(), "Player11", 1000, UUID.randomUUID()));
+
+                assertTrue(exception.getMessage().contains("full"));
+            }
+
+            @ParameterizedTest(name = "Should reject a table with {0} seats")
+            @ValueSource(ints = {1, 11})
+            @DisplayName("Should reject tables outside 2-10 seats")
+            void shouldRejectInvalidSeatCounts(int seats) {
                 IllegalArgumentException exception = assertThrows(
                         IllegalArgumentException.class,
-                        () -> pokerGameService.createNewGame(players));
+                        () -> pokerGameService.createTable("Bad Table", seats, 10, 20));
 
                 assertTrue(exception.getMessage().contains("between 2 and 10"));
             }
 
             @Test
-            @DisplayName("Should throw exception for 11 players (too many)")
-            void shouldThrowExceptionForElevenPlayers() {
-                List<PlayerInfo> players = createPlayerInfoList(11);
+            @DisplayName("Should refuse a seat to a caller with no account")
+            void shouldRefuseSeatWithoutUser() {
+                Game table = seatTable(0);
 
                 IllegalArgumentException exception = assertThrows(
                         IllegalArgumentException.class,
-                        () -> pokerGameService.createNewGame(players));
+                        () -> pokerGameService.joinTable(table.getId(), "Nobody", 1000, null));
 
-                assertTrue(exception.getMessage().contains("between 2 and 10"));
+                assertTrue(exception.getMessage().contains("signed in"));
             }
 
             @Test
-            @DisplayName("Should throw exception for null player list")
-            void shouldThrowExceptionForNullPlayerList() {
-                assertThrows(IllegalArgumentException.class,
-                        () -> pokerGameService.createNewGame(null));
-            }
+            @DisplayName("Should refuse the same account two seats at one table")
+            void shouldRefuseSameAccountTwice() {
+                Game table = seatTable(0);
+                UUID userId = UUID.randomUUID();
+                pokerGameService.joinTable(table.getId(), "Alice", 1000, userId);
 
-            @Test
-            @DisplayName("Should throw exception for empty player list")
-            void shouldThrowExceptionForEmptyPlayerList() {
-                List<PlayerInfo> players = new ArrayList<>();
+                IllegalStateException exception = assertThrows(
+                        IllegalStateException.class,
+                        () -> pokerGameService.joinTable(table.getId(), "AliceAgain", 1000, userId));
 
-                assertThrows(IllegalArgumentException.class,
-                        () -> pokerGameService.createNewGame(players));
+                assertTrue(exception.getMessage().contains("already seated"));
             }
         }
 
         @Nested
-        @DisplayName("1.2 createNewGame - Initial Game State")
-        class CreateNewGameInitialStateTests {
+        @DisplayName("1.2 Dealing the first hand - Initial Game State")
+        class FirstHandInitialStateTests {
 
             @Test
             @DisplayName("Should initialize dealer position at 0")
             void shouldInitializeDealerPositionAtZero() {
-                List<PlayerInfo> players = createPlayerInfoList(3);
-                setupRepositorySaveToReturnArgument();
-
-                Game game = pokerGameService.createNewGame(players);
+                Game game = seatTableAndDeal(3);
 
                 assertEquals(0, game.getDealerPosition());
             }
@@ -254,12 +274,8 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should post small blind correctly")
             void shouldPostSmallBlindCorrectly() {
-                List<PlayerInfo> players = createPlayerInfoList(3);
-                setupRepositorySaveToReturnArgument();
+                Game game = seatTableAndDeal(3);
 
-                Game game = pokerGameService.createNewGame(players);
-
-                
                 Player sbPlayer = game.getPlayers().get(1);
                 assertEquals(10, sbPlayer.getBetAmount());
                 assertEquals(990, sbPlayer.getChips());
@@ -268,12 +284,8 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should post big blind correctly")
             void shouldPostBigBlindCorrectly() {
-                List<PlayerInfo> players = createPlayerInfoList(3);
-                setupRepositorySaveToReturnArgument();
+                Game game = seatTableAndDeal(3);
 
-                Game game = pokerGameService.createNewGame(players);
-
-                
                 Player bbPlayer = game.getPlayers().get(2);
                 assertEquals(20, bbPlayer.getBetAmount());
                 assertEquals(980, bbPlayer.getChips());
@@ -282,10 +294,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should set current bet to big blind")
             void shouldSetCurrentBetToBigBlind() {
-                List<PlayerInfo> players = createPlayerInfoList(3);
-                setupRepositorySaveToReturnArgument();
-
-                Game game = pokerGameService.createNewGame(players);
+                Game game = seatTableAndDeal(3);
 
                 assertEquals(game.getBigBlind(), game.getCurrentBet());
             }
@@ -293,10 +302,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should initialize pot with blinds")
             void shouldInitializePotWithBlinds() {
-                List<PlayerInfo> players = createPlayerInfoList(3);
-                setupRepositorySaveToReturnArgument();
-
-                Game game = pokerGameService.createNewGame(players);
+                Game game = seatTableAndDeal(3);
 
                 int expectedPot = game.getSmallBlind() + game.getBigBlind();
                 assertEquals(expectedPot, game.getCurrentPot());
@@ -305,13 +311,10 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should deal exactly 2 hole cards to each player")
             void shouldDealTwoHoleCardsToEachPlayer() {
-                List<PlayerInfo> players = createPlayerInfoList(4);
-                setupRepositorySaveToReturnArgument();
-
-                Game game = pokerGameService.createNewGame(players);
+                Game game = seatTableAndDeal(4);
 
                 for (Player player : game.getPlayers()) {
-                    assertEquals(2, player.getHand().size(), 
+                    assertEquals(2, player.getHand().size(),
                             "Player " + player.getName() + " should have 2 cards");
                 }
             }
@@ -319,17 +322,13 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should deal unique cards to all players")
             void shouldDealUniqueCardsToAllPlayers() {
-                List<PlayerInfo> players = createPlayerInfoList(4);
-                setupRepositorySaveToReturnArgument();
-
-                Game game = pokerGameService.createNewGame(players);
+                Game game = seatTableAndDeal(4);
 
                 List<Card> allCards = new ArrayList<>();
                 for (Player player : game.getPlayers()) {
                     allCards.addAll(player.getHand());
                 }
 
-                
                 long uniqueCount = allCards.stream().distinct().count();
                 assertEquals(allCards.size(), uniqueCount, "All dealt cards should be unique");
             }
@@ -337,10 +336,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should set phase to PRE_FLOP")
             void shouldSetPhaseToPrefFlop() {
-                List<PlayerInfo> players = createPlayerInfoList(2);
-                setupRepositorySaveToReturnArgument();
-
-                Game game = pokerGameService.createNewGame(players);
+                Game game = seatTableAndDeal(2);
 
                 assertEquals(GamePhase.PRE_FLOP, game.getPhase());
             }
@@ -348,17 +344,11 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should handle heads-up blinds correctly")
             void shouldHandleHeadsUpBlindsCorrectly() {
-                
-                List<PlayerInfo> players = createPlayerInfoList(2);
-                setupRepositorySaveToReturnArgument();
+                Game game = seatTableAndDeal(2);
 
-                Game game = pokerGameService.createNewGame(players);
-
-                
                 Player dealer = game.getPlayers().get(0);
                 assertEquals(10, dealer.getBetAmount());
 
-                
                 Player otherPlayer = game.getPlayers().get(1);
                 assertEquals(20, otherPlayer.getBetAmount());
             }
@@ -366,17 +356,24 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should assign seat positions correctly")
             void shouldAssignSeatPositionsCorrectly() {
-                List<PlayerInfo> players = createPlayerInfoList(5);
-                setupRepositorySaveToReturnArgument();
-
-                Game game = pokerGameService.createNewGame(players);
+                Game game = seatTableAndDeal(5);
 
                 for (int i = 0; i < game.getPlayers().size(); i++) {
                     assertEquals(i, game.getPlayers().get(i).getSeatPosition());
                 }
             }
-        }
 
+            @Test
+            @DisplayName("Should bind every seat to the account that took it")
+            void shouldBindEverySeatToItsOwner() {
+                Game game = seatTableAndDeal(3);
+
+                for (Player player : game.getPlayers()) {
+                    assertNotNull(player.getUserId(),
+                            "Seat " + player.getName() + " must belong to an account");
+                }
+            }
+        }
         @Nested
         @DisplayName("1.3 startNewHand Tests")
         class StartNewHandTests {

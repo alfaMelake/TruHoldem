@@ -1,6 +1,7 @@
 package com.truholdem;
 
 import com.truholdem.model.*;
+import com.truholdem.service.PokerGameService;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -309,46 +310,46 @@ public final class TestFixtures {
     
     
     public static Player createPlayer(String name, int chips) {
-        return new Player(name, chips, false);
+        return new Player(name, chips);
     }
     
     
     public static Player createPlayer(String name) {
-        return new Player(name, TestConstants.DEFAULT_STARTING_CHIPS, false);
+        return new Player(name, TestConstants.DEFAULT_STARTING_CHIPS);
     }
     
     
-    public static Player createBot(String name, int chips) {
-        return new Player(name, chips, true);
+    public static Player createOpponent(String name, int chips) {
+        return new Player(name, chips);
     }
     
     
-    public static Player createBot(String name) {
-        return new Player(name, TestConstants.DEFAULT_STARTING_CHIPS, true);
+    public static Player createOpponent(String name) {
+        return new Player(name, TestConstants.DEFAULT_STARTING_CHIPS);
     }
     
     
-    public static Player createNumberedBot(int index, int chips) {
-        return new Player(TestConstants.BOT_NAME_PREFIX + index, chips, true);
+    public static Player createNumberedOpponent(int index, int chips) {
+        return new Player(TestConstants.OPPONENT_NAME_PREFIX + index, chips);
     }
     
     
     public static Player createPlayerWithCards(String name, int chips, List<Card> holeCards) {
-        Player player = new Player(name, chips, false);
+        Player player = new Player(name, chips);
         holeCards.forEach(player::addCardToHand);
         return player;
     }
     
     
     public static Player createFoldedPlayer(String name, int chips) {
-        Player player = new Player(name, chips, false);
+        Player player = new Player(name, chips);
         player.fold();
         return player;
     }
     
     
     public static Player createAllInPlayer(String name, int potContribution) {
-        Player player = new Player(name, 0, false);
+        Player player = new Player(name, 0);
         player.setBetAmount(potContribution);
         player.setTotalBetInRound(potContribution);
         player.setAllIn(true);
@@ -369,7 +370,7 @@ public final class TestFixtures {
         }
         
         for (int i = TestConstants.STANDARD_PLAYER_NAMES.length; i < count; i++) {
-            players.add(createNumberedBot(i + 1, chips));
+            players.add(createNumberedOpponent(i + 1, chips));
         }
         return players;
     }
@@ -432,19 +433,19 @@ public final class TestFixtures {
         }
         
         
-        public GameTestBuilder withBot(String name, int chips) {
-            Player bot = createBot(name, chips);
-            bot.setSeatPosition(players.size());
-            players.add(bot);
+        public GameTestBuilder withOpponent(String name, int chips) {
+            Player opponent = createOpponent(name, chips);
+            opponent.setSeatPosition(players.size());
+            players.add(opponent);
             return this;
         }
         
         
-        public GameTestBuilder withBot(String name, int chips, List<Card> holeCards) {
-            Player bot = createBot(name, chips);
-            holeCards.forEach(bot::addCardToHand);
-            bot.setSeatPosition(players.size());
-            players.add(bot);
+        public GameTestBuilder withOpponent(String name, int chips, List<Card> holeCards) {
+            Player opponent = createOpponent(name, chips);
+            holeCards.forEach(opponent::addCardToHand);
+            opponent.setSeatPosition(players.size());
+            players.add(opponent);
             return this;
         }
         
@@ -546,7 +547,7 @@ public final class TestFixtures {
         public GameTestBuilder sixMax() {
             withPlayer(TestConstants.PLAYER_HERO, TestConstants.DEFAULT_STARTING_CHIPS);
             IntStream.rangeClosed(1, 5)
-                .forEach(i -> withBot(TestConstants.BOT_NAME_PREFIX + i, 
+                .forEach(i -> withOpponent(TestConstants.OPPONENT_NAME_PREFIX + i, 
                                      TestConstants.DEFAULT_STARTING_CHIPS));
             return this;
         }
@@ -607,5 +608,20 @@ public final class TestFixtures {
             throw new IllegalArgumentException("Need at least 2 cards to extract hole cards");
         }
         return sevenCardHand.subList(0, 2);
+    }
+
+    /**
+     * Opens a table, sits the given players down at it and deals the first hand.
+     *
+     * <p>This is the only way a hand starts now: there is no call that conjures a game
+     * with players already in it, because every seat has to be claimed by an account
+     * before anyone can be dealt to. Each player here gets their own generated user id.
+     */
+    public static Game dealTableWith(PokerGameService service, List<PlayerInfo> players) {
+        Game table = service.createTable("Test Table", Math.max(players.size(), 2), 10, 20);
+        for (PlayerInfo info : players) {
+            service.joinTable(table.getId(), info.getName(), info.getStartingChips(), UUID.randomUUID());
+        }
+        return service.startTableHand(table.getId());
     }
 }

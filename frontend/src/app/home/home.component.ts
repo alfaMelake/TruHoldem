@@ -56,7 +56,7 @@ import { AuthService } from '../services/auth.service';
           <div class="feature-card" data-cy="feature-ai">
             <span class="feature-icon">🤖</span>
             <h3>Smart AI Opponents</h3>
-            <p>Challenge yourself against advanced bot players with realistic strategies.</p>
+            <p>Sit down at a table and play real hands against other people.</p>
           </div>
           <div class="feature-card" data-cy="feature-stats">
             <span class="feature-icon">📊</span>

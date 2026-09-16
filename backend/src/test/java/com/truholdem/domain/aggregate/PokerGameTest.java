@@ -33,17 +33,17 @@ class PokerGameTest {
     @BeforeEach
     void setUp() {
         twoPlayers = List.of(
-                new PlayerInfo("Alice", STARTING_STACK, false),
-                new PlayerInfo("Bob", STARTING_STACK, false)
+                new PlayerInfo("Alice", STARTING_STACK),
+                new PlayerInfo("Bob", STARTING_STACK)
         );
 
         sixPlayers = List.of(
-                new PlayerInfo("Alice", STARTING_STACK, false),
-                new PlayerInfo("Bob", STARTING_STACK, false),
-                new PlayerInfo("Charlie", STARTING_STACK, false),
-                new PlayerInfo("Diana", STARTING_STACK, false),
-                new PlayerInfo("Eve", STARTING_STACK, false),
-                new PlayerInfo("Frank", STARTING_STACK, false)
+                new PlayerInfo("Alice", STARTING_STACK),
+                new PlayerInfo("Bob", STARTING_STACK),
+                new PlayerInfo("Charlie", STARTING_STACK),
+                new PlayerInfo("Diana", STARTING_STACK),
+                new PlayerInfo("Eve", STARTING_STACK),
+                new PlayerInfo("Frank", STARTING_STACK)
         );
     }
 
@@ -102,7 +102,7 @@ class PokerGameTest {
         @DisplayName("should reject too few players")
         void shouldRejectTooFewPlayers() {
             List<PlayerInfo> onePlayer = List.of(
-                    new PlayerInfo("Alice", STARTING_STACK, false)
+                    new PlayerInfo("Alice", STARTING_STACK)
             );
 
             assertThrows(GameStateException.class, 
@@ -113,17 +113,17 @@ class PokerGameTest {
         @DisplayName("should reject too many players")
         void shouldRejectTooManyPlayers() {
             List<PlayerInfo> elevenPlayers = List.of(
-                    new PlayerInfo("P1", STARTING_STACK, false),
-                    new PlayerInfo("P2", STARTING_STACK, false),
-                    new PlayerInfo("P3", STARTING_STACK, false),
-                    new PlayerInfo("P4", STARTING_STACK, false),
-                    new PlayerInfo("P5", STARTING_STACK, false),
-                    new PlayerInfo("P6", STARTING_STACK, false),
-                    new PlayerInfo("P7", STARTING_STACK, false),
-                    new PlayerInfo("P8", STARTING_STACK, false),
-                    new PlayerInfo("P9", STARTING_STACK, false),
-                    new PlayerInfo("P10", STARTING_STACK, false),
-                    new PlayerInfo("P11", STARTING_STACK, false)
+                    new PlayerInfo("P1", STARTING_STACK),
+                    new PlayerInfo("P2", STARTING_STACK),
+                    new PlayerInfo("P3", STARTING_STACK),
+                    new PlayerInfo("P4", STARTING_STACK),
+                    new PlayerInfo("P5", STARTING_STACK),
+                    new PlayerInfo("P6", STARTING_STACK),
+                    new PlayerInfo("P7", STARTING_STACK),
+                    new PlayerInfo("P8", STARTING_STACK),
+                    new PlayerInfo("P9", STARTING_STACK),
+                    new PlayerInfo("P10", STARTING_STACK),
+                    new PlayerInfo("P11", STARTING_STACK)
             );
 
             assertThrows(GameStateException.class, 
@@ -596,7 +596,7 @@ class PokerGameTest {
             PokerGame game = PokerGame.create(twoPlayers, SMALL_BLIND, BIG_BLIND);
 
             assertThrows(UnsupportedOperationException.class,
-                    () -> game.getPlayers().add(new Player("Hacker", 1000, false)));
+                    () -> game.getPlayers().add(new Player("Hacker", 1000)));
         }
 
         @Test
@@ -819,7 +819,7 @@ class PokerGameTest {
         @DisplayName("GameStateException should have correct error code")
         void gameStateExceptionShouldHaveCorrectErrorCode() {
             List<PlayerInfo> onePlayer = List.of(
-                    new PlayerInfo("Solo", STARTING_STACK, false)
+                    new PlayerInfo("Solo", STARTING_STACK)
             );
 
             try {

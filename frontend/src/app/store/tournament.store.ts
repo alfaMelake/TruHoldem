@@ -25,6 +25,7 @@ import {
   formatTimeRemaining,
   getNextBlindLevel
 } from '../model/tournament';
+import { AuthService } from '../services/auth.service';
 import { WebSocketService } from '../services/websocket.service';
 
 
@@ -120,6 +121,7 @@ const initialState: TournamentStoreState = {
 export class TournamentStore extends ComponentStore<TournamentStoreState> {
   private readonly http = inject(HttpClient);
   private readonly wsService = inject(WebSocketService);
+  private readonly auth = inject(AuthService);
 
   private readonly apiUrl = `${environment.apiUrl}/tournament`;
 
@@ -417,14 +419,24 @@ export class TournamentStore extends ComponentStore<TournamentStoreState> {
             tournament => {
               this.setActiveTournament(tournament);
 
-              const myPlayer = tournament.registeredPlayers.find(p => !p.isBot);
-              if (myPlayer) {
-                this.setMyPlayer(myPlayer);
-                const myTable = tournament.tables.find(t =>
-                  t.players.some(p => p.id === myPlayer.id)
-                );
-                this.setMyTable(myTable ?? null);
-              }
+              // Which registrant is us. Every entrant is a real person now, so this has
+              // to be decided by identity: the seat we already knew was ours, or the one
+              // registered under our account name. Taking whoever happens to be first in
+              // the list would adopt a stranger as "me" -- including right after we
+              // unregistered, when none of them is us at all.
+              const knownId = this.get(state => state.myPlayer)?.id;
+              const username = this.auth.getCurrentUserValue()?.username;
+              const myPlayer = tournament.registeredPlayers.find(p =>
+                (knownId !== undefined && p.id === knownId) ||
+                (username !== undefined && p.name === username)
+              ) ?? null;
+
+              this.setMyPlayer(myPlayer);
+              this.setMyTable(
+                myPlayer
+                  ? tournament.tables.find(t => t.players.some(p => p.id === myPlayer.id)) ?? null
+                  : null
+              );
             },
             (error: HttpErrorResponse) => this.handleError(error)
           )

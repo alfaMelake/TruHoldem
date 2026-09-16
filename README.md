@@ -7,7 +7,7 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-green.svg)](https://spring.io/projects/spring-boot)
 [![Angular](https://img.shields.io/badge/Angular-20-red.svg)](https://angular.io/)
 
-**A production-ready Texas Hold'em poker platform with advanced Bot AI, multi-table tournaments, real-time WebSocket gameplay, and comprehensive observability.**
+**A production-ready Texas Hold'em poker platform where real players sit down together: multi-table tournaments, real-time WebSocket gameplay, and comprehensive observability.**
 
 > 🎯 **Portfolio Project** — Demonstrates senior-level full-stack development with enterprise-grade architecture patterns, comprehensive test coverage (2,500+ tests), and production-ready DevOps infrastructure.
 
@@ -34,13 +34,12 @@
 - **Rebuy/Add-on** — Configurable rebuy periods and limits
 - **Prize distribution** — Automatic payout calculation with customizable structures
 
-### Advanced Bot AI
-- **Monte Carlo simulation** — 500-iteration equity calculations for decision making
-- **Position awareness** — Strategic adjustments based on table position
-- **Multiple personalities** — Tight-Aggressive, Loose-Aggressive, Tight-Passive, Loose-Passive
-- **Opponent modeling** — Tracks and adapts to opponent betting patterns
-- **Pot odds & implied odds** — Mathematical decision framework
-- **All-in decision making** — Smart call/fold logic when facing all-in bets based on hand strength and pot odds
+### Real Players Only
+- **Account-owned seats** — Every seat belongs to a signed-in user; only its owner can act on it
+- **Private hole cards** — Each player's cards go to that player alone, over their own WebSocket queue
+- **Self-dealing tables** — Hands start on a timer once two players are seated, like a live cash game
+- **Server-side turn clock** — A player who goes quiet is checked or folded by the table, not left to stall it
+- **Join mid-hand** — Take a free seat at any time and get dealt in from the next hand
 
 ### Analytics & Statistics
 - **Equity calculator** — Real-time hand vs. hand equity analysis
@@ -235,7 +234,7 @@ TruHoldem/
 │  │         │                │                     │          │  │
 │  │  ┌──────┴────────────────┴─────────────────────┴────────┐ │  │
 │  │  │              Service Layer (Business Logic)          │ │  │
-│  │  │  PokerGameService │ TournamentService │ BotAIService │ │  │
+│  │  │  PokerGameService │ TournamentService │ TableClock  │ │  │
 │  │  └───────────────────────────┬──────────────────────────┘ │  │
 │  │                              │                            │  │
 │  │  ┌───────────────────────────┴───────────────────────────┐│  │
@@ -290,47 +289,69 @@ npm run test:ci
 # Frontend E2E tests
 npm run e2e:ci
 
+# Multiplayer E2E: three real browsers at one table
+# Needs the stack running first (see below).
+npm run e2e:multiplayer
+
 # All tests
 npm run test:all
 ```
+
+### Running the multiplayer tests
+
+These drive three signed-in browsers against a live backend, which is the only way to
+check that each player is served their own hole cards and nobody else's.
+
+```bash
+# 1. Backend on an in-memory database (no Postgres or Docker needed).
+#    H2 is test-scoped, hence the test classpath.
+cd backend
+./mvnw spring-boot:run -Dspring-boot.run.profiles=e2e -Dspring-boot.run.useTestClasspath=true
+
+# 2. Frontend dev server, which proxies /api to the backend.
+cd frontend && npm run dev
+
+# 3. The tests.
+cd frontend && npm run e2e:multiplayer
+```
+
+To watch them play, use `npm run e2e:multiplayer:headed`.
 
 ### Test Categories
 - **Unit tests** — Service logic, domain objects, utilities
 - **Integration tests** — Repository, controller, WebSocket
 - **Architecture tests** — Package dependency validation (ArchUnit)
 - **E2E tests** — Complete user flows, accessibility (axe-core)
+- **Multiplayer E2E tests** — Three browsers, three accounts, one table (Playwright)
 
 ---
 
-## 🤖 Bot AI System
+## 🔒 Card Visibility
 
-The bot AI uses a sophisticated decision-making framework:
+Who may see which cards is decided on the server, once, and never left to the client:
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
-│                    Bot Decision Pipeline                       │
+│                  One update, two destinations                  │
 ├────────────────────────────────────────────────────────────────┤
-│  1. Hand Strength Calculation                                  │
-│     └─ Monte Carlo: 500 iterations for equity estimation       │
+│  /topic/game/{id}          — the shared feed                   │
+│    └─ board, pot, bets, whose turn, face-down card counts      │
+│    └─ NO hole cards, for anyone. Every subscriber gets the     │
+│       same bytes, so nothing private can go here.              │
 │                                                                │
-│  2. Position Analysis                                          │
-│     └─ Early/Middle/Late/Button position scoring               │
+│  /user/queue/game/{id}     — one message per seated player     │
+│    └─ that player's own two cards, and nobody else's           │
+│    └─ addressed to the account that owns the seat              │
 │                                                                │
-│  3. Pot Odds Calculation                                       │
-│     └─ pot_odds = to_call / (pot + to_call)                    │
-│                                                                │
-│  4. Personality Adjustment                                     │
-│     ├─ Tight-Aggressive  (TAG): Premium hands, big bets        │
-│     ├─ Loose-Aggressive  (LAG): Wide range, pressure           │
-│     ├─ Tight-Passive     (TP):  Premium hands, calls           │
-│     └─ Loose-Passive     (LP):  Wide range, passive            │
-│                                                                │
-│  5. Action Selection                                           │
-│     └─ Pre-flop strategy │ Post-flop strategy │ Bluff logic    │
+│  Showdown                                                      │
+│    └─ a contested hand played to the end is public; a pot      │
+│       won by folds is taken without showing                    │
 └────────────────────────────────────────────────────────────────┘
 ```
 
-📖 See [docs/BOT_AI.md](docs/BOT_AI.md) for detailed documentation.
+The policy lives in `GameViewDto` (`forViewer` / `forBroadcast`) and is enforced for
+every payload by `GameNotificationService`. `frontend/e2e/multiplayer-table.spec.ts`
+checks it with three real browsers at one table.
 
 ---
 
@@ -339,7 +360,6 @@ The bot AI uses a sophisticated decision-making framework:
 | Document | Description |
 |----------|-------------|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System architecture & design decisions |
-| [BOT_AI.md](docs/BOT_AI.md) | Bot AI strategy & algorithms |
 | [TOURNAMENTS.md](docs/TOURNAMENTS.md) | Tournament system documentation |
 | [ANALYSIS.md](docs/ANALYSIS.md) | Hand analysis & equity calculator |
 | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Production deployment guide |
@@ -410,7 +430,7 @@ docker-compose up -d
 ### Completed
 - [x] Official poker rules (dead button, showdown order, missed blinds)
 - [x] Short all-in support per official rules
-- [x] Advanced bot AI with all-in handling
+- [x] Human-only tables with per-player private hole cards
 - [x] Dark theme raise modal
 
 ### Planned

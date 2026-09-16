@@ -28,7 +28,7 @@ class GameViewDtoTest {
     private static final UUID BOB_USER = UUID.randomUUID();
 
     private Player seat(String name, UUID userId, int seatPosition) {
-        Player player = new Player(name, 1000, false);
+        Player player = new Player(name, 1000);
         player.setUserId(userId);
         player.setSeatPosition(seatPosition);
         player.addCardToHand(new Card(Suit.HEARTS, Value.ACE));
@@ -84,21 +84,27 @@ class GameViewDtoTest {
         }
 
         @Test
-        @DisplayName("the legacy single-player view shows the one human seat")
-        void guestSeesTheHumanSeat() {
+        @DisplayName("an unclaimed seat belongs to nobody, so its cards stay hidden")
+        void unownedSeatRevealsNothing() {
             Game game = new Game();
             game.setId(UUID.randomUUID());
-            Player human = seat("You", null, 0);
-            Player bot = new Player("Bot", 1000, true);
-            bot.addCardToHand(new Card(Suit.CLUBS, Value.TWO));
-            bot.addCardToHand(new Card(Suit.CLUBS, Value.THREE));
-            game.addPlayer(human);
-            game.addPlayer(bot);
+            game.addPlayer(seat("alice", ALICE_USER, 0));
+            game.addPlayer(seat("orphan", null, 1));
 
-            GameViewDto view = GameViewDto.forGuest(game);
+            GameViewDto view = GameViewDto.forViewer(game, ALICE_USER);
 
-            assertThat(seatNamed(view, "You").hand()).hasSize(2);
-            assertThat(seatNamed(view, "Bot").hand()).isEmpty();
+            assertThat(seatNamed(view, "alice").hand()).hasSize(2);
+            assertThat(seatNamed(view, "orphan").hand()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("a viewer with no account sees nobody's cards")
+        void anonymousViewerSeesNoCards() {
+            GameViewDto view = GameViewDto.forViewer(table(), null);
+
+            assertThat(seatNamed(view, "alice").hand()).isEmpty();
+            assertThat(seatNamed(view, "bob").hand()).isEmpty();
+            assertThat(view.viewerPlayerId()).isNull();
         }
     }
 
@@ -176,7 +182,7 @@ class GameViewDtoTest {
         @DisplayName("a player waiting for the next hand is reported as sitting out")
         void sittingOutIsCarriedThrough() {
             Game game = table();
-            Player latecomer = new Player("carol", 1000, false);
+            Player latecomer = new Player("carol", 1000);
             latecomer.setSeatPosition(2);
             latecomer.setFolded(true);
             latecomer.setSittingOut(true);

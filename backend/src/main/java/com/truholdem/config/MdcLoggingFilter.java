@@ -94,17 +94,6 @@ public class MdcLoggingFilter extends OncePerRequestFilter {
                         }
                     }
                 }
-
-                
-                if (afterGame.contains("/bot/")) {
-                    String[] botParts = afterGame.split("/bot/");
-                    if (botParts.length > 1) {
-                        String botId = botParts[1].split("/")[0];
-                        if (isValidUuid(botId)) {
-                            MDC.put(PLAYER_ID_KEY, botId);
-                        }
-                    }
-                }
             }
         }
 

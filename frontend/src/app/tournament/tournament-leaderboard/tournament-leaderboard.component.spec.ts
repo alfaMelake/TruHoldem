@@ -28,7 +28,6 @@ describe('TournamentLeaderboardComponent', () => {
     betAmount: overrides.betAmount ?? 0,
     totalBetInRound: overrides.totalBetInRound ?? 0,
     folded: overrides.folded ?? false,
-    isBot: overrides.isBot ?? false,
     isAllIn: overrides.isAllIn ?? false,
     hasActed: overrides.hasActed ?? false,
     seatPosition: overrides.seatPosition ?? 0,
@@ -43,7 +42,6 @@ describe('TournamentLeaderboardComponent', () => {
     prizeMoney: overrides.prizeMoney,
     canAct: () => !overrides.folded && !overrides.isAllIn && (overrides.chips ?? 10000) > 0,
     getDisplayName: () => overrides.name ?? 'TestPlayer',
-    isHuman: () => !(overrides.isBot ?? false),
     getStatusText: () => overrides.folded ? 'Folded' : overrides.isAllIn ? 'All-In' : ''
   });
 

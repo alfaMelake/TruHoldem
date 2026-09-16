@@ -1,5 +1,6 @@
 package com.truholdem.integration;
 
+import com.truholdem.TestFixtures;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
@@ -385,10 +386,10 @@ class StatisticsHistoryIntegrationTest {
         void shouldRecordStatsDuringGame() throws Exception {
 
             List<PlayerInfo> players = Arrays.asList(
-                    new PlayerInfo("StatsTestPlayer", 1000, false),
-                    new PlayerInfo("StatsTestBot", 1000, true));
+                    new PlayerInfo("StatsTestPlayer", 1000),
+                    new PlayerInfo("StatsTestBot", 1000));
 
-            Game game = pokerGameService.createNewGame(players);
+            Game game = TestFixtures.dealTableWith(pokerGameService, players);
 
             PlayerStatistics stats = statsService.getOrCreateStats("StatsTestPlayer");
             int initialHands = stats.getHandsPlayed();

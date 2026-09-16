@@ -1,5 +1,6 @@
 package com.truholdem.integration;
 
+import com.truholdem.TestFixtures;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -51,10 +52,10 @@ public class FullGameIntegrationTest {
     @BeforeEach
     void setUp() {
         List<PlayerInfo> players = List.of(
-                new PlayerInfo("Alice", 1000, false),
-                new PlayerInfo("Bob", 1000, false),
-                new PlayerInfo("Charlie", 1000, false));
-        game = pokerGameService.createNewGame(players);
+                new PlayerInfo("Alice", 1000),
+                new PlayerInfo("Bob", 1000),
+                new PlayerInfo("Charlie", 1000));
+        game = TestFixtures.dealTableWith(pokerGameService, players);
         gameId = game.getId();
     }
 

@@ -25,10 +25,8 @@ public class GameMetrics {
 
     
     private static final AttributeKey<String> ACTION_TYPE_KEY = AttributeKey.stringKey("action.type");
-    private static final AttributeKey<String> BOT_TYPE_KEY = AttributeKey.stringKey("bot.type");
     private static final AttributeKey<String> GAME_TYPE_KEY = AttributeKey.stringKey("game.type");
     private static final AttributeKey<String> PHASE_KEY = AttributeKey.stringKey("phase");
-    private static final AttributeKey<Boolean> IS_BOT_KEY = AttributeKey.booleanKey("is_bot");
 
     private final Meter meter;
 
@@ -37,13 +35,11 @@ public class GameMetrics {
     private LongCounter gamesCompletedCounter;
     private LongCounter handsPlayedCounter;
     private LongCounter playerActionsCounter;
-    private LongCounter botDecisionsCounter;
     private LongCounter tournamentsCreatedCounter;
     private LongCounter tournamentsCompletedCounter;
 
     
     private DoubleHistogram handDurationHistogram;
-    private DoubleHistogram botDecisionTimeHistogram;
     private DoubleHistogram potSizeHistogram;
     private DoubleHistogram actionProcessingTimeHistogram;
     private DoubleHistogram gameCreationTimeHistogram;
@@ -96,11 +92,6 @@ public class GameMetrics {
                 .setUnit("{actions}")
                 .build();
 
-        botDecisionsCounter = meter.counterBuilder("truholdem.bot.decisions")
-                .setDescription("Total number of bot decisions made")
-                .setUnit("{decisions}")
-                .build();
-
         tournamentsCreatedCounter = meter.counterBuilder("truholdem.tournaments.created")
                 .setDescription("Total number of tournaments created")
                 .setUnit("{tournaments}")
@@ -114,11 +105,6 @@ public class GameMetrics {
         
         handDurationHistogram = meter.histogramBuilder("truholdem.hand.duration")
                 .setDescription("Duration of poker hands")
-                .setUnit("ms")
-                .build();
-
-        botDecisionTimeHistogram = meter.histogramBuilder("truholdem.bot.decision_time")
-                .setDescription("Time taken for bot decisions")
                 .setUnit("ms")
                 .build();
 
@@ -249,31 +235,15 @@ public class GameMetrics {
     
 
     
-    public void recordPlayerAction(String actionType, boolean isBot) {
-        playerActionsCounter.add(1, Attributes.of(
-                ACTION_TYPE_KEY, actionType,
-                IS_BOT_KEY, isBot
-        ));
-        logger.debug("Recorded player action: type={}, isBot={}", actionType, isBot);
+    public void recordPlayerAction(String actionType) {
+        playerActionsCounter.add(1, Attributes.of(ACTION_TYPE_KEY, actionType));
+        logger.debug("Recorded player action: type={}", actionType);
     }
 
     
     public void recordActionProcessingTime(long processingTimeMs, String actionType) {
         actionProcessingTimeHistogram.record(processingTimeMs, 
                 Attributes.of(ACTION_TYPE_KEY, actionType));
-    }
-
-    
-
-    
-    public void recordBotDecision(String botType, long decisionTimeMs, String action) {
-        botDecisionsCounter.add(1, Attributes.of(
-                BOT_TYPE_KEY, botType,
-                ACTION_TYPE_KEY, action
-        ));
-        botDecisionTimeHistogram.record(decisionTimeMs, Attributes.of(BOT_TYPE_KEY, botType));
-        logger.debug("Recorded bot decision: type={}, time={}ms, action={}", 
-                botType, decisionTimeMs, action);
     }
 
     

@@ -192,7 +192,7 @@ public class TournamentController {
         @ApiResponse(responseCode = "200", description = "List of tables"),
         @ApiResponse(responseCode = "404", description = "Tournament not found")
     })
-    public ResponseEntity<List<TournamentDetailResponse.TableSummary>> getTournamentTables(
+    public ResponseEntity<List<TournamentDetailResponse.TableSummaryDto>> getTournamentTables(
             @Parameter(description = "Tournament ID")
             @PathVariable UUID id) {
         
@@ -200,8 +200,8 @@ public class TournamentController {
         
         List<TournamentTable> tables = tournamentService.getTournamentTables(id);
         
-        List<TournamentDetailResponse.TableSummary> response = tables.stream()
-            .map(TournamentDetailResponse.TableSummary::from)
+        List<TournamentDetailResponse.TableSummaryDto> response = tables.stream()
+            .map(TournamentDetailResponse.TableSummaryDto::from)
             .toList();
         
         return ResponseEntity.ok(response);

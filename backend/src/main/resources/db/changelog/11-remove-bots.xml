@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Every seat now belongs to a signed-in account, so there is no such thing as a
+        seat without an owner. `is_bot` described the one case that no longer exists.
+
+        Any rows left over from the bot era belong to games that can never be resumed -
+        their seats have no user_id, so nobody could act on them or be shown their
+        cards. They are removed before the column goes, rather than left as tables that
+        look joinable in the lobby but deal to nobody.
+    -->
+    <changeSet id="delete-abandoned-bot-hands" author="truholdem">
+        <comment>
+            player_hand references players without ON DELETE CASCADE, so the cards dealt
+            to a bot have to go before the seat that holds them.
+        </comment>
+        <sql>DELETE FROM player_hand WHERE player_id IN (SELECT id FROM players WHERE is_bot = true)</sql>
+    </changeSet>
+
+    <changeSet id="delete-abandoned-bot-games" author="truholdem">
+        <delete tableName="players">
+            <where>is_bot = true</where>
+        </delete>
+    </changeSet>
+
+    <changeSet id="drop-is-bot-from-players" author="truholdem">
+        <dropColumn tableName="players" columnName="is_bot"/>
+        <rollback>
+            <addColumn tableName="players">
+                <column name="is_bot" type="BOOLEAN" defaultValueBoolean="false"/>
+            </addColumn>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

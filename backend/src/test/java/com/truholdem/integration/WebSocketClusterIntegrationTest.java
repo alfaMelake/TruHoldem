@@ -1,6 +1,8 @@
 package com.truholdem.integration;
 
-import com.truholdem.dto.GameUpdateMessage;
+import com.truholdem.dto.GameViewDto;
+import com.truholdem.dto.WebSocketGameUpdateMessage;
+import com.truholdem.model.GameUpdateType;
 import com.truholdem.model.GameUpdateType;
 import com.truholdem.model.*;
 
@@ -324,14 +326,14 @@ class WebSocketClusterIntegrationTest {
     }
 
     /**
-     * Creates a test GameUpdateMessage using the correct 4-argument constructor.
+     * A broadcast payload as the table actually sends one: a view, never the entity.
      */
-    private GameUpdateMessage createTestGameUpdateMessage(UUID gameId) {
-        return new GameUpdateMessage(
-            "GAME_UPDATE",
-            createTestGame(gameId),
+    private WebSocketGameUpdateMessage createTestGameUpdateMessage(UUID gameId) {
+        return new WebSocketGameUpdateMessage(
+            GameUpdateType.GAME_STATE,
+            GameViewDto.forBroadcast(createTestGame(gameId)),
             null,
-            System.currentTimeMillis()
+            "Game state updated"
         );
     }
 

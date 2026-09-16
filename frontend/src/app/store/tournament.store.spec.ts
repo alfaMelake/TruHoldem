@@ -18,6 +18,7 @@ import {
   formatTimeRemaining,
   getNextBlindLevel
 } from '../model/tournament';
+import { AuthService } from '../services/auth.service';
 import { WebSocketService } from '../services/websocket.service';
 import { environment } from '../../environments/environment';
 
@@ -45,7 +46,6 @@ describe('TournamentStore', () => {
     betAmount: overrides.betAmount ?? 0,
     totalBetInRound: overrides.totalBetInRound ?? 0,
     folded: overrides.folded ?? false,
-    isBot: overrides.isBot ?? false,
     isAllIn: overrides.isAllIn ?? false,
     hasActed: overrides.hasActed ?? false,
     seatPosition: overrides.seatPosition ?? 0,
@@ -64,13 +64,7 @@ describe('TournamentStore', () => {
       return !this.folded && !this.isAllIn && this.chips > 0;
     },
     getDisplayName: function() {
-      if (this.name.startsWith('Bot')) {
-        return this.name.substring(3) || 'Bot';
-      }
       return this.name || 'Anonymous';
-    },
-    isHuman: function() {
-      return !this.isBot && !this.name.startsWith('Bot');
     },
     getStatusText: function() {
       if (this.folded) return 'Folded';
@@ -85,7 +79,7 @@ describe('TournamentStore', () => {
     tableNumber: overrides.tableNumber ?? 1,
     players: overrides.players ?? [
       createMockTournamentPlayer({ id: 'p1', name: 'Player1' }),
-      createMockTournamentPlayer({ id: 'p2', name: 'Player2', isBot: true })
+      createMockTournamentPlayer({ id: 'p2', name: 'Player2'})
     ],
     currentHandNumber: overrides.currentHandNumber ?? 1,
     dealerPosition: overrides.dealerPosition ?? 0,
@@ -118,9 +112,9 @@ describe('TournamentStore', () => {
     levelEndTime: overrides.levelEndTime ?? Date.now() + 15 * 60 * 1000,
     nextBreakAtLevel: overrides.nextBreakAtLevel ?? 3,
     registeredPlayers: overrides.registeredPlayers ?? [
-      createMockTournamentPlayer({ id: 'human-1', name: 'Human', isBot: false }),
-      createMockTournamentPlayer({ id: 'bot-1', name: 'Bot1', isBot: true }),
-      createMockTournamentPlayer({ id: 'bot-2', name: 'Bot2', isBot: true })
+      createMockTournamentPlayer({ id: 'human-1', name: 'Human'}),
+      createMockTournamentPlayer({ id: 'bot-1', name: 'Bot1'}),
+      createMockTournamentPlayer({ id: 'bot-2', name: 'Bot2'})
     ],
     remainingPlayers: overrides.remainingPlayers ?? 3,
     totalPlayers: overrides.totalPlayers ?? 3,
@@ -167,7 +161,13 @@ describe('TournamentStore', () => {
       imports: [HttpClientTestingModule],
       providers: [
         TournamentStore,
-        { provide: WebSocketService, useValue: wsServiceMock }
+        { provide: WebSocketService, useValue: wsServiceMock },
+        // Which registrant is "me" is decided by account identity, so the store needs
+        // to know who is signed in.
+        {
+          provide: AuthService,
+          useValue: { getCurrentUserValue: () => ({ username: 'TestPlayer' }) }
+        }
       ]
     });
 
@@ -734,8 +734,8 @@ describe('TournamentStore', () => {
         flush();
       }));
 
-      it('should set myPlayer when human player found', fakeAsync(() => {
-        const humanPlayer = createMockTournamentPlayer({ id: 'human', isBot: false });
+      it('should set myPlayer to the seat registered under my account', fakeAsync(() => {
+        const humanPlayer = createMockTournamentPlayer({ id: 'human', name: 'TestPlayer' });
         const tournament = createMockTournament({
           registeredPlayers: [humanPlayer]
         });
@@ -754,11 +754,29 @@ describe('TournamentStore', () => {
 
         flush();
       }));
+
+      it('should leave myPlayer unset when none of the entrants is me', fakeAsync(() => {
+        const tournament = createMockTournament({
+          registeredPlayers: [createMockTournamentPlayer({ id: 'someone-else', name: 'Stranger' })]
+        });
+
+        store.loadTournament('test-id');
+        tick();
+
+        httpMock.expectOne(`${apiUrl}/test-id`).flush(tournament);
+        tick();
+
+        store.myPlayer$.subscribe(player => {
+          expect(player).toBeNull();
+        });
+
+        flush();
+      }));
     });
 
     describe('registerForTournament', () => {
       it('should register player for tournament', fakeAsync(() => {
-        const registeredPlayer = createMockTournamentPlayer({ id: 'new-player', isBot: false });
+        const registeredPlayer = createMockTournamentPlayer({ id: 'new-player'});
 
         store.registerForTournament({ tournamentId: 't1', playerName: 'TestPlayer' });
         tick();
@@ -775,8 +793,8 @@ describe('TournamentStore', () => {
         const tournamentWithNewPlayer = createMockTournament({
           registeredPlayers: [
             registeredPlayer,
-            createMockTournamentPlayer({ id: 'bot-1', name: 'Bot1', isBot: true }),
-            createMockTournamentPlayer({ id: 'bot-2', name: 'Bot2', isBot: true })
+            createMockTournamentPlayer({ id: 'bot-1', name: 'Bot1'}),
+            createMockTournamentPlayer({ id: 'bot-2', name: 'Bot2'})
           ]
         });
         loadReq.flush(tournamentWithNewPlayer);
@@ -832,8 +850,8 @@ describe('TournamentStore', () => {
 
         const tournamentWithOnlyBots = createMockTournament({
           registeredPlayers: [
-            createMockTournamentPlayer({ id: 'bot-1', name: 'Bot1', isBot: true }),
-            createMockTournamentPlayer({ id: 'bot-2', name: 'Bot2', isBot: true })
+            createMockTournamentPlayer({ id: 'bot-1', name: 'Bot1'}),
+            createMockTournamentPlayer({ id: 'bot-2', name: 'Bot2'})
           ]
         });
         httpMock.expectOne(`${apiUrl}/t1`).flush(tournamentWithOnlyBots);

@@ -16,6 +16,9 @@
     "e2e": "cypress open",
     "e2e:headless": "cypress run",
     "e2e:ci": "cypress run --browser chrome --headless",
+    "e2e:multiplayer": "playwright test",
+    "e2e:multiplayer:headed": "playwright test --headed",
+    "e2e:multiplayer:ui": "playwright test --ui",
     "start:e2e": "node scripts/start-e2e-server.js",
     "test:all": "npm run test:ci && npm run e2e:ci"
   },
@@ -43,6 +46,7 @@
     "@angular-devkit/build-angular": "^20.1.5",
     "@angular/cli": "^20.1.5",
     "@angular/compiler-cli": "^20.2.1",
+    "@playwright/test": "^1.63.0",
     "@types/bootstrap": "^5.2.10",
     "@types/jasmine": "~5.1.4",
     "@types/jest": "^30.0.0",

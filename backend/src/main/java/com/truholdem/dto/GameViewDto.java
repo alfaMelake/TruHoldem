@@ -16,11 +16,9 @@ import java.util.UUID;
  * holding: every opponent's hole cards, and {@code Game.deck} — the entire undealt
  * remainder, which gives away every future board card. Neither appears here.
  *
- * <p>The three factories below are the whole visibility policy, kept in one place:
+ * <p>The two factories below are the whole visibility policy, kept in one place:
  * <ul>
  *   <li>{@link #forViewer} — an authenticated caller; they see the seats they own.</li>
- *   <li>{@link #forGuest} — the legacy single-player API, where the one non-bot seat
- *       belongs to whoever is holding the browser.</li>
  *   <li>{@link #forBroadcast} — a shared WebSocket topic with many recipients, so no
  *       private hand may be included at all.</li>
  * </ul>
@@ -57,8 +55,6 @@ public record GameViewDto(
     private enum Ownership {
         /** Seats whose {@code userId} matches the viewer. */
         BY_USER_ID,
-        /** Any non-bot seat — correct only for the single-human legacy API. */
-        ANY_HUMAN,
         /** No seat is the viewer's; used for payloads with many recipients. */
         NONE
     }
@@ -66,14 +62,6 @@ public record GameViewDto(
     /** View for an authenticated caller: their own seats plus any showdown reveal. */
     public static GameViewDto forViewer(Game game, UUID viewerUserId) {
         return of(game, viewerUserId, viewerUserId == null ? Ownership.NONE : Ownership.BY_USER_ID);
-    }
-
-    /**
-     * View for the legacy single-player API, which has no per-user seats: the sole
-     * non-bot seat is the caller's.
-     */
-    public static GameViewDto forGuest(Game game) {
-        return of(game, null, Ownership.ANY_HUMAN);
     }
 
     /**
@@ -102,9 +90,9 @@ public record GameViewDto(
                 .map(p -> toView(p, viewerUserId, ownership, revealWinners, game.getWinnerIds()))
                 .toList();
 
-        // Which seat belongs to the caller. The client used to work this out by taking the
-        // first non-bot seat, which is right for one human at a table and wrong the moment
-        // a second real player sits down -- both browsers would drive the same seat.
+        // Which seat belongs to the caller. The server decides this from seat ownership
+        // rather than letting the client guess: two browsers at the same table must never
+        // resolve to the same seat.
         UUID viewerPlayerId = game.getPlayers().stream()
                 .filter(p -> owns(p, viewerUserId, ownership))
                 .map(Player::getId)
@@ -141,7 +129,6 @@ public record GameViewDto(
     private static boolean owns(Player player, UUID viewerUserId, Ownership ownership) {
         return switch (ownership) {
             case BY_USER_ID -> player.isOwnedBy(viewerUserId);
-            case ANY_HUMAN -> !player.isBot();
             case NONE -> false;
         };
     }
@@ -173,7 +160,6 @@ public record GameViewDto(
                 player.getTotalBetInRound(),
                 player.isFolded(),
                 player.isSittingOut(),
-                player.isBot(),
                 player.isAllIn(),
                 player.hasActed(),
                 player.getSeatPosition());

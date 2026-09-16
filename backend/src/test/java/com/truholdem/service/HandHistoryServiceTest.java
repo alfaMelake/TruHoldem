@@ -64,13 +64,13 @@ class HandHistoryServiceTest {
         testGame.setBigBlind(20);
         testGame.setDealerPosition(0);
 
-        player1 = new Player("Alice", 1000, false);
+        player1 = new Player("Alice", 1000);
         player1.setId(UUID.randomUUID());
         player1.setSeatPosition(0);
         player1.addCardToHand(new Card(Suit.HEARTS, Value.ACE));
         player1.addCardToHand(new Card(Suit.HEARTS, Value.KING));
 
-        player2 = new Player("Bob", 1000, true);
+        player2 = new Player("Bob", 1000);
         player2.setId(UUID.randomUUID());
         player2.setSeatPosition(1);
         player2.addCardToHand(new Card(Suit.SPADES, Value.QUEEN));

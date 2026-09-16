@@ -31,8 +31,7 @@ export class ApiConfigService {
     newMatch: `${this.baseUrl}/poker/new-match`,
     flop: `${this.baseUrl}/poker/flop`,
     turn: `${this.baseUrl}/poker/turn`,
-    river: `${this.baseUrl}/poker/river`,
-    botAction: (botId: string) => `${this.baseUrl}/poker/bot-action/${botId}`
+    river: `${this.baseUrl}/poker/river`
   };
 
   
@@ -63,7 +62,6 @@ export class ApiConfigService {
   
   readonly wsDestination = {
     action: (gameId: string) => `/app/game/${gameId}/action`,
-    botAction: (gameId: string) => `/app/game/${gameId}/bot-action`,
     join: (gameId: string) => `/app/game/${gameId}/join`,
     leave: (gameId: string) => `/app/game/${gameId}/leave`,
     newHand: (gameId: string) => `/app/game/${gameId}/new-hand`

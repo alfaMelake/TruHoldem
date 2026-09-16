@@ -96,7 +96,6 @@ class GameMetricsTest {
             verify(meter).counterBuilder("truholdem.games.completed");
             verify(meter).counterBuilder("truholdem.hands.played");
             verify(meter).counterBuilder("truholdem.player.actions");
-            verify(meter).counterBuilder("truholdem.bot.decisions");
             verify(meter).counterBuilder("truholdem.tournaments.created");
             verify(meter).counterBuilder("truholdem.tournaments.completed");
             verify(meter).counterBuilder("truholdem.tournament.eliminations");
@@ -106,7 +105,6 @@ class GameMetricsTest {
         @DisplayName("Should initialize all histograms")
         void shouldInitializeAllHistograms() {
             verify(meter).histogramBuilder("truholdem.hand.duration");
-            verify(meter).histogramBuilder("truholdem.bot.decision_time");
             verify(meter).histogramBuilder("truholdem.pot.size");
             verify(meter).histogramBuilder("truholdem.action.processing_time");
             verify(meter).histogramBuilder("truholdem.game.creation_time");
@@ -201,17 +199,7 @@ class GameMetricsTest {
         @DisplayName("Should record player action with type")
         void shouldRecordPlayerAction() {
             
-            gameMetrics.recordPlayerAction("RAISE", false);
-
-            
-            verify(longCounter).add(eq(1L), any());
-        }
-
-        @Test
-        @DisplayName("Should record bot action separately")
-        void shouldRecordBotAction() {
-            
-            gameMetrics.recordPlayerAction("CALL", true);
+            gameMetrics.recordPlayerAction("RAISE");
 
             
             verify(longCounter).add(eq(1L), any());
@@ -225,22 +213,6 @@ class GameMetricsTest {
 
             
             verify(doubleHistogram).record(eq(50.0), any());
-        }
-    }
-
-    @Nested
-    @DisplayName("Bot Metrics Tests")
-    class BotMetricsTests {
-
-        @Test
-        @DisplayName("Should record bot decision with timing")
-        void shouldRecordBotDecision() {
-            
-            gameMetrics.recordBotDecision("advanced", 150L, "RAISE");
-
-            
-            verify(longCounter).add(eq(1L), any());
-            verify(doubleHistogram).record(eq(150.0), any());
         }
     }
 

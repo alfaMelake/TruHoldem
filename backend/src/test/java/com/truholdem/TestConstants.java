@@ -80,7 +80,7 @@ public final class TestConstants {
     public static final String PLAYER_ROCK = "Rock";
     
     
-    public static final String BOT_NAME_PREFIX = "Bot_";
+    public static final String OPPONENT_NAME_PREFIX = "Opponent_";
     
     
     public static final String ANONYMOUS_PLAYER = "Anonymous";
@@ -126,7 +126,6 @@ public final class TestConstants {
     public static final Duration POLL_INTERVAL = Duration.ofMillis(100);
     
     
-    public static final int BOT_THINK_TIME_MS = 100;
 
     
     

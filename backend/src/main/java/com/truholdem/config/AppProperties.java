@@ -162,7 +162,6 @@ public class AppProperties {
         private int minPlayers;
 
         @Min(100)
-        private long botThinkTime = 100;
 
         
         public int getDefaultChips() {
@@ -203,14 +202,6 @@ public class AppProperties {
 
         public void setMinPlayers(int minPlayers) {
             this.minPlayers = minPlayers;
-        }
-
-        public long getBotThinkTime() {
-            return botThinkTime;
-        }
-
-        public void setBotThinkTime(long botThinkTime) {
-            this.botThinkTime = botThinkTime;
         }
     }
 }

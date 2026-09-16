@@ -7,8 +7,13 @@ import com.truholdem.model.GameUpdateType;
  * Uses GameUpdateType enum for type-safe update categorization.
  *
  * <p>Carries a {@link GameViewDto}, not the {@code Game} entity: every subscriber to a
- * table topic receives the same bytes, so the payload must not contain anybody's hole
- * cards. Clients keep their own hand from the REST response and merge it over updates.
+ * table topic receives the same bytes, so a message sent to {@code /topic/game/{id}}
+ * must not contain anybody's hole cards.
+ *
+ * <p>The same record also carries the private per-player view delivered to
+ * {@code /user/queue/game/{id}}, which does include that one player's own cards. What
+ * makes a payload safe is the destination it is addressed to, so build these through
+ * {@link com.truholdem.service.GameNotificationService} rather than by hand.
  */
 public record WebSocketGameUpdateMessage(
     GameUpdateType type,

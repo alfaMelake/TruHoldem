@@ -34,9 +34,6 @@ public class Player implements Persistable<UUID> {
     @JsonProperty("folded")
     private boolean isFolded;
 
-    @JsonProperty("isBot")
-    private boolean isBot;
-
     private boolean hasActed;
 
     @JsonProperty("isAllIn")
@@ -57,7 +54,9 @@ public class Player implements Persistable<UUID> {
 
     /**
      * Link to the authenticated user who owns this player.
-     * Null for bot players.
+     *
+     * <p>Every seat belongs to a signed-in account -- that ownership is what decides
+     * whose hole cards a given client is allowed to see.
      */
     @Column(name = "user_id")
     private UUID userId;
@@ -67,12 +66,11 @@ public class Player implements Persistable<UUID> {
     @JsonBackReference
     private Game game;
 
-    public Player(String name, int startingChips, boolean isBot) {
+    public Player(String name, int startingChips) {
         this.id = UUID.randomUUID();
         this.name = name;
         this.chips = startingChips;
         this.isFolded = false;
-        this.isBot = isBot;
         this.isAllIn = false;
         this.totalBetInRound = 0;
     }
@@ -194,15 +192,6 @@ public class Player implements Persistable<UUID> {
         this.chips = chips;
     }
 
-    @JsonProperty("isBot")
-    public boolean isBot() {
-        return isBot;
-    }
-
-    public void setBot(boolean bot) {
-        isBot = bot;
-    }
-
     public boolean hasActed() {
         return hasActed;
     }
@@ -211,7 +200,7 @@ public class Player implements Persistable<UUID> {
         this.hasActed = hasActed;
     }
 
-    @JsonProperty("isAllIn")
+    @JsonProperty("sittingOut")
     public boolean isSittingOut() {
         return sittingOut;
     }
@@ -220,6 +209,7 @@ public class Player implements Persistable<UUID> {
         this.sittingOut = sittingOut;
     }
 
+    @JsonProperty("isAllIn")
     public boolean isAllIn() {
         return isAllIn;
     }
@@ -252,12 +242,9 @@ public class Player implements Persistable<UUID> {
         this.userId = userId;
     }
 
-    /**
-     * Checks if this player is owned by the specified user.
-     * Bot players are not owned by any user.
-     */
+    /** Whether this seat belongs to the given user. An unclaimed seat belongs to nobody. */
     public boolean isOwnedBy(UUID checkUserId) {
-        if (isBot || userId == null) {
+        if (userId == null) {
             return false;
         }
         return userId.equals(checkUserId);

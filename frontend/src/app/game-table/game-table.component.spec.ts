@@ -7,7 +7,6 @@ import { Game } from '../model/game';
 import { Player } from '../model/player';
 import { SoundService } from '../services/sound.service';
 import { UiStateService } from '../services/ui-state.service';
-import { PlayerService } from '../services/player.service';
 import { GameTableComponent } from './game-table.component';
 import { GameStore } from '../store/game.store';
 
@@ -24,7 +23,6 @@ describe('GameTableComponent', () => {
     player.betAmount = overrides.betAmount ?? 0;
     player.totalBetInRound = overrides.totalBetInRound ?? 0;
     player.folded = overrides.folded ?? false;
-    player.isBot = overrides.isBot ?? false;
     player.isAllIn = overrides.isAllIn ?? false;
     player.hasActed = overrides.hasActed ?? false;
     player.seatPosition = overrides.seatPosition ?? 0;
@@ -57,20 +55,12 @@ describe('GameTableComponent', () => {
       'playLoseSound',
     ]);
 
-    const playerSpy = jasmine.createSpyObj('PlayerService', [
-      'getPlayers',
-      'setPlayers',
-      'clearPlayers'
-    ]);
-
-    playerSpy.getPlayers.and.returnValue([]);
-
     await TestBed.configureTestingModule({
       imports: [
         HttpClientTestingModule,
-        // Leaving the table navigates to /lobby, so that route has to exist here or the
+        // Leaving the table navigates to /tables, so that route has to exist here or the
         // navigation rejects and the assertion never runs.
-        RouterTestingModule.withRoutes([{ path: 'lobby', children: [] }]),
+        RouterTestingModule.withRoutes([{ path: 'tables', children: [] }]),
         NoopAnimationsModule,
         GameTableComponent,
       ],
@@ -78,7 +68,6 @@ describe('GameTableComponent', () => {
         UiStateService,
         { provide: GameStore, useValue: storeSpy },
         { provide: SoundService, useValue: soundSpy },
-        { provide: PlayerService, useValue: playerSpy },
       ],
     }).compileComponents();
 
@@ -93,11 +82,8 @@ describe('GameTableComponent', () => {
 
     // Spy on the component's store instance methods since GameStore is provided at component level
     gameStore = component['store'] as jasmine.SpyObj<GameStore>;
-    spyOn(gameStore, 'startNewHand');
-    spyOn(gameStore, 'startNewGame');
-    spyOn(gameStore, 'resetGame');
     spyOn(gameStore, 'clearError');
-    spyOn(gameStore, 'refreshGame');
+    spyOn(gameStore, 'loadTable');
     spyOn(gameStore, 'isPlayerTurn').and.returnValue(true);
     spyOn(gameStore, 'isDealer').and.callFake((pos: number) => pos === 1);
     spyOn(gameStore, 'getPlayerStatus').and.callFake((player: Player) => {
@@ -132,50 +118,31 @@ describe('GameTableComponent', () => {
       const game = new Game();
       game.players = [
         createMockPlayer({ id: 'p1', name: 'You', chips: 1000 }),
-        createMockPlayer({ id: 'p2', name: 'Bot', chips: 800, isBot: true }),
+        createMockPlayer({ id: 'p2', name: 'Bot', chips: 800}),
       ];
       component['store'].setGame(game);
       fixture.detectChanges();
     };
 
-    it('should deal the next hand on the current stacks', fakeAsync(() => {
+    it('should close the result popup and go back to the poker room', fakeAsync(() => {
       seatPlayersWithChips();
-      component.startNewHand();
-      tick();
-      expect(gameStore.startNewHand).toHaveBeenCalled();
-    }));
-
-    it('should start a fresh game rather than the next hand', fakeAsync(() => {
-      seatPlayersWithChips();
-      component.startNewGame();
-      tick();
-      expect(gameStore.startNewGame).toHaveBeenCalled();
-      expect(gameStore.startNewHand).not.toHaveBeenCalled();
-    }));
-
-    it('should fall back to a new game when the table is busted', fakeAsync(() => {
-      const game = new Game();
-      game.players = [
-        createMockPlayer({ id: 'p1', name: 'You', chips: 0 }),
-        createMockPlayer({ id: 'p2', name: 'Bot', chips: 1800, isBot: true }),
-      ];
-      component['store'].setGame(game);
-      fixture.detectChanges();
-
-      // The server rejects /new-match here, so asking for it would do nothing at all.
-      component.startNewHand();
-      tick();
-      expect(gameStore.startNewHand).not.toHaveBeenCalled();
-      expect(gameStore.startNewGame).toHaveBeenCalled();
-    }));
-
-    it('should reset game and close modal when returning to lobby', fakeAsync(() => {
       component.openModal();
-      component.returnToLobby();
+      component.leaveTable();
       tick();
       expect(component.showModal()).toBe(false);
-      expect(gameStore.resetGame).toHaveBeenCalled();
-      expect(TestBed.inject(Router).url).toBe('/lobby');
+      expect(TestBed.inject(Router).url).toBe('/tables');
+    }));
+
+    it('should keep watching the table when the popup is merely closed', fakeAsync(() => {
+      seatPlayersWithChips();
+      const navigate = spyOn(TestBed.inject(Router), 'navigate');
+
+      component.openModal();
+      component.closeModal();
+      tick();
+
+      expect(component.showModal()).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
     }));
   });
 
@@ -239,7 +206,6 @@ describe('GameTableComponent', () => {
     it('should retry action', () => {
       component.retryAction();
       expect(gameStore.clearError).toHaveBeenCalled();
-      expect(gameStore.refreshGame).toHaveBeenCalled();
     });
   });
 });

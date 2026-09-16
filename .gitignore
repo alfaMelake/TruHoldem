@@ -111,6 +111,10 @@ docker-compose.e2e.yml
 # Test Results
 # ===================
 /test-results/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/.playwright/
 /cypress/videos/
 /cypress/screenshots/
 /playwright-report/

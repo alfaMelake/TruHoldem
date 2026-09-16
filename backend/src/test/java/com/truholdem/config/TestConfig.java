@@ -1,6 +1,5 @@
 package com.truholdem.config;
 
-import com.truholdem.service.AdvancedBotAIService;
 import com.truholdem.service.GameMetricsService;
 import com.truholdem.service.GameNotificationService;
 import com.truholdem.service.HandAnalysisService;
@@ -41,12 +40,6 @@ public class TestConfig {
     @Primary
     public PlayerStatisticsService playerStatisticsService() {
         return mock(PlayerStatisticsService.class);
-    }
-
-    @Bean
-    @Primary
-    public AdvancedBotAIService advancedBotAIService(HandEvaluator handEvaluator) {
-        return new AdvancedBotAIService(handEvaluator);
     }
 
     @Bean

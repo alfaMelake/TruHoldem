@@ -4,7 +4,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.truholdem.config.TestSecurityConfig;
 import com.truholdem.dto.PlayerActionRequest;
 import com.truholdem.model.*;
+import com.truholdem.config.AppProperties;
+import com.truholdem.security.JwtUtil;
+import com.truholdem.service.GameAuthorizationService;
 import com.truholdem.service.PokerGameService;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -29,9 +33,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(PokerGameController.class)
 @ActiveProfiles("test")
-@Import(TestSecurityConfig.class)
+@Import({ TestSecurityConfig.class, PokerGameControllerIT.RealAppProperties.class })
 @DisplayName("PokerGameController Integration Tests")
 class PokerGameControllerIT {
+
+    /**
+     * A real {@link AppProperties}, not a mock.
+     *
+     * <p>The JWT filter reads {@code getJwt().getExpiration()} in its constructor, which
+     * runs while the context is still being built -- a mock answers null there and the
+     * whole slice fails to start before any test body runs. The class initialises its own
+     * defaults, so an instance is all that is needed.
+     */
+    @org.springframework.boot.test.context.TestConfiguration
+    static class RealAppProperties {
+        @org.springframework.context.annotation.Bean
+        AppProperties appProperties() {
+            return new AppProperties();
+        }
+    }
 
     private static final String BASE_URL = "/v1/poker/game";
 
@@ -44,23 +64,31 @@ class PokerGameControllerIT {
     @MockitoBean
     private PokerGameService pokerGameService;
 
+    // The controller checks seat ownership before acting on anything, so its context
+    // cannot start without this.
+    @MockitoBean
+    private GameAuthorizationService authorizationService;
+
+    // Pulled in by the security filter chain rather than the controller, but the slice
+    // still has to build them.
+    @MockitoBean
+    private JwtUtil jwtUtil;
+
+    @MockitoBean
+    private UserDetailsService userDetailsService;
+
+
+
     private Game testGame;
-    private List<PlayerInfo> validPlayers;
     private UUID gameId;
     private UUID playerId;
-    private UUID botId;
+    private UUID opponentId;
 
     @BeforeEach
     void setUp() {
         gameId = UUID.randomUUID();
         playerId = UUID.randomUUID();
-        botId = UUID.randomUUID();
-
-        validPlayers = Arrays.asList(
-                new PlayerInfo("Alice", 1000, false),
-                new PlayerInfo("Bob", 1000, true),
-                new PlayerInfo("Charlie", 1000, true)
-        );
+        opponentId = UUID.randomUUID();
 
         testGame = createTestGame();
     }
@@ -81,7 +109,7 @@ class PokerGameControllerIT {
         humanPlayer.setId(playerId);
         humanPlayer.setName("Alice");
         humanPlayer.setChips(980);
-        humanPlayer.setBot(false);
+        humanPlayer.setUserId(UUID.randomUUID());
         humanPlayer.setFolded(false);
         humanPlayer.setAllIn(false);
         humanPlayer.setHand(Arrays.asList(
@@ -90,143 +118,23 @@ class PokerGameControllerIT {
         ));
         players.add(humanPlayer);
 
-        Player botPlayer = new Player();
-        botPlayer.setId(botId);
-        botPlayer.setName("Bob");
-        botPlayer.setChips(990);
-        botPlayer.setBot(true);
-        botPlayer.setFolded(false);
-        botPlayer.setAllIn(false);
-        botPlayer.setHand(Arrays.asList(
+        Player opponent = new Player();
+        opponent.setId(opponentId);
+        opponent.setName("Bob");
+        opponent.setChips(990);
+        opponent.setUserId(UUID.randomUUID());
+        opponent.setFolded(false);
+        opponent.setAllIn(false);
+        opponent.setHand(Arrays.asList(
                 new Card(Suit.DIAMONDS, Value.QUEEN),
                 new Card(Suit.CLUBS, Value.JACK)
         ));
-        players.add(botPlayer);
+        players.add(opponent);
 
         game.setPlayers(players);
         game.setCommunityCards(new ArrayList<>());
 
         return game;
-    }
-
-    
-    
-    
-    @Nested
-    @DisplayName("Game Creation Tests - POST /v1/poker/game/start")
-    class GameCreationTests {
-
-        @Test
-        @DisplayName("Should create game with valid players - returns 200")
-        void createGame_WithValidPlayers_Returns200() throws Exception {
-            when(pokerGameService.createNewGame(any())).thenReturn(testGame);
-
-            mockMvc.perform(post(BASE_URL + "/start")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(validPlayers)))
-                    .andExpect(status().isOk())
-                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                    .andExpect(jsonPath("$.id").value(gameId.toString()))
-                    .andExpect(jsonPath("$.players", hasSize(2)))
-                    .andExpect(jsonPath("$.phase").value("PRE_FLOP"))
-                    .andExpect(jsonPath("$.currentPot").value(30))
-                    .andExpect(jsonPath("$.finished").value(false));
-
-            verify(pokerGameService).createNewGame(any());
-        }
-
-        @Test
-        @DisplayName("Should create game with minimum 2 players - returns 200")
-        void createGame_WithMinimumPlayers_Returns200() throws Exception {
-            List<PlayerInfo> twoPlayers = Arrays.asList(
-                    new PlayerInfo("Alice", 1000, false),
-                    new PlayerInfo("Bob", 1000, false)
-            );
-            when(pokerGameService.createNewGame(any())).thenReturn(testGame);
-
-            mockMvc.perform(post(BASE_URL + "/start")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(twoPlayers)))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.id").exists());
-        }
-
-        @Test
-        @DisplayName("Should reject game with single player - returns 400")
-        void createGame_WithSinglePlayer_Returns400() throws Exception {
-            List<PlayerInfo> singlePlayer = Collections.singletonList(
-                    new PlayerInfo("Lonely", 1000, false)
-            );
-            when(pokerGameService.createNewGame(any()))
-                    .thenThrow(new IllegalArgumentException("Minimum 2 players required"));
-
-            mockMvc.perform(post(BASE_URL + "/start")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(singlePlayer)))
-                    .andExpect(status().isBadRequest());
-        }
-
-        @Test
-        @DisplayName("Should reject game with 11 players - returns 400")
-        void createGame_WithElevenPlayers_Returns400() throws Exception {
-            List<PlayerInfo> tooManyPlayers = new ArrayList<>();
-            for (int i = 0; i < 11; i++) {
-                tooManyPlayers.add(new PlayerInfo("Player" + i, 1000, true));
-            }
-            when(pokerGameService.createNewGame(any()))
-                    .thenThrow(new IllegalArgumentException("Maximum 10 players allowed"));
-
-            mockMvc.perform(post(BASE_URL + "/start")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(tooManyPlayers)))
-                    .andExpect(status().isBadRequest());
-        }
-
-        @Test
-        @DisplayName("Should reject empty player list - returns 400")
-        void createGame_WithEmptyPlayerList_Returns400() throws Exception {
-            mockMvc.perform(post(BASE_URL + "/start")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("[]"))
-                    .andExpect(status().isBadRequest());
-        }
-
-        @Test
-        @DisplayName("Should reject malformed JSON - returns 400")
-        void createGame_WithMalformedJson_Returns400() throws Exception {
-            mockMvc.perform(post(BASE_URL + "/start")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{invalid json}"))
-                    .andExpect(status().isBadRequest());
-        }
-
-        @Test
-        @DisplayName("Should reject player with blank name - returns 400")
-        void createGame_WithBlankPlayerName_Returns400() throws Exception {
-            List<PlayerInfo> invalidPlayers = Arrays.asList(
-                    new PlayerInfo("", 1000, false),
-                    new PlayerInfo("Bob", 1000, false)
-            );
-
-            mockMvc.perform(post(BASE_URL + "/start")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(invalidPlayers)))
-                    .andExpect(status().isBadRequest());
-        }
-
-        @Test
-        @DisplayName("Should reject player with zero chips - returns 400")
-        void createGame_WithZeroChips_Returns400() throws Exception {
-            List<PlayerInfo> invalidPlayers = Arrays.asList(
-                    new PlayerInfo("Alice", 0, false),
-                    new PlayerInfo("Bob", 1000, false)
-            );
-
-            mockMvc.perform(post(BASE_URL + "/start")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(invalidPlayers)))
-                    .andExpect(status().isBadRequest());
-        }
     }
 
     
@@ -276,9 +184,8 @@ class PokerGameControllerIT {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.players[0].name").value("Alice"))
                     .andExpect(jsonPath("$.players[0].chips").value(980))
-                    .andExpect(jsonPath("$.players[0].bot").value(false))
                     .andExpect(jsonPath("$.players[1].name").value("Bob"))
-                    .andExpect(jsonPath("$.players[1].bot").value(true));
+                    .andExpect(jsonPath("$.players[1].chips").value(990));
         }
 
         @Test
@@ -307,7 +214,7 @@ class PokerGameControllerIT {
 
             mockMvc.perform(get(BASE_URL + "/{gameId}", gameId))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.finished").value(true))
+                    .andExpect(jsonPath("$.isFinished").value(true))
                     .andExpect(jsonPath("$.phase").value("SHOWDOWN"));
         }
     }
@@ -546,69 +453,7 @@ class PokerGameControllerIT {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.players[0].allIn").value(true));
-        }
-    }
-
-    
-    
-    
-    @Nested
-    @DisplayName("Bot Action Tests - POST /v1/poker/game/{gameId}/bot/{botId}/action")
-    class BotActionTests {
-
-        @Test
-        @DisplayName("Should execute bot action - returns 200")
-        void executeBotAction_ValidBot_Returns200() throws Exception {
-            when(pokerGameService.executeBotAction(gameId, botId)).thenReturn(testGame);
-
-            mockMvc.perform(post(BASE_URL + "/{gameId}/bot/{botId}/action", gameId, botId))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.id").value(gameId.toString()));
-
-            verify(pokerGameService).executeBotAction(gameId, botId);
-        }
-
-        @Test
-        @DisplayName("Should reject bot action for human player - returns 400")
-        void executeBotAction_HumanPlayer_Returns400() throws Exception {
-            when(pokerGameService.executeBotAction(gameId, playerId))
-                    .thenThrow(new IllegalArgumentException("Player is not a bot"));
-
-            mockMvc.perform(post(BASE_URL + "/{gameId}/bot/{botId}/action", gameId, playerId))
-                    .andExpect(status().isBadRequest());
-        }
-
-        @Test
-        @DisplayName("Should return 400 for non-existing bot")
-        void executeBotAction_BotNotFound_Returns400() throws Exception {
-            UUID nonExistentBotId = UUID.randomUUID();
-            when(pokerGameService.executeBotAction(gameId, nonExistentBotId))
-                    .thenThrow(new IllegalArgumentException("Bot not found"));
-
-            mockMvc.perform(post(BASE_URL + "/{gameId}/bot/{botId}/action", gameId, nonExistentBotId))
-                    .andExpect(status().isBadRequest());
-        }
-
-        @Test
-        @DisplayName("Should return 400 for non-existing game")
-        void executeBotAction_GameNotFound_Returns400() throws Exception {
-            UUID nonExistentGameId = UUID.randomUUID();
-            when(pokerGameService.executeBotAction(nonExistentGameId, botId))
-                    .thenThrow(new IllegalStateException("Game not found"));
-
-            mockMvc.perform(post(BASE_URL + "/{gameId}/bot/{botId}/action", nonExistentGameId, botId))
-                    .andExpect(status().isBadRequest());
-        }
-
-        @Test
-        @DisplayName("Should reject bot action when not bot's turn - returns 400")
-        void executeBotAction_NotBotsTurn_Returns400() throws Exception {
-            when(pokerGameService.executeBotAction(gameId, botId))
-                    .thenThrow(new IllegalStateException("It's not this bot's turn"));
-
-            mockMvc.perform(post(BASE_URL + "/{gameId}/bot/{botId}/action", gameId, botId))
-                    .andExpect(status().isBadRequest());
+                    .andExpect(jsonPath("$.players[0].isAllIn").value(true));
         }
     }
 
@@ -630,7 +475,7 @@ class PokerGameControllerIT {
             mockMvc.perform(post(BASE_URL + "/{gameId}/new-hand", gameId))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.handNumber").value(2))
-                    .andExpect(jsonPath("$.finished").value(false))
+                    .andExpect(jsonPath("$.isFinished").value(false))
                     .andExpect(jsonPath("$.phase").value("PRE_FLOP"));
         }
 

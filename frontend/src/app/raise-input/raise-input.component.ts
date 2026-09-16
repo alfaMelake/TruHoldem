@@ -56,11 +56,13 @@ export class RaiseInputComponent implements OnInit, OnChanges {
       return;
     }
 
-    // Find current player - try non-bot first, then any active player
-    this.currentPlayer = this.game.players.find(p => !p.name?.startsWith('Bot') && !p.folded && !p.isAllIn);
+    // Whoever is actually to act. Picking a seat by name would land on somebody
+    // else's stack, and the raise limits drawn from it would be the wrong ones.
+    // Cleared first so a stale player from the previous game cannot survive into a
+    // hand they are not in.
+    this.currentPlayer = undefined;
 
-    // If no non-bot player found, try to find the current player by index
-    if (!this.currentPlayer && this.game.currentPlayerIndex !== undefined) {
+    if (this.game.currentPlayerIndex !== undefined) {
       const playerAtIndex = this.game.players[this.game.currentPlayerIndex];
       if (playerAtIndex && !playerAtIndex.folded && !playerAtIndex.isAllIn) {
         this.currentPlayer = playerAtIndex;

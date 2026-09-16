@@ -89,13 +89,11 @@ export class WebSocketService {
   private readonly WEBSOCKET_URL = environment.wsUrl || 'http://localhost:8080/ws';
   
   
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private stompClient: Client | null = null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private gameSubscription: StompSubscription | null = null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  /** The player's own view of the table, which nobody else receives. */
+  private privateGameSubscription: StompSubscription | null = null;
   private userQueueSubscription: StompSubscription | null = null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private stateRecoverySubscription: StompSubscription | null = null;
 
   
@@ -123,6 +121,16 @@ export class WebSocketService {
   
   private gameUpdatesSubject = new Subject<GameUpdateMessage>();
   public gameUpdates$ = this.gameUpdatesSubject.asObservable();
+
+  /**
+   * Updates addressed to this player alone, and the only ones carrying their hole cards.
+   *
+   * Kept separate from {@link gameUpdates$} because the two are applied differently: a
+   * shared broadcast has to be merged over the cards already held, while a private view
+   * is authoritative and replaces them.
+   */
+  private privateGameUpdatesSubject = new Subject<GameUpdateMessage>();
+  public privateGameUpdates$ = this.privateGameUpdatesSubject.asObservable();
 
   
   private stateSnapshotSubject = new Subject<GameStateSnapshot>();
@@ -364,6 +372,13 @@ export class WebSocketService {
       (message: { body: string }) => this.handleGameUpdate(message)
     );
 
+    // The server addresses one of these to each seated player. It is where our own two
+    // cards arrive -- the shared topic above never carries them, for anyone.
+    this.privateGameSubscription = this.stompClient.subscribe(
+      `/user/queue/game/${gameId}`,
+      (message: { body: string }) => this.handlePrivateGameUpdate(message)
+    );
+
     
     this.userQueueSubscription = this.stompClient.subscribe(
       '/user/queue/messages',
@@ -390,6 +405,10 @@ export class WebSocketService {
     if (this.gameSubscription) {
       try { this.gameSubscription.unsubscribe(); } catch { /* ignore unsubscribe errors */ }
       this.gameSubscription = null;
+    }
+    if (this.privateGameSubscription) {
+      try { this.privateGameSubscription.unsubscribe(); } catch { /* ignore unsubscribe errors */ }
+      this.privateGameSubscription = null;
     }
     if (this.userQueueSubscription) {
       try { this.userQueueSubscription.unsubscribe(); } catch { /* ignore unsubscribe errors */ }
@@ -433,6 +452,32 @@ export class WebSocketService {
     } catch (error: unknown) {
       console.error('[WebSocket] Error parsing game update:', error);
       this.errorSubject.next('Failed to parse game update');
+    }
+  }
+
+  /**
+   * Handles the per-player view delivered to `/user/queue/game/{id}`.
+   *
+   * Deliberately skips the sequence-number gate applied to broadcasts: these messages
+   * are numbered on their own destination, and dropping one would leave the player
+   * looking at a hand whose cards never arrived.
+   */
+  private handlePrivateGameUpdate(message: { body: string }): void {
+    try {
+      const update: GameUpdateMessage = JSON.parse(message.body);
+
+      if (!update.gameState && update.game) {
+        update.gameState = update.game;
+      }
+
+      if (update.gameState?.phase) {
+        this.lastKnownPhase = update.gameState.phase;
+      }
+
+      this.privateGameUpdatesSubject.next(update);
+    } catch (error: unknown) {
+      console.error('[WebSocket] Error parsing private game update:', error);
+      this.errorSubject.next('Failed to parse private game update');
     }
   }
 

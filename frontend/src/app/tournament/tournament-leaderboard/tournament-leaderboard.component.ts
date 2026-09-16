@@ -32,7 +32,7 @@ import { TournamentPlayer } from '../../model/tournament';
         <div class="podium" data-cy="podium">
           <div class="podium-spot second">
             <div class="podium-player">
-              <span class="player-icon">{{ topThree()[1].isBot ? '🤖' : '👤' }}</span>
+              <span class="player-icon">👤</span>
               <span class="player-name">{{ topThree()[1].name }}</span>
               <span class="player-chips"><span class="dollar">$</span>{{ topThree()[1].chips | number }}</span>
             </div>
@@ -41,7 +41,7 @@ import { TournamentPlayer } from '../../model/tournament';
 
           <div class="podium-spot first">
             <div class="podium-player">
-              <span class="player-icon">{{ topThree()[0].isBot ? '🤖' : '👤' }}</span>
+              <span class="player-icon">👤</span>
               <span class="player-name">{{ topThree()[0].name }}</span>
               <span class="player-chips"><span class="dollar">$</span>{{ topThree()[0].chips | number }}</span>
             </div>
@@ -50,7 +50,7 @@ import { TournamentPlayer } from '../../model/tournament';
 
           <div class="podium-spot third">
             <div class="podium-player">
-              <span class="player-icon">{{ topThree()[2].isBot ? '🤖' : '👤' }}</span>
+              <span class="player-icon">👤</span>
               <span class="player-name">{{ topThree()[2].name }}</span>
               <span class="player-chips"><span class="dollar">$</span>{{ topThree()[2].chips | number }}</span>
             </div>
@@ -81,7 +81,7 @@ import { TournamentPlayer } from '../../model/tournament';
               }
             </span>
 
-            <span class="player-icon">{{ player.isBot ? '🤖' : '👤' }}</span>
+            <span class="player-icon">👤</span>
 
             <span class="player-name">
               {{ player.name }}

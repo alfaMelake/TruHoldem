@@ -7,11 +7,7 @@ import {
   switchMap,
   tap,
   withLatestFrom,
-  catchError,
-  exhaustMap,
-  concatMap,
-  delay,
-  filter
+  exhaustMap
 } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 import { Game } from '../model/game';
@@ -21,13 +17,6 @@ import { Card } from '../model/card';
 
 
 
-
-
-export interface PlayerInfo {
-  name: string;
-  startingChips: number;
-  isBot: boolean;
-}
 
 
 export interface PlayerActionRecord {
@@ -57,19 +46,16 @@ export interface GameStoreState {
   isLoading: boolean;
   error: string | null;
   lastAction: PlayerActionRecord | null;
-  processingBots: boolean;
   connectionStatus: ConnectionStatus;
   actionInProgress: boolean;
   /**
-   * Set when this page was opened for a multiplayer table. Actions are then addressed to
-   * that table's game rather than to the legacy single-player endpoints, which operate on
-   * one global game and know nothing about tables.
+   * Which table this page was opened for. Every game is a table, so this is set for
+   * the whole life of the page and actions are addressed to it.
    */
   tableId: string | null;
   /**
-   * Which seat is ours, as told by the server. The client used to infer this by taking
-   * the first non-bot seat, which is wrong as soon as a second real player sits down --
-   * both browsers would then drive the same player.
+   * Which seat is ours, as told by the server. A client must never infer this from the
+   * player list: at a table of real players every browser would pick the same seat.
    */
   myPlayerId: string | null;
 }
@@ -94,7 +80,6 @@ export interface GameViewModel {
   isGameFinished: boolean;
   activePlayers: Player[];
   lastAction: PlayerActionRecord | null;
-  processingBots: boolean;
   canPlayerAct: boolean;
   dealerPosition: number;
   winnerName: string | undefined;
@@ -111,7 +96,6 @@ const initialState: GameStoreState = {
   isLoading: false,
   error: null,
   lastAction: null,
-  processingBots: false,
   connectionStatus: 'disconnected',
   actionInProgress: false,
   tableId: null,
@@ -147,9 +131,6 @@ export class GameStore extends ComponentStore<GameStoreState> {
 
   
   readonly lastAction$ = this.select(state => state.lastAction);
-
-  
-  readonly processingBots$ = this.select(state => state.processingBots);
 
   
   readonly connectionStatus$ = this.select(state => state.connectionStatus);
@@ -192,27 +173,23 @@ export class GameStore extends ComponentStore<GameStoreState> {
   /**
    * The seat this browser controls.
    *
-   * Prefers the id the server assigned to us. The name-based fallback only applies to the
-   * single-player flow, where exactly one seat is human and there is nobody to confuse it
-   * with.
+   * Always the id the server assigned us, never a guess from the player list: at a table
+   * of real players every browser would guess the same seat.
    */
   readonly humanPlayer$ = this.select(
     this.game$,
     this.myPlayerId$,
-    this.tableId$,
-    (game, myPlayerId, tableId) => {
+    (game, myPlayerId) => {
       if (!game?.players?.length) return undefined;
 
       if (myPlayerId) {
         return game.players.find(p => p.id === myPlayerId);
       }
 
-      // At a table, no named seat means we are watching rather than playing. Falling back
-      // to the first human seat here would show a spectator somebody else's hole cards
-      // and action buttons, and every action they took would be rejected by the server.
-      if (tableId) return undefined;
-
-      return game.players.find(p => !p.isBot && !p.name?.startsWith('Bot'));
+      // No named seat means we are watching rather than playing. There is deliberately
+      // no fallback: guessing a seat would show a spectator somebody else's cards and
+      // action buttons, and every action they took would be rejected by the server.
+      return undefined;
     }
   );
 
@@ -355,20 +332,9 @@ export class GameStore extends ComponentStore<GameStoreState> {
     this.humanPlayer$,
     this.isGameFinished$,
     this.actionInProgress$,
-    this.processingBots$,
-    (isHumanTurn, humanPlayer, isGameFinished, actionInProgress, processingBots) => {
-      console.log('[GameStore] canPlayerAct check:', {
-        isHumanTurn,
-        humanPlayerExists: !!humanPlayer,
-        humanPlayerId: humanPlayer?.id,
-        isGameFinished,
-        actionInProgress,
-        processingBots,
-        folded: humanPlayer?.folded,
-        isAllIn: humanPlayer?.isAllIn
-      });
-      // Block actions when: not human's turn, no human player, game finished, action in progress, or bots processing
-      if (!isHumanTurn || !humanPlayer || isGameFinished || actionInProgress || processingBots) {
+    (isHumanTurn, humanPlayer, isGameFinished, actionInProgress) => {
+      // Not our turn, not our seat, hand over, or an action already in flight.
+      if (!isHumanTurn || !humanPlayer || isGameFinished || actionInProgress) {
         return false;
       }
       return !humanPlayer.folded && !humanPlayer.isAllIn;
@@ -416,33 +382,6 @@ export class GameStore extends ComponentStore<GameStoreState> {
   );
 
   
-  readonly activeBots$ = this.select(
-    this.players$,
-    players => players.filter(p =>
-      p.isBot &&
-      !p.folded &&
-      !p.isAllIn &&
-      (p.chips ?? 0) > 0
-    )
-  );
-
-  
-  readonly currentBot$ = this.select(
-    this.currentPlayer$,
-    currentPlayer => {
-      console.log('[GameStore] currentPlayer check:', {
-        name: currentPlayer?.name,
-        isBot: currentPlayer?.isBot,
-        folded: currentPlayer?.folded
-      });
-      if (currentPlayer?.isBot && !currentPlayer.folded) {
-        console.log('[GameStore] Bot detected, should act:', currentPlayer.name);
-        return currentPlayer;
-      }
-      return null;
-    }
-  );
-
   
   
   
@@ -467,7 +406,6 @@ export class GameStore extends ComponentStore<GameStoreState> {
     this.isGameFinished$,
     this.activePlayers$,
     this.lastAction$,
-    this.processingBots$,
     this.canPlayerAct$,
     this.dealerPosition$,
     this.winnerName$,
@@ -476,7 +414,7 @@ export class GameStore extends ComponentStore<GameStoreState> {
       game, currentPlayer, humanPlayer, isLoading, error,
       isHumanTurn, canCheck, canCall, callAmount, minRaiseAmount, maxRaiseAmount,
       potSize, phase, phaseDisplayName, communityCards, isGameFinished,
-      activePlayers, lastAction, processingBots, canPlayerAct,
+      activePlayers, lastAction, canPlayerAct,
       dealerPosition, winnerName, winningHandDescription
     ): GameViewModel => ({
       game,
@@ -497,7 +435,6 @@ export class GameStore extends ComponentStore<GameStoreState> {
       isGameFinished,
       activePlayers,
       lastAction,
-      processingBots,
       canPlayerAct,
       dealerPosition,
       winnerName,
@@ -527,13 +464,17 @@ export class GameStore extends ComponentStore<GameStoreState> {
   }));
 
   /**
-   * Applies a state pushed over the table's WebSocket topic.
+   * Applies a state pushed over the table's shared WebSocket topic.
    *
    * That topic has many subscribers and so carries no private hands: every seat arrives
    * with an empty `hand`. Applying it verbatim would blank out your own hole cards on
-   * every opponent action. Your two cards cannot change within a hand, so they are
-   * carried across from the state already held, as are any cards a showdown has already
-   * revealed. A new hand number means new cards, and nothing is carried over.
+   * every opponent action, so within a hand the cards already held are carried across --
+   * they cannot change until the hand does.
+   *
+   * A new hand number means the cards we hold are last hand's, so they are dropped rather
+   * than carried into a hand they do not belong to. The replacements arrive moments later
+   * on the private queue, which is the only channel that ever carries them; see
+   * {@link setGameFromPrivateView}.
    */
   readonly setGameFromBroadcast = this.updater((state, incoming: Game | null) => {
     const previous = state.game;
@@ -558,6 +499,20 @@ export class GameStore extends ComponentStore<GameStoreState> {
     } as Game;
 
     return { ...state, game: merged, error: null, isLoading: false };
+  });
+
+  /**
+   * Applies the private view the server sends to this player alone.
+   *
+   * <p>This is the only inbound message that carries our own hole cards, so it replaces
+   * state outright rather than merging: it is by definition more complete than anything
+   * already held. It arrives on `/user/queue/game/{id}`, which has exactly one recipient.
+   */
+  readonly setGameFromPrivateView = this.updater((state, incoming: Game | null) => {
+    if (!incoming) {
+      return state;
+    }
+    return { ...state, game: incoming, error: null, isLoading: false };
   });
 
   
@@ -592,12 +547,6 @@ export class GameStore extends ComponentStore<GameStoreState> {
   }));
 
   
-  readonly setProcessingBots = this.updater((state, processingBots: boolean) => ({
-    ...state,
-    processingBots
-  }));
-
-  
   readonly setConnectionStatus = this.updater((state, connectionStatus: ConnectionStatus) => ({
     ...state,
     connectionStatus
@@ -629,70 +578,10 @@ export class GameStore extends ComponentStore<GameStoreState> {
   
 
   
-  readonly startGame = this.effect<PlayerInfo[] | void>(trigger$ =>
-    trigger$.pipe(
-      tap(() => {
-        this.setLoading(true);
-        this.clearError();
-        this.clearHistory();
-      }),
-      switchMap(players => {
-        const playersToSend = players || this.getDefaultPlayers();
-        return this.http.post<Game>(`${this.apiUrl}/start`, playersToSend).pipe(
-          tapResponse(
-            game => {
-              console.log('[GameStore] Raw game from server:', JSON.stringify(game, null, 2));
-              const idx = game.currentPlayerIndex ?? -1;
-              console.log('[GameStore] currentPlayerIndex:', idx);
-              console.log('[GameStore] Players:', game.players?.map(p => ({
-                name: p.name,
-                isBot: p.isBot,
-                seatPosition: p.seatPosition
-              })));
-
-              this.setGame(game);
-              this.logDebug('Game started', game);
-
-              // If the first player to act is a bot, trigger bot processing
-              if (idx >= 0 && idx < (game.players?.length ?? 0)) {
-                const currentPlayer = game.players[idx];
-                console.log('[GameStore] Current player should be:', currentPlayer.name, 'isBot:', currentPlayer.isBot);
-                if (currentPlayer.isBot && !currentPlayer.folded) {
-                  console.log('[GameStore] First player is a bot, triggering processBots');
-                  setTimeout(() => this.processBots(), 100);
-                }
-              }
-            },
-            (error: HttpErrorResponse) => this.handleError(error)
-          )
-        );
-      })
-    )
-  );
-
-  
-  readonly refreshGame = this.effect<void>(trigger$ =>
-    trigger$.pipe(
-      switchMap(() =>
-        this.http.get<Game>(`${this.apiUrl}/status`).pipe(
-          tapResponse(
-            game => {
-              this.setGame(game);
-              this.addToHistory(game);
-            },
-            (error: HttpErrorResponse) => this.handleError(error)
-          )
-        )
-      )
-    )
-  );
-
   
   /**
-   * Loads one specific multiplayer table by id.
-   *
-   * refreshGame() hits the legacy /status endpoint, which serves a single global
-   * game and cannot address a particular table. Joined tables are addressed by id.
+   * Loads one table by id, as the signed-in caller is allowed to see it -- which is
+   * the one response that carries our own hole cards.
    */
   readonly loadTable = this.effect<string>(tableId$ =>
     tableId$.pipe(
@@ -703,84 +592,6 @@ export class GameStore extends ComponentStore<GameStoreState> {
             game => {
               this.setGame(game);
               this.addToHistory(game);
-            },
-            (error: HttpErrorResponse) => this.handleError(error)
-          )
-        )
-      )
-    )
-  );
-
-  readonly startNewHand = this.effect<void>(trigger$ =>
-    trigger$.pipe(
-      tap(() => this.setLoading(true)),
-      switchMap(() =>
-        this.http.post<Game>(`${this.apiUrl}/new-match`, {}).pipe(
-          tapResponse(
-            game => {
-              this.setGame(game);
-              this.clearLastAction();
-              this.logDebug('New hand started', game);
-
-              // If the first player to act is a bot, trigger bot processing
-              const idx = game.currentPlayerIndex ?? -1;
-              if (idx >= 0 && idx < (game.players?.length ?? 0)) {
-                const currentPlayer = game.players[idx];
-                if (currentPlayer.isBot && !currentPlayer.folded) {
-                  console.log('[GameStore] New hand: first player is a bot, triggering processBots');
-                  setTimeout(() => this.processBots(), 100);
-                }
-              }
-            },
-            (error: HttpErrorResponse) => this.handleError(error)
-          )
-        )
-      )
-    )
-  );
-
-  /**
-   * Resets every stack to its starting size and deals hand one with the same players.
-   *
-   * Distinct from {@link startNewHand}, which continues on the current stacks. The two
-   * used to be the same call, so the popup's "New Game" button silently did whatever
-   * "Next Hand" did -- including failing once the table was busted, which is precisely
-   * when someone reaches for a new game.
-   */
-  readonly startNewGame = this.effect<PlayerInfo[] | void>(trigger$ =>
-    trigger$.pipe(
-      tap(() => {
-        this.setLoading(true);
-        this.clearError();
-      }),
-      switchMap(players =>
-        this.http.post(`${this.apiUrl}/reset`, {}, { responseType: 'text' }).pipe(
-          // The reset drops the server's current game, so the fresh game has to be
-          // created from the same player list rather than continuing the old one.
-          switchMap(() => {
-            this.clearHistory();
-            this.clearLastAction();
-            this.startGame(players || undefined);
-            return EMPTY;
-          }),
-          tapResponse(
-            () => undefined,
-            (error: HttpErrorResponse) => this.handleError(error)
-          )
-        )
-      )
-    )
-  );
-
-  
-  readonly resetGame = this.effect<void>(trigger$ =>
-    trigger$.pipe(
-      switchMap(() =>
-        this.http.post(`${this.apiUrl}/reset`, {}, { responseType: 'text' }).pipe(
-          tapResponse(
-            () => {
-              this.reset();
-              this.logDebug('Game reset');
             },
             (error: HttpErrorResponse) => this.handleError(error)
           )
@@ -834,144 +645,14 @@ export class GameStore extends ComponentStore<GameStoreState> {
           );
         }
 
-        let request$: Observable<string>;
-
-        switch (action) {
-          case 'FOLD':
-            request$ = this.performAction('fold', { playerId });
-            break;
-          case 'CHECK':
-            request$ = this.performAction('check', { playerId });
-            break;
-          case 'CALL':
-            request$ = this.performAction('call', { playerId });
-            break;
-          case 'BET':
-            request$ = this.http.post(
-              `${this.apiUrl}/bet`,
-              { playerId, amount },
-              { responseType: 'text' }
-            );
-            break;
-          case 'RAISE':
-          case 'ALL_IN':
-            request$ = this.http.post(
-              `${this.apiUrl}/raise`,
-              { playerId, amount },
-              { responseType: 'text' }
-            );
-            break;
-          default:
-            return EMPTY;
-        }
-
-        return request$.pipe(
-          tap(record),
-          switchMap(() => this.http.get<Game>(`${this.apiUrl}/status`)),
-          tapResponse(
-            game => {
-              // Debug: log who the next player is
-              const idx = game.currentPlayerIndex ?? -1;
-              console.log('[GameStore] After action - currentPlayerIndex:', idx);
-              if (idx >= 0 && idx < (game.players?.length ?? 0)) {
-                const nextPlayer = game.players[idx];
-                console.log('[GameStore] Next player:', nextPlayer.name, 'isBot:', nextPlayer.isBot);
-              }
-              console.log('[GameStore] All players isBot status:', game.players?.map(p => ({ name: p.name, isBot: p.isBot })));
-
-              this.setGame(game);
-              this.addToHistory(game);
-              this.setActionInProgress(false);
-              this.logDebug('Action completed', { action, playerId });
-            },
-            (error: HttpErrorResponse) => {
-              this.handleError(error);
-              this.setActionInProgress(false);
-            }
-          )
-        );
+        // A seat that is not ours cannot be acted on, and there is no table-less
+        // game to fall back to.
+        return EMPTY;
       })
     )
   );
 
   
-  readonly processBots = this.effect<void>(trigger$ =>
-    trigger$.pipe(
-      withLatestFrom(this.currentBot$, this.isGameFinished$, this.processingBots$),
-      filter(([, currentBot, isGameFinished, alreadyProcessing]) => {
-        // Don't start if already processing, no bot, or game finished
-        if (alreadyProcessing || !currentBot || isGameFinished) {
-          console.log('[GameStore] processBots skipped:', { alreadyProcessing, hasBot: !!currentBot, isGameFinished });
-          return false;
-        }
-        return true;
-      }),
-      tap(() => {
-        console.log('[GameStore] processBots starting');
-        this.setProcessingBots(true);
-      }),
-      delay(environment.botActionDelay || 800),
-      concatMap(([, currentBot]) => {
-        if (!currentBot) {
-          this.setProcessingBots(false);
-          return EMPTY;
-        }
-
-        console.log('[GameStore] Executing bot action for:', currentBot.name);
-        return this.http.post<Game>(
-          `${this.apiUrl}/bot-action/${currentBot.id}`,
-          {}
-        ).pipe(
-          tapResponse(
-            game => {
-              // Log the game state after bot action
-              const nextIdx = game.currentPlayerIndex ?? -1;
-              const nextPlayer = nextIdx >= 0 && nextIdx < (game.players?.length ?? 0)
-                ? game.players[nextIdx]
-                : null;
-              console.log('[GameStore] After bot action - phase:', game.phase,
-                'currentPlayerIndex:', nextIdx,
-                'nextPlayer:', nextPlayer?.name,
-                'nextPlayerIsBot:', nextPlayer?.isBot);
-
-              const botPlayer = game.players.find(p => p.id === currentBot.id);
-              if (botPlayer) {
-                this.recordAction({
-                  type: this.inferActionType(botPlayer),
-                  playerId: currentBot.id,
-                  playerName: currentBot.name ?? 'Bot',
-                  amount: botPlayer.betAmount,
-                  timestamp: Date.now()
-                });
-              }
-
-              this.logDebug('Bot action executed', { botId: currentBot.id });
-
-              // CRITICAL: Set processingBots to false BEFORE updating game state
-              // Otherwise currentBot$ emits while processingBots is still true,
-              // causing the next bot to be skipped
-              this.setProcessingBots(false);
-
-              // Now update game state - this triggers currentBot$ which may call processBots again
-              this.setGame(game);
-              this.addToHistory(game);
-            },
-            (error: HttpErrorResponse) => {
-              this.handleError(error);
-              this.setProcessingBots(false);
-            }
-          ),
-          catchError(() => {
-            this.setProcessingBots(false);
-            return EMPTY;
-          })
-        );
-      })
-    )
-  );
-
-  
-
   
   
   
@@ -1012,24 +693,6 @@ export class GameStore extends ComponentStore<GameStoreState> {
   
 
   
-  private performAction(action: string, params: Record<string, string>): Observable<string> {
-    const queryParams = new URLSearchParams(params).toString();
-    return this.http.post(
-      `${this.apiUrl}/${action}?${queryParams}`,
-      null,
-      { responseType: 'text' }
-    );
-  }
-
-  
-  private getDefaultPlayers(): PlayerInfo[] {
-    return [
-      { name: 'Player', startingChips: environment.defaultStartingChips || 1000, isBot: false },
-      { name: 'Bot1', startingChips: environment.defaultStartingChips || 1000, isBot: true },
-      { name: 'Bot2', startingChips: environment.defaultStartingChips || 1000, isBot: true }
-    ];
-  }
-
   
   private inferActionType(player: Player): PlayerActionType {
     if (player.folded) return 'FOLD';
