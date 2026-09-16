@@ -94,9 +94,20 @@ All Angular components have been updated with comprehensive `data-cy` attributes
 | `data-cy=folded-message` | div | Folded message |
 | `data-cy=hand-strength` | div | What the viewer is holding |
 | `data-cy=hand-strength-value` | strong | Named hand, e.g. "Two Pair, Kings and Fives" |
-| `data-cy=waiting-for-players` | div | Table is short of players |
 | `data-cy=next-hand-countdown` | div | Seconds until the next hand |
 | `data-cy=back-to-lobby-btn` | button | Leave the table and return to the lobby |
+
+### Idle table
+A table with fewer than two players cannot deal, and says so rather than showing a felt
+that looks like a stalled hand.
+
+| Selector | Element | Description |
+|----------|---------|-------------|
+| `data-cy=table-empty` | div | Empty-felt message shown before the first hand |
+| `data-cy=waiting-for-players` | div | HUD chip: table is short of players |
+| `data-cy=table-idle-bar` | div | Action bar replacement while no hand is live |
+| `data-cy=waiting-for-players-message` | div | "Waiting for another player to join" |
+| `data-cy=about-to-deal-message` | div | Enough players seated, deal imminent |
 
 ### Hand Result
 A finished hand is announced on the seat that won it rather than in a popup over the

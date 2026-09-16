@@ -191,6 +191,30 @@
   margin-right: 0;
 }
 
+// What the middle of the felt says when there is no hand to draw there.
+.table-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 260px;
+  text-align: center;
+}
+
+.table-empty-title {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.table-empty-note {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.6);
+}
+
 // ---------------------------------------------------------------- seats
 
 .seat {
@@ -395,6 +419,13 @@
 .seat.hero .hole-cards app-playing-card {
   &:first-child { transform: rotate(-7deg); }
   &:last-child  { transform: rotate(7deg); margin-left: -8px; }
+}
+
+// Opponents hold the same size cards as you do, so their pair is overlapped the same way:
+// at full size, two cards side by side are wider than the pod beneath them and would
+// crowd the next seat round the oval.
+.seat:not(.hero) .hole-cards app-playing-card:last-child {
+  margin-left: -24px;
 }
 
 // Lift the winning hand clear of the pod while it is being shown.

@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Subject, takeUntil, filter, tap, interval, startWith, switchMap, catchError, of } from 'rxjs';
+import { Subject, takeUntil, filter, tap, interval, startWith, switchMap, catchError, of, merge, fromEvent } from 'rxjs';
 
 import { Player } from '../model/player';
 import { RaiseInputComponent } from '../raise-input/raise-input.component';
@@ -27,8 +27,11 @@ import { GameStore, GameViewModel } from '../store/game.store';
 /**
  * How often an open table tells the server it is still being watched.
  *
- * <p>Comfortably more often than the server's patience for silence, so an occasional
- * missed request never costs anybody their seat.
+ * <p>A backstop, not the main signal. The server treats this page's WebSocket
+ * subscription as the real evidence that somebody is here, precisely because a browser
+ * will throttle a timer like this one down to a wake a minute -- or less -- in a window
+ * that is not in front, and having the table open in a second window is an entirely
+ * ordinary thing to be doing.
  */
 const HEARTBEAT_MS = 10_000;
 
@@ -109,6 +112,26 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   /** How many players the table could deal a hand to. */
   readonly readyPlayerCount = computed(() => this.vm().readyPlayerCount);
+
+  /** A hand is live: cards are out and there is something to act on. */
+  readonly handInProgress = computed(() => this.game()?.tableStatus === 'RUNNING');
+
+  /**
+   * The table is short of players, so nothing is happening and nothing can.
+   *
+   * <p>Worth saying out loud. A table waiting for a second player looked exactly like one
+   * mid-hand -- a phase of "Pre-Flop", five card outlines on the felt, "waiting for
+   * opponent" under them -- which reads as a game that has started and then stalled,
+   * rather than one that has not started because there is nobody to play against.
+   */
+  readonly waitingForPlayers = computed(() => !this.handInProgress() && this.readyPlayerCount() < 2);
+
+  /** Enough players, no hand yet: the table is about to deal. */
+  readonly aboutToDeal = computed(() =>
+    !this.handInProgress() && !this.isGameFinished() && this.readyPlayerCount() >= 2);
+
+  /** Whether any hand has been dealt here yet, which is what makes the felt worth drawing. */
+  readonly hasDealtAHand = computed(() => this.handInProgress() || this.isGameFinished());
 
   
   readonly currentBet = computed(() => this.game()?.currentBet ?? 0);
@@ -279,15 +302,23 @@ export class GameTableComponent implements OnInit, OnDestroy {
    * watched.
    *
    * <p>A seat nobody is watching is a seat nobody is playing, and the server frees it
-   * after a grace period. That is what keeps a table from dealing hand after hand to a
-   * closed tab, and it is the only way to notice someone leaving without pressing Leave --
-   * a browser that is gone sends nothing, including a goodbye.
+   * after a grace period -- which is how someone who closes the tab without pressing Leave
+   * is noticed at all, since a browser that is gone sends nothing, including a goodbye.
+   *
+   * <p>This is the backstop for that. What normally proves the page is open is its
+   * WebSocket subscription to the table, which the server watches directly: unlike a
+   * timer, a socket is not slowed down or suspended when the window loses focus.
    *
    * <p>A failed beat is swallowed rather than being allowed to kill the interval: one
    * dropped request is exactly the transient the grace period exists to absorb.
    */
   private reportPresence(tableId: string): void {
-    interval(HEARTBEAT_MS)
+    // Coming back to a throttled tab beats waiting out its next slowed-down tick.
+    const tabBecameVisible$ = fromEvent(document, 'visibilitychange').pipe(
+      filter(() => document.visibilityState === 'visible')
+    );
+
+    merge(interval(HEARTBEAT_MS), tabBecameVisible$)
       .pipe(
         startWith(0),
         switchMap(() => this.tableService.heartbeat(tableId).pipe(catchError(() => of(null)))),

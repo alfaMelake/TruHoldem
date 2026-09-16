@@ -12,17 +12,16 @@
 
 	<!-- Top status strip: hand number and phase, kept off the felt itself -->
 	<div class="room-hud" data-cy="game-info-bar">
-		<div class="hud-chip" data-cy="game-phase">
+		<div class="hud-chip" *ngIf="hasDealtAHand()" data-cy="game-phase">
 			<span class="hud-value" data-cy="phase-value">{{ phaseDisplayName() }}</span>
 		</div>
-		<div class="hud-chip" *ngIf="game()?.handNumber" data-cy="hand-number">
+		<div class="hud-chip" *ngIf="hasDealtAHand() && game()?.handNumber" data-cy="hand-number">
 			Hand #{{ game()?.handNumber }}
 		</div>
 
 		<!-- Why the felt is idle. A table with nobody to play against looks identical to
 		     one that has stalled, so it says which it is. -->
-		<div class="hud-chip hud-waiting" *ngIf="isGameFinished() && readyPlayerCount() < 2"
-			data-cy="waiting-for-players">
+		<div class="hud-chip hud-waiting" *ngIf="waitingForPlayers()" data-cy="waiting-for-players">
 			Waiting for another player…
 		</div>
 		<div class="hud-chip hud-next-hand" *ngIf="isGameFinished() && readyPlayerCount() >= 2 && nextHandIn() !== null"
@@ -52,7 +51,17 @@
 					Pot <strong data-cy="pot-value">{{ potSize() | number }}</strong>
 				</div>
 
-				<div class="board" data-cy="community-cards" role="region" aria-label="Community cards">
+				<!-- An empty table says so, rather than drawing a board for a hand that has
+				     not been dealt and cannot be until somebody else sits down. -->
+				<div class="table-empty" *ngIf="!hasDealtAHand()" data-cy="table-empty">
+					<span class="table-empty-title" *ngIf="waitingForPlayers()">Waiting for players</span>
+					<span class="table-empty-title" *ngIf="aboutToDeal()">Starting…</span>
+					<span class="table-empty-note" *ngIf="waitingForPlayers()">
+						A hand is dealt as soon as a second player sits down.
+					</span>
+				</div>
+
+				<div class="board" *ngIf="hasDealtAHand()" data-cy="community-cards" role="region" aria-label="Community cards">
 					<div class="cards-container" data-cy="community-cards-container" role="list">
 						<app-playing-card
 							*ngFor="let card of communityCards(); let k = index; trackBy: trackByCommunityCard"
@@ -171,8 +180,19 @@
 		<strong class="hand-strength-value" data-cy="hand-strength-value">{{ handStrength() }}</strong>
 	</div>
 
+	<!-- Nothing to act on: the table has nobody to play against, or is about to deal. -->
+	<div class="action-bar" *ngIf="!handInProgress() && !isGameFinished()" data-cy="table-idle-bar">
+		<div class="waiting-message" *ngIf="waitingForPlayers()" data-cy="waiting-for-players-message">
+			Waiting for another player to join…
+		</div>
+		<div class="waiting-message" *ngIf="aboutToDeal()" data-cy="about-to-deal-message">
+			<span class="spinner-small"></span>
+			Dealing the first hand…
+		</div>
+	</div>
+
 	<!-- Action bar -->
-	<div class="action-bar" *ngIf="!isGameFinished() && phase() !== 'SHOWDOWN'" data-cy="actions-section"
+	<div class="action-bar" *ngIf="handInProgress() && !isGameFinished() && phase() !== 'SHOWDOWN'" data-cy="actions-section"
 		role="toolbar" aria-label="Player actions">
 
 		<ng-container *ngIf="canPlayerAct(); else notYourTurn">

@@ -30,12 +30,12 @@
 	--card-width: clamp(42px, 5.4vw, 66px);
 }
 
-:host(.size-hero) {
-	--card-width: clamp(48px, 6vw, 74px);
-}
-
+// A card is a card. Opponents' hole cards used to be drawn at roughly half the size of
+// your own, which read as two different decks on one table -- and made a revealed winning
+// hand harder to take in than the hand you had just folded.
+:host(.size-hero),
 :host(.size-opponent) {
-	--card-width: clamp(26px, 3.2vw, 40px);
+	--card-width: clamp(48px, 6vw, 74px);
 }
 
 // ------------------------------------------------------------------ shell

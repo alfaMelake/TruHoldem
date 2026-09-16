@@ -63,7 +63,7 @@ public class TableClockService {
             TablePresenceService presenceService,
             @Value("${app.table.turn-seconds:30}") int turnSeconds,
             @Value("${app.table.deal-delay-seconds:5}") int dealDelaySeconds,
-            @Value("${app.table.absent-seconds:60}") int absentSeconds) {
+            @Value("${app.table.absent-seconds:180}") int absentSeconds) {
         this.pokerGameService = pokerGameService;
         this.presenceService = presenceService;
         this.turnSeconds = turnSeconds;
@@ -114,22 +114,24 @@ public class TableClockService {
     /**
      * Frees seats whose player is no longer there.
      *
-     * <p>An open table page checks in every few seconds. A seat that has gone quiet for
-     * longer than the grace period has lost its player -- tab closed, connection dropped,
-     * walked away -- and holding it open is what lets a table keep dealing hand after hand
-     * to somebody who will never act. The grace period is long enough that an ordinary
-     * network hiccup or page reload does not cost anyone their seat.
+     * <p>A seat is only given up when every sign of life has stopped: no open table page
+     * holding a socket to this table, and no HTTP check-in for the whole grace period.
+     * Holding a dead seat open is what lets a table deal hand after hand to somebody who
+     * will never act -- but taking a live one costs a real player their seat and their
+     * stack, which is much the worse mistake, so both signals have to agree and the grace
+     * period is generous enough to ride out a reload, a reconnect or a network drop.
      *
      * @return whether any seat was freed, which makes the caller's copy of the table stale
      */
     private boolean releaseAbsentSeats(Game table) {
         List<Player> absent = table.getPlayers().stream()
                 .filter(p -> !p.isLeaving())
+                .filter(p -> !presenceService.isWatching(table.getId(), p.getName()))
                 .filter(p -> presenceService.silenceFor(table.getId(), p.getId()).getSeconds() >= absentSeconds)
                 .toList();
 
         for (Player player : absent) {
-            logger.info("Seat {} at table {} has been silent for {}s -- releasing it",
+            logger.info("Seat {} at table {} has no open page and has not checked in for {}s -- releasing it",
                     player.getName(), table.getId(), absentSeconds);
             pokerGameService.leaveTable(table.getId(), player.getId());
         }
