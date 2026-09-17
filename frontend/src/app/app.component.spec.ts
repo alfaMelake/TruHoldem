@@ -1,14 +1,28 @@
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, of, throwError } from 'rxjs';
 import { AppComponent } from './app.component';
+import { AuthService, User } from './services/auth.service';
 import { SoundService, SoundSettings } from './services/sound.service';
 
 describe('AppComponent', () => {
   let component: AppComponent;
   let fixture: ComponentFixture<AppComponent>;
   let soundServiceMock: Partial<SoundService>;
+  let authServiceMock: Partial<AuthService>;
   let settingsSubject: BehaviorSubject<SoundSettings>;
+  let currentUserSubject: BehaviorSubject<User | null>;
+
+  const signedInAs = (username: string): User => ({
+    id: 'user-1',
+    username,
+    email: `${username}@example.com`,
+    firstName: 'Test',
+    lastName: 'Player',
+    roles: ['USER'],
+    totalGamesPlayed: 0,
+    totalWinnings: 0
+  });
 
   const createMockSoundSettings = (overrides: Partial<SoundSettings> = {}): SoundSettings => ({
     enabled: overrides.enabled ?? true,
@@ -30,6 +44,7 @@ describe('AppComponent', () => {
 
   beforeEach(async () => {
     settingsSubject = new BehaviorSubject<SoundSettings>(createMockSoundSettings());
+    currentUserSubject = new BehaviorSubject<User | null>(null);
 
     soundServiceMock = {
       settings$: settingsSubject.asObservable(),
@@ -37,11 +52,19 @@ describe('AppComponent', () => {
       playClick: jest.fn()
     };
 
+    // The real service reaches for HttpClient and starts a token refresh timer, neither
+    // of which the nav bar is what this suite is about.
+    authServiceMock = {
+      currentUser$: currentUserSubject.asObservable(),
+      logout: jest.fn(() => of({ message: 'ok' }))
+    };
+
     await TestBed.configureTestingModule({
       imports: [AppComponent],
       providers: [
         provideRouter([]),
-        { provide: SoundService, useValue: soundServiceMock }
+        { provide: SoundService, useValue: soundServiceMock },
+        { provide: AuthService, useValue: authServiceMock }
       ]
     }).compileComponents();
 
@@ -53,6 +76,7 @@ describe('AppComponent', () => {
   afterEach(() => {
     fixture.destroy();
     settingsSubject.complete();
+    currentUserSubject.complete();
   });
 
   describe('Initialization', () => {
@@ -120,6 +144,49 @@ describe('AppComponent', () => {
       component.toggleSound();
 
       expect(callOrder).toEqual(['toggle', 'click']);
+    });
+  });
+
+  describe('signed-in account', () => {
+    it('shows a sign-in link when nobody is signed in', () => {
+      const nav: HTMLElement = fixture.nativeElement;
+
+      expect(nav.querySelector('[data-cy=login-link]')).toBeTruthy();
+      expect(nav.querySelector('[data-cy=logout-btn]')).toBeNull();
+    });
+
+    it('names the signed-in account and offers a way out', () => {
+      currentUserSubject.next(signedInAs('tame'));
+      fixture.detectChanges();
+
+      const nav: HTMLElement = fixture.nativeElement;
+      expect(nav.querySelector('[data-cy=nav-username]')?.textContent?.trim()).toBe('tame');
+      expect(nav.querySelector('[data-cy=logout-btn]')).toBeTruthy();
+      expect(nav.querySelector('[data-cy=login-link]')).toBeNull();
+    });
+
+    it('signs out when the button is pressed', () => {
+      currentUserSubject.next(signedInAs('tame'));
+      fixture.detectChanges();
+
+      const button: HTMLButtonElement | null =
+        fixture.nativeElement.querySelector('[data-cy=logout-btn]');
+      button?.click();
+
+      expect(authServiceMock.logout).toHaveBeenCalled();
+    });
+
+    it('still signs out when the server refuses the request', () => {
+      // The tokens in this browser are what "signed in" means, so a sign-out that the
+      // server could not be reached for must not leave somebody stuck signed in.
+      (authServiceMock.logout as jest.Mock).mockReturnValue(
+        throwError(() => new Error('offline'))
+      );
+      currentUserSubject.next(signedInAs('tame'));
+      fixture.detectChanges();
+
+      expect(() => component.logout()).not.toThrow();
+      expect(authServiceMock.logout).toHaveBeenCalled();
     });
   });
 });

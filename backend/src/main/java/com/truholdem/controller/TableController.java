@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -102,6 +103,20 @@ public class TableController {
     public ResponseEntity<GameViewDto> leaveTable(@PathVariable UUID tableId, @PathVariable UUID playerId) {
         authorizationService.validatePlayerAction(tableId, playerId);
         return ResponseEntity.ok(viewFor(pokerGameService.leaveTable(tableId, playerId)));
+    }
+
+    @DeleteMapping("/{tableId}")
+    @Operation(summary = "Remove a table",
+            description = "Deletes the table and its seats. Anyone signed in may do this for now; "
+                    + "it is a way to clear abandoned tables out of the room, and will be narrowed "
+                    + "to the table's owner later.")
+    public ResponseEntity<Void> deleteTable(@PathVariable UUID tableId) {
+        String username = authorizationService.getCurrentUsername()
+                .orElseThrow(() -> new AccessDeniedException("You must be signed in to remove a table"));
+
+        pokerGameService.deleteTable(tableId);
+        logger.info("{} removed table {}", username, tableId);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{tableId}/heartbeat")

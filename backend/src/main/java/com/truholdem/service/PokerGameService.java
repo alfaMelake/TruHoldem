@@ -212,17 +212,31 @@ public class PokerGameService {
         }
 
         String trimmedName = playerName.trim();
+
+        // Coming back to a table you walked away from is a rejoin, not a second seat.
+        // A seat given up mid-hand cannot be deleted on the spot, so it lingers marked
+        // `leaving` until the next deal sweeps it -- and a table left with a single
+        // player never deals, so it lingers indefinitely. Handing that seat back is what
+        // stops a player's own abandoned seat locking them out of the table they just
+        // left. This is checked before the name, so the seat wearing your name that you
+        // are being turned away by is never your own.
+        Optional<Player> ownSeat = game.getPlayers().stream()
+                .filter(p -> userId.equals(p.getUserId()))
+                .findFirst();
+        if (ownSeat.isPresent()) {
+            Player existing = ownSeat.get();
+            if (!existing.isLeaving()) {
+                throw new IllegalStateException("You are already seated at this table");
+            }
+            return reclaimSeat(game, existing, startingChips);
+        }
+
+        // Somebody else's seat wears this name. Two seats answering to the same name
+        // would make the table unreadable, so this one cannot be taken.
         boolean nameTaken = game.getPlayers().stream()
                 .anyMatch(p -> p.getName().equalsIgnoreCase(trimmedName));
         if (nameTaken) {
             throw new IllegalStateException("A player called '" + trimmedName + "' is already at this table");
-        }
-        if (userId != null) {
-            boolean alreadySeated = game.getPlayers().stream()
-                    .anyMatch(p -> userId.equals(p.getUserId()));
-            if (alreadySeated) {
-                throw new IllegalStateException("You are already seated at this table");
-            }
         }
 
         int seat = game.findFreeSeat()
@@ -254,6 +268,34 @@ public class PokerGameService {
     }
 
     /**
+     * Removes a table from the poker room for good.
+     *
+     * <p>Any signed-in player may do this for now; it is a housekeeping tool for a room
+     * that fills up with abandoned tables, not a table-owner permission, and it will be
+     * narrowed once tables have owners.
+     *
+     * <p>Seats are deleted with the table -- they are rows that only mean anything as
+     * part of it. Hand histories are not: they record hands that were genuinely played
+     * and reference the table by id rather than by foreign key, so they outlive it.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public void deleteTable(UUID gameId) {
+        Game game = findGameById(gameId);
+
+        // Said while the table still exists, so pages showing it are sent to the lobby
+        // rather than left polling for a table the server can no longer describe.
+        notificationService.broadcastTableClosed(game);
+
+        String name = game.getName();
+        int seatsTaken = game.getPlayers().size();
+
+        game.getPlayers().forEach(p -> presenceService.forget(gameId, p.getId()));
+        gameRepository.delete(game);
+
+        logger.info("Table {} ({}) was removed with {} seats taken", name, gameId, seatsTaken);
+    }
+
+    /**
      * Gives up a seat and frees it for somebody else.
      *
      * <p>A player who leaves between hands is simply removed. One who leaves in the
@@ -277,9 +319,16 @@ public class PokerGameService {
         if (midHand) {
             player.setLeaving(true);
             foldOutOfLiveHand(game, player);
+
+            // Folding them out may have settled the hand there and then -- it does
+            // whenever it leaves one player holding the pot. Once it has, nothing points
+            // into the seat list by index any more, so the seat can go for real instead
+            // of waiting for a deal that a table down to one player will never reach.
+            if (game.getTableStatus() != TableStatus.RUNNING || game.isFinished()) {
+                releaseSeat(game, player);
+            }
         } else {
-            game.getPlayers().remove(player);
-            player.setGame(null);
+            releaseSeat(game, player);
         }
 
         Game saved = gameRepository.save(game);
@@ -288,6 +337,44 @@ public class PokerGameService {
         logger.info("Player {} left table {}; {} players remain",
                 player.getName(), gameId, readyPlayerCount(saved));
         return saved;
+    }
+
+    /**
+     * Hands a seat back to the player who walked away from it.
+     *
+     * <p>Reusing the row rather than adding a second one keeps the seat list -- which
+     * {@code currentPlayerIndex} and {@code dealerPosition} index into -- exactly the
+     * length it was, and keeps the returning player in the seat their neighbours already
+     * see them in. They buy in again, because the stack they left with went with them.
+     */
+    private Game reclaimSeat(Game game, Player seat, int startingChips) {
+        seat.setLeaving(false);
+        seat.setChips(startingChips);
+        seat.setBetAmount(0);
+        seat.setHasActed(false);
+        seat.setAllIn(false);
+        seat.clearHand();
+
+        // Same rule as any other arrival: mid-hand you watch from your seat and are
+        // dealt in from the next one.
+        boolean handInProgress = game.getTableStatus() == TableStatus.RUNNING && !game.isFinished();
+        seat.setFolded(handInProgress);
+        seat.setSittingOut(handInProgress);
+
+        Game saved = gameRepository.save(game);
+        presenceService.touch(game.getId(), seat.getId());
+        playerStatisticsService.startSession(seat.getName());
+        notificationService.broadcastGameUpdate(saved);
+
+        logger.info("{} rejoined table {} in seat {}", seat.getName(), game.getId(), seat.getSeatPosition());
+        return saved;
+    }
+
+    /** Takes a seat out of the list for good. Only safe between hands. */
+    private void releaseSeat(Game game, Player player) {
+        presenceService.forget(game.getId(), player.getId());
+        game.getPlayers().remove(player);
+        player.setGame(null);
     }
 
     /**

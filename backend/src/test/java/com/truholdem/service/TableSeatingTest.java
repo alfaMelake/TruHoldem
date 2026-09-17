@@ -254,6 +254,89 @@ class TableSeatingTest {
     }
 
     @Nested
+    @DisplayName("Rejoining")
+    class Rejoining {
+
+        @Test
+        @DisplayName("lets a player who left between hands sit down again")
+        void letsAPlayerWhoLeftBetweenHandsSitDownAgain() {
+            Game table = table();
+            Player alice = seat(table, "alice", aliceUser);
+            seat(table, "bob", bobUser);
+
+            pokerGameService.leaveTable(table.getId(), alice.getId());
+            seat(table, "alice", aliceUser);
+
+            assertThat(table.getPlayers()).extracting(Player::getName)
+                    .containsExactlyInAnyOrder("alice", "bob");
+        }
+
+        @Test
+        @DisplayName("hands back the seat somebody gave up mid-hand rather than refusing them")
+        void handsBackTheSeatSomebodyGaveUpMidHandRatherThanRefusingThem() {
+            // The seat carol walked away from cannot be deleted while the hand she left
+            // is still being played, so it is still sitting there wearing her name. It is
+            // hers, and coming back has to give it back rather than turn her away from
+            // the table she just left.
+            Game table = table();
+            seat(table, "alice", aliceUser);
+            seat(table, "bob", bobUser);
+            Player carol = seat(table, "carol", carolUser);
+            pokerGameService.startTableHand(table.getId());
+
+            pokerGameService.leaveTable(table.getId(), carol.getId());
+            pokerGameService.joinTable(table.getId(), "carol", 1000, carolUser);
+
+            assertThat(table.getPlayers()).extracting(Player::getName)
+                    .containsExactlyInAnyOrder("alice", "bob", "carol");
+            assertThat(carol.isLeaving()).isFalse();
+            assertThat(carol.getChips()).isEqualTo(1000);
+            // Back mid-hand, so dealt in from the next one -- same as any other arrival.
+            assertThat(carol.isSittingOut()).isTrue();
+            assertThat(pokerGameService.readyPlayerCount(table)).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("releases the seat of a player whose exit ended the hand")
+        void releasesTheSeatOfAPlayerWhoseExitEndedTheHand() {
+            // Heads-up, alice leaving hands bob the pot there and then. Nothing is
+            // holding positions in the player list any more, so her seat goes now --
+            // waiting for the next deal would mean waiting forever, since a table down
+            // to one player never deals.
+            Game table = table();
+            Player alice = seat(table, "alice", aliceUser);
+            seat(table, "bob", bobUser);
+            pokerGameService.startTableHand(table.getId());
+
+            pokerGameService.leaveTable(table.getId(), alice.getId());
+
+            assertThat(table.getPlayers()).extracting(Player::getName).containsExactly("bob");
+        }
+
+        @Test
+        @DisplayName("still refuses a seat already held under the same name by somebody else")
+        void stillRefusesASeatAlreadyHeldUnderTheSameNameBySomebodyElse() {
+            Game table = table();
+            seat(table, "alice", aliceUser);
+
+            assertThatThrownBy(() -> pokerGameService.joinTable(table.getId(), "alice", 1000, bobUser))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("already at this table");
+        }
+
+        @Test
+        @DisplayName("still refuses a second seat to somebody already sitting down")
+        void stillRefusesASecondSeatToSomebodyAlreadySittingDown() {
+            Game table = table();
+            seat(table, "alice", aliceUser);
+
+            assertThatThrownBy(() -> pokerGameService.joinTable(table.getId(), "alice2", 1000, aliceUser))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("already seated");
+        }
+    }
+
+    @Nested
     @DisplayName("Busted stacks")
     class BustedStacks {
 

@@ -54,6 +54,16 @@ export class TableService {
     return this.http.post<TableSummary>(this.API_URL, request);
   }
 
+  /**
+   * Removes a table from the room entirely.
+   *
+   * <p>Open to any signed-in player for now, so abandoned tables can be cleared out;
+   * it will be narrowed to whoever created the table later.
+   */
+  deleteTable(tableId: string): Observable<unknown> {
+    return this.http.delete(`${this.API_URL}/${tableId}`);
+  }
+
   /** Takes a free seat. Joining a table mid-hand seats you for the next hand. */
   joinTable(tableId: string, request: JoinTableRequest): Observable<unknown> {
     return this.http.post(`${this.API_URL}/${tableId}/join`, request);

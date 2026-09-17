@@ -86,6 +86,29 @@ public class GameNotificationService {
         logger.debug("Broadcast game update to {}", destination);
     }
 
+    /**
+     * Tells everyone still looking at a table that it no longer exists.
+     *
+     * <p>Sent before the row is deleted, while there is still a table to describe. A page
+     * showing a deleted table would otherwise sit there polling for state the server can
+     * no longer answer for, so this is what sends it back to the lobby.
+     */
+    public void broadcastTableClosed(Game game) {
+        if (game == null || game.getId() == null) return;
+
+        String destination = "/topic/game/" + game.getId();
+
+        WebSocketGameUpdateMessage message = new WebSocketGameUpdateMessage(
+            GameUpdateType.TABLE_CLOSED,
+            GameViewDto.forBroadcast(game),
+            null,
+            "This table has been removed"
+        );
+
+        messagingTemplate.convertAndSend((String) destination, message);
+        logger.debug("Broadcast table closed to {}", destination);
+    }
+
     public void broadcastPlayerAction(Game game, Player player, String action, int amount) {
         if (game == null || game.getId() == null) return;
 

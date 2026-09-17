@@ -27,6 +27,20 @@
       <button class="sound-toggle" (click)="toggleSound()" [title]="soundEnabled ? 'Mute' : 'Unmute'">
         {{ soundEnabled ? '🔊' : '🔇' }}
       </button>
+
+      <!-- Who you are signed in as, and the way out. Seats, chips and hand histories
+           all hang off the account, so which one is in use is worth showing. -->
+      <ng-container *ngIf="username(); else signedOut">
+        <span class="nav-user" data-cy="nav-username" [title]="'Signed in as ' + username()">
+          {{ username() }}
+        </span>
+        <button type="button" class="nav-auth" (click)="logout()" data-cy="logout-btn">
+          Log out
+        </button>
+      </ng-container>
+      <ng-template #signedOut>
+        <a routerLink="/auth/login" class="nav-auth" data-cy="login-link">Sign in</a>
+      </ng-template>
     </div>
   </nav>
 

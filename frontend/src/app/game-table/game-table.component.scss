@@ -301,40 +301,9 @@
   border-radius: 2px;
   background: var(--fold);
   transform-origin: left center;
-  // Duration is bound from the limit set in Settings, so the bar empties exactly as the
-  // clock runs out instead of on a hardcoded 20s that matched nothing.
-  animation: timer-drain linear forwards;
-}
-
-.turn-seconds {
-  position: absolute;
-  right: 0;
-  bottom: 6px;
-  min-width: 1.35rem;
-  padding: 0.05rem 0.3rem;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  font-size: 0.68rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  color: #fff;
-
-  &.urgent {
-    background: var(--fold);
-    animation: urgent-pulse 0.6s ease-in-out infinite;
-  }
-}
-
-@keyframes urgent-pulse {
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(1.14); }
-}
-
-@keyframes timer-drain {
-  from { transform: scaleX(1); }
-  to   { transform: scaleX(0); }
+  // Width comes from the component's clock, one step per tick. The transition matches
+  // the tick so the steps read as a single smooth drain.
+  transition: transform 0.2s linear;
 }
 
 .seat.hero .pod {
@@ -760,11 +729,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .turn-timer,
-  .turn-seconds.urgent,
   .spinner,
   .spinner-small {
     animation: none;
+  }
+
+  // The bar still has to report the time left, so it keeps moving -- it just jumps
+  // from tick to tick rather than sliding.
+  .turn-timer {
+    transition: none;
   }
 
   .hole-cards.is-revealed {

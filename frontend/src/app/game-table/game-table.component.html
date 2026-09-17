@@ -142,12 +142,13 @@
 						<span class="pod-name" data-cy="player-name">{{ player.name }}</span>
 						<span class="pod-chips" data-cy="player-chips">{{ player.chips | number }}</span>
 					</div>
-					<div class="turn-timer" *ngIf="isPlayerTurn(player)"
-						[style.animation-duration.s]="actionTimeLimit()" data-cy="turn-indicator">
-						<span class="turn-seconds" *ngIf="isHero(player) && secondsLeft() !== null"
-							[class.urgent]="(secondsLeft() ?? 0) <= 5"
-							data-cy="turn-seconds">{{ secondsLeft() }}</span>
-					</div>
+					<!-- Drawn only while this seat actually owes the table a decision, and
+					     emptied from the clock the component keeps rather than by a CSS
+					     animation, which had no way of starting over when the action came
+					     back round to the same seat in a new hand. -->
+					<div class="turn-timer" *ngIf="player.id === activeTurnPlayerId()"
+						[style.transform]="'scaleX(' + turnProgress() + ')'"
+						data-cy="turn-indicator"></div>
 				</div>
 
 				<!-- The result of the hand, on the seat that won it. This replaces a popup

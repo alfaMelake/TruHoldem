@@ -14,5 +14,7 @@ public enum GameUpdateType {
     GAME_ENDED,
     NEW_HAND,
     PLAYER_JOINED,
-    PLAYER_LEFT
+    PLAYER_LEFT,
+    /** The table itself is gone; any page still showing it should go back to the lobby. */
+    TABLE_CLOSED
 }

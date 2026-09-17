@@ -31,6 +31,17 @@ export class TablesComponent implements OnInit, OnDestroy {
   readonly needsSignIn = signal(false);
 
   readonly showCreate = signal(false);
+
+  /**
+   * The table whose Remove button has been pressed once.
+   *
+   * <p>Removing a table takes everyone still sitting at it out of their game, so it asks
+   * first. The question is asked in the card itself rather than through a browser
+   * confirm dialog, which blocks the whole page and looks nothing like the rest of the
+   * room.
+   */
+  readonly confirmingRemoveId = signal<string | null>(null);
+
   newTable = { name: '', maxSeats: 6, smallBlind: 25, bigBlind: 50 };
   buyIn = 5000;
 
@@ -103,6 +114,41 @@ export class TablesComponent implements OnInit, OnDestroy {
           this.error.set(this.messageFor(err));
         },
       });
+  }
+
+  /** First press of Remove: ask, rather than delete a table out from under people. */
+  askToRemove(table: TableSummary): void {
+    this.error.set(null);
+    this.confirmingRemoveId.set(table.id);
+  }
+
+  cancelRemove(): void {
+    this.confirmingRemoveId.set(null);
+  }
+
+  /**
+   * Deletes a table and everything seated at it.
+   *
+   * <p>Any signed-in player may do this for now: it is how an abandoned table gets
+   * cleared out of the room. It will become the table owner's alone later.
+   */
+  confirmRemove(table: TableSummary): void {
+    this.error.set(null);
+    this.busyTableId.set(table.id);
+    this.tableService.deleteTable(table.id).subscribe({
+      next: () => {
+        this.busyTableId.set(null);
+        this.confirmingRemoveId.set(null);
+        // Drop it now rather than waiting out the poll, so the card does not sit there
+        // looking as though the button did nothing.
+        this.tables.update((list) => list.filter((t) => t.id !== table.id));
+      },
+      error: (err) => {
+        this.busyTableId.set(null);
+        this.confirmingRemoveId.set(null);
+        this.error.set(this.messageFor(err));
+      },
+    });
   }
 
   /** Opens a table you are already seated at without trying to take another seat. */

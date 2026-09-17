@@ -93,19 +93,42 @@
             <p class="players muted">Empty table</p>
           }
 
-          @if (isSeated(table)) {
-            <button class="btn-secondary" (click)="openTable(table)" data-cy="open-table-btn">
-              Return to table
-            </button>
-          } @else {
-            <button
-              class="btn-primary"
-              [disabled]="!table.joinable || busyTableId() === table.id"
-              (click)="join(table)"
-              data-cy="join-table-btn">
-              {{ busyTableId() === table.id ? 'Joining…' : (table.joinable ? 'Take a seat' : 'Table full') }}
-            </button>
-          }
+          <div class="card-actions">
+            @if (isSeated(table)) {
+              <button class="btn-secondary" (click)="openTable(table)" data-cy="open-table-btn">
+                Return to table
+              </button>
+            } @else {
+              <button
+                class="btn-primary"
+                [disabled]="!table.joinable || busyTableId() === table.id"
+                (click)="join(table)"
+                data-cy="join-table-btn">
+                {{ busyTableId() === table.id ? 'Joining…' : (table.joinable ? 'Take a seat' : 'Table full') }}
+              </button>
+            }
+
+            @if (confirmingRemoveId() === table.id) {
+              <button
+                class="btn-danger"
+                [disabled]="busyTableId() === table.id"
+                (click)="confirmRemove(table)"
+                data-cy="confirm-remove-btn">
+                {{ busyTableId() === table.id ? 'Removing…' : 'Remove for everyone' }}
+              </button>
+              <button class="btn-quiet" (click)="cancelRemove()" data-cy="cancel-remove-btn">
+                Keep
+              </button>
+            } @else {
+              <button
+                class="btn-quiet"
+                (click)="askToRemove(table)"
+                [attr.aria-label]="'Remove table ' + table.name"
+                data-cy="remove-table-btn">
+                Remove
+              </button>
+            }
+          </div>
         </article>
       }
     </div>

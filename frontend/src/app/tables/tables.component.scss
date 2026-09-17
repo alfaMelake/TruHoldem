@@ -239,7 +239,8 @@ select {
 }
 
 .btn-primary,
-.btn-secondary {
+.btn-secondary,
+.btn-danger {
   padding: 0.6rem 1.1rem;
   border-radius: 9px;
   border: none;
@@ -267,4 +268,41 @@ select {
   background: rgba(255, 255, 255, 0.1);
   color: var(--text);
   border: 1px solid var(--panel-border);
+}
+
+.btn-danger {
+  background: #b3382f;
+  color: #fff;
+}
+
+// Removing a table is the one destructive thing in the room, so its first press is
+// deliberately the quietest control on the card -- the loud one is the confirmation.
+.btn-quiet {
+  padding: 0.6rem 0.9rem;
+  border: none;
+  border-radius: 9px;
+  background: none;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  opacity: 0.6;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+
+  &:hover {
+    opacity: 1;
+  }
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+
+  // The seat button is the point of the card; Remove takes only the room it needs.
+  .btn-primary,
+  .btn-secondary {
+    flex: 1 1 auto;
+  }
 }
