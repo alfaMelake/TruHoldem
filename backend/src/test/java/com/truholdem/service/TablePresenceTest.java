@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,7 +35,13 @@ import com.truholdem.model.TableStatus;
  * <p>The case that matters most is a player with the table open in a window that is not in
  * front. Browsers throttle background timers hard -- roughly one wake a minute, and less
  * once a tab has been hidden a while -- so an HTTP check-in on a timer is not evidence of
- * anything much. Their WebSocket subscription is, and it is what these tests pin down.
+ * anything much. Their WebSocket session is, and it is what these tests pin down.
+ *
+ * <p>With one qualification, which is the other half of these tests: a session counts
+ * only while it is still speaking. A browser that is closed or killed does not close its
+ * socket, so "the subscription is registered" and "somebody is there" are different
+ * questions, and answering the second with the first is what left tables dealing hand
+ * after hand to a player who had put their phone away.
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Table presence")
@@ -56,7 +63,7 @@ class TablePresenceTest {
 
         // absentSeconds of 0 means "as impatient as this can possibly be": anything that
         // survives here survives because presence said so, not because time was short.
-        clock = new TableClockService(pokerGameService, presence, 30, 5, 0);
+        clock = new TableClockService(pokerGameService, presence, 5, 0);
 
         table = new Game();
         table.setId(UUID.randomUUID());
@@ -123,12 +130,44 @@ class TablePresenceTest {
         void isLeftAloneWhileItIsStillCheckingIn() {
             // No socket at all -- only the HTTP fallback -- but a grace period that has
             // not run out yet.
-            TableClockService patientClock = new TableClockService(pokerGameService, presence, 30, 5, 3600);
+            TableClockService patientClock = new TableClockService(pokerGameService, presence, 5, 3600);
 
             when(pokerGameService.listTables()).thenReturn(List.of(table));
             patientClock.tick();
 
             verify(pokerGameService, never()).leaveTable(any(), any());
+        }
+    }
+
+    @Nested
+    @DisplayName("A seat whose socket has gone quiet")
+    class WhoseSocketHasGoneQuiet {
+
+        @Test
+        @DisplayName("stops counting as present once nothing arrives on the session")
+        void stopsCountingAsPresentOnceNothingArrivesOnTheSession() {
+            // Closing a phone browser does not close its socket: the server goes on
+            // holding a connection nobody is reading, for as long as TCP lets it. A
+            // subscription that is merely registered therefore proves nothing, and
+            // treating it as proof is what kept dealing hands to a player who had gone.
+            presence.watch("session-alice", table.getId(), "alice");
+            assertThat(presence.isWatching(table.getId(), "alice")).isTrue();
+
+            presence.silenceForTesting("session-alice", Duration.ofMinutes(5));
+
+            assertThat(presence.isWatching(table.getId(), "alice")).isFalse();
+        }
+
+        @Test
+        @DisplayName("counts again the moment a frame arrives on it")
+        void countsAgainTheMomentAFrameArrivesOnIt() {
+            // Heartbeats are frames, so an idle but live page keeps its seat.
+            presence.watch("session-alice", table.getId(), "alice");
+            presence.silenceForTesting("session-alice", Duration.ofMinutes(5));
+
+            presence.heard("session-alice");
+
+            assertThat(presence.isWatching(table.getId(), "alice")).isTrue();
         }
     }
 

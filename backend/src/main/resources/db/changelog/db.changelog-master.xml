@@ -18,5 +18,6 @@
     <include file="db/changelog/11-remove-bots.xml"/>
     <include file="db/changelog/12-sync-schema-with-entities.xml"/>
     <include file="db/changelog/13-table-presence-and-win-amount.xml"/>
+    <include file="db/changelog/14-turn-deadline.xml"/>
 
 </databaseChangeLog>

@@ -163,6 +163,67 @@ describe('GameTableComponent', () => {
     }));
   });
 
+  describe('Turn timer', () => {
+    // The bar reports the server's clock rather than one this client keeps. Two people
+    // watching the same seat decide -- a phone and a laptop -- are then reading the same
+    // number off the same server, instead of each timing the turn from whenever they
+    // happened to hear that the action had moved.
+    it('fills the bar from the time the server says is left', fakeAsync(() => {
+      seatPlayersWithChips({
+        tableStatus: 'RUNNING',
+        currentPlayerIndex: 0,
+        turnSeconds: 30,
+        turnSecondsRemaining: 15,
+      });
+
+      expect(component.activeTurnPlayerId()).toBe('p1');
+      expect(component.turnProgress()).toBeCloseTo(0.5, 1);
+    }));
+
+    it('adopts the server figure again on the next update', fakeAsync(() => {
+      seatPlayersWithChips({
+        tableStatus: 'RUNNING',
+        currentPlayerIndex: 0,
+        turnSeconds: 30,
+        turnSecondsRemaining: 30,
+      });
+      expect(component.turnProgress()).toBeCloseTo(1, 1);
+
+      // A device that joins late, or one whose own count has drifted, is corrected by
+      // the next thing the server sends rather than staying wrong for the whole turn.
+      seatPlayersWithChips({
+        tableStatus: 'RUNNING',
+        currentPlayerIndex: 0,
+        turnSeconds: 30,
+        turnSecondsRemaining: 6,
+      });
+
+      expect(component.turnProgress()).toBeCloseTo(0.2, 1);
+    }));
+
+    it('shows no clock while the winner is being shown', fakeAsync(() => {
+      // currentPlayerIndex still points at whoever acted last through all of this, so
+      // reading it alone is what left a timer draining under the winner's seat.
+      seatPlayersWithChips({
+        tableStatus: 'WAITING',
+        isFinished: true,
+        currentPlayerIndex: 0,
+        winnerIds: ['p2'],
+        turnSeconds: 30,
+      });
+
+      expect(component.activeTurnPlayerId()).toBeNull();
+      expect(component.turnProgress()).toBeNull();
+    }));
+
+    it('shows no clock at a table that has not dealt yet', fakeAsync(() => {
+      seatPlayersWithChips({ tableStatus: 'WAITING', currentPlayerIndex: 0, turnSeconds: 30 });
+
+      expect(component.activeTurnPlayerId()).toBeNull();
+      expect(component.turnProgress()).toBeNull();
+    }));
+  });
+
   describe('Game Lifecycle', () => {
     it('gives up the seat and goes back to the poker room', fakeAsync(() => {
       seatPlayersWithChips();

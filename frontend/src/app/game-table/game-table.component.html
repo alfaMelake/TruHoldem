@@ -143,10 +143,12 @@
 						<span class="pod-chips" data-cy="player-chips">{{ player.chips | number }}</span>
 					</div>
 					<!-- Drawn only while this seat actually owes the table a decision, and
-					     emptied from the clock the component keeps rather than by a CSS
-					     animation, which had no way of starting over when the action came
-					     back round to the same seat in a new hand. -->
-					<div class="turn-timer" *ngIf="player.id === activeTurnPlayerId()"
+					     emptied from the server's clock rather than by a CSS animation,
+					     which both had no way of starting over when the action came back
+					     round to the same seat and ran at whatever pace each client
+					     happened to think was right. -->
+					<div class="turn-timer"
+						*ngIf="player.id === activeTurnPlayerId() && turnProgress() !== null"
 						[style.transform]="'scaleX(' + turnProgress() + ')'"
 						data-cy="turn-indicator"></div>
 				</div>

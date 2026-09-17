@@ -57,6 +57,9 @@ class PokerGameServiceTest {
     @Mock
     private GameMetricsService metricsService;
 
+    /** The turn limit the service stamps onto each turn's deadline. */
+    private static final int TURN_SECONDS = 30;
+
     private PokerGameService pokerGameService;
 
     @BeforeEach
@@ -77,7 +80,8 @@ class PokerGameServiceTest {
                 playerStatisticsService,
                 notificationService,
                 metricsService,
-                new TablePresenceService());
+                new TablePresenceService(),
+                TURN_SECONDS);
     }
 
     

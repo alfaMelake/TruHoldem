@@ -1,7 +1,6 @@
 package com.truholdem.service;
 
 import com.truholdem.model.Game;
-import com.truholdem.model.GamePhase;
 import com.truholdem.model.Player;
 import com.truholdem.model.PlayerAction;
 import com.truholdem.model.TableStatus;
@@ -35,11 +34,12 @@ import java.util.concurrent.ConcurrentHashMap;
  *       player whose browser is gone -- so it belongs here.</li>
  * </ul>
  *
- * <p>Deadlines are held in memory, so a restart simply restarts the clocks rather than
- * timing anybody out. They are keyed by a turn's identity rather than a timestamp column,
- * which keeps this out of the hot path of every action. With more than one server
- * instance this would need to move into the database or a lock, since each instance would
- * otherwise run its own clock over the same tables.
+ * <p>The deadline itself lives on the table, set by whoever hands the action to a seat.
+ * It used to be held here in memory, keyed by a turn's identity, which meant only this
+ * class knew when a turn ran out -- so every client drew its timer bar from the moment it
+ * happened to hear the action had moved, and two people watching the same turn saw two
+ * different amounts of time left. One deadline on the table is a single fact everybody
+ * can be told, and it survives a restart and a second server instance into the bargain.
  */
 @Service
 public class TableClockService {
@@ -48,12 +48,8 @@ public class TableClockService {
 
     private final PokerGameService pokerGameService;
     private final TablePresenceService presenceService;
-    private final int turnSeconds;
     private final int dealDelaySeconds;
     private final int absentSeconds;
-
-    /** Deadline for the turn currently in front of each table. */
-    private final Map<UUID, TurnDeadline> turnDeadlines = new ConcurrentHashMap<>();
 
     /** When each waiting table first had enough players to deal. */
     private final Map<UUID, Instant> readySince = new ConcurrentHashMap<>();
@@ -61,29 +57,12 @@ public class TableClockService {
     public TableClockService(
             PokerGameService pokerGameService,
             TablePresenceService presenceService,
-            @Value("${app.table.turn-seconds:30}") int turnSeconds,
             @Value("${app.table.deal-delay-seconds:5}") int dealDelaySeconds,
             @Value("${app.table.absent-seconds:180}") int absentSeconds) {
         this.pokerGameService = pokerGameService;
         this.presenceService = presenceService;
-        this.turnSeconds = turnSeconds;
         this.dealDelaySeconds = dealDelaySeconds;
         this.absentSeconds = absentSeconds;
-    }
-
-    /**
-     * Identifies one particular turn.
-     *
-     * <p>Comparing this rather than storing a timestamp on the game means the clock
-     * restarts exactly when the action genuinely moves to someone else, and not when an
-     * unrelated field on the game changes.
-     */
-    private record TurnDeadline(int handNumber, GamePhase phase, int playerIndex, Instant expiresAt) {
-        boolean isSameTurn(Game game) {
-            return handNumber == game.getHandNumber()
-                    && phase == game.getPhase()
-                    && playerIndex == game.getCurrentPlayerIndex();
-        }
     }
 
     @Scheduled(fixedDelayString = "${app.table.tick-ms:1000}")
@@ -101,7 +80,6 @@ public class TableClockService {
                     readySince.remove(table.getId());
                     enforceTurnClock(table);
                 } else {
-                    turnDeadlines.remove(table.getId());
                     dealWhenReady(table);
                 }
             } catch (Exception e) {
@@ -171,26 +149,21 @@ public class TableClockService {
     private void enforceTurnClock(Game table) {
         Player current = table.getCurrentPlayer();
         if (current == null || table.isFinished() || current.isFolded() || current.isAllIn()) {
-            turnDeadlines.remove(table.getId());
             return;
         }
 
-        TurnDeadline deadline = turnDeadlines.get(table.getId());
-        if (deadline == null || !deadline.isSameTurn(table)) {
-            // The action has moved; start this seat's clock.
-            turnDeadlines.put(table.getId(), new TurnDeadline(
-                    table.getHandNumber(),
-                    table.getPhase(),
-                    table.getCurrentPlayerIndex(),
-                    Instant.now().plusSeconds(turnSeconds)));
+        Instant deadline = table.getTurnEndsAt();
+        if (deadline == null) {
+            // A turn with no deadline: a table that was mid-hand when this version was
+            // deployed, or a path that moved the action without setting one. Give the
+            // seat its full time from now rather than timing it out immediately.
+            pokerGameService.startTurnClock(table.getId(), table.getTurnSeconds());
             return;
         }
 
-        if (Instant.now().isBefore(deadline.expiresAt())) {
+        if (Instant.now().isBefore(deadline)) {
             return;
         }
-
-        turnDeadlines.remove(table.getId());
 
         // Checking is free, so time out into a check rather than throwing away a hand
         // that costs nothing to keep. Facing a bet there is nothing to do but fold.

@@ -53,6 +53,24 @@ export class Game {
 	minRaiseAmount?: number;
 	lastRaiseAmount?: number;
 
+	/**
+	 * How long a seat at this table gets to act, in seconds.
+	 *
+	 * The full length of the turn timer bar. A property of the table rather than of the
+	 * client, so every screen watching the same seat draws the same bar.
+	 */
+	turnSeconds?: number;
+
+	/**
+	 * How much of that the seat on the clock has left, as of the moment the server sent
+	 * this state. Absent whenever nobody is being asked to act.
+	 *
+	 * The server counts the turn, not the client: each client used to start its own
+	 * countdown when it happened to hear the action had moved, so the same turn watched
+	 * on a phone and a laptop showed two different amounts of time left.
+	 */
+	turnSecondsRemaining?: number;
+
 	constructor() {
 		this.currentPot = 0;
 		this.players = [];

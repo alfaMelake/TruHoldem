@@ -1,5 +1,6 @@
 package com.truholdem.service;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -12,6 +13,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
@@ -48,6 +50,9 @@ public class PokerGameService {
     private final GameMetricsService metricsService;
     private final TablePresenceService presenceService;
 
+    /** How long a seat has to act. The same figure the table clock enforces. */
+    private final int turnSeconds;
+
     public PokerGameService(
             GameRepository gameRepository,
             HandEvaluator handEvaluator,
@@ -55,7 +60,8 @@ public class PokerGameService {
             PlayerStatisticsService playerStatisticsService,
             GameNotificationService notificationService,
             GameMetricsService metricsService,
-            TablePresenceService presenceService) {
+            TablePresenceService presenceService,
+            @Value("${app.table.turn-seconds:30}") int turnSeconds) {
         this.gameRepository = gameRepository;
         this.handEvaluator = handEvaluator;
         this.handHistoryService = handHistoryService;
@@ -63,6 +69,7 @@ public class PokerGameService {
         this.notificationService = notificationService;
         this.metricsService = metricsService;
         this.presenceService = presenceService;
+        this.turnSeconds = turnSeconds;
     }
 
     @CacheEvict(value = "games", key = "#gameId")
@@ -156,6 +163,47 @@ public class PokerGameService {
     // enough of them are seated. Every seat belongs to a signed-in account.
     // ------------------------------------------------------------------
 
+    /**
+     * Hands the action to a seat and starts its clock.
+     *
+     * <p>The one place the current seat changes, so that the deadline and the seat it
+     * belongs to can never disagree. The deadline is written onto the table rather than
+     * kept in the server's memory because every client has to be told the same one: a
+     * client that starts its own countdown when it hears the action moved is timing its
+     * own network round trip as much as the turn, which is why the same hand watched on
+     * two devices showed two different amounts of time left.
+     */
+    private void giveTurnTo(Game game, int playerIndex) {
+        game.setCurrentPlayerIndex(playerIndex);
+        game.setTurnEndsAt(Instant.now().plusSeconds(game.getTurnSeconds()));
+    }
+
+    /**
+     * Takes the clock off the table, for when nobody is being asked to act -- between
+     * hands, or at a table that has nobody left to act.
+     */
+    private void clearTurnClock(Game game) {
+        game.setTurnEndsAt(null);
+    }
+
+    /**
+     * Gives the seat currently on the clock its full time, starting now.
+     *
+     * <p>A repair, not part of normal play: the deadline is set when the action is
+     * handed to a seat. This covers a turn that somehow has none -- a table that was
+     * mid-hand when a version without deadlines was replaced -- where the alternative is
+     * a seat that is never timed out, or one timed out the instant it is noticed.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game startTurnClock(UUID gameId, int seconds) {
+        Game game = findGameById(gameId);
+        game.setTurnEndsAt(Instant.now().plusSeconds(seconds));
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
+    }
+
     /** Creates an empty table that players can sit down at. No cards are dealt. */
     public Game createTable(String name, int maxSeats, int smallBlind, int bigBlind) {
         if (maxSeats < MIN_SEATS_PER_TABLE || maxSeats > MAX_SEATS_PER_TABLE) {
@@ -172,6 +220,7 @@ public class PokerGameService {
         game.setSmallBlind(smallBlind);
         game.setBigBlind(bigBlind);
         game.setMinRaiseAmount(bigBlind);
+        game.setTurnSeconds(turnSeconds);
         game.setTableStatus(TableStatus.WAITING);
 
         Game saved = gameRepository.save(game);
@@ -596,7 +645,7 @@ public class PokerGameService {
         }
 
         Player firstToAct = activePlayers.get(firstToActPos);
-        game.setCurrentPlayerIndex(game.getPlayers().indexOf(firstToAct));
+        giveTurnTo(game, game.getPlayers().indexOf(firstToAct));
 
         logger.debug("Blinds posted: {} (SB: {}), {} (BB: {})",
                 sbPlayer.getName(), sbAmount, bbPlayer.getName(), bbAmount);
@@ -870,11 +919,13 @@ public class PokerGameService {
             Player nextPlayer = players.get(nextIndex);
 
             if (nextPlayer.canAct()) {
-                game.setCurrentPlayerIndex(nextIndex);
+                giveTurnTo(game, nextIndex);
                 return;
             }
         }
 
+        // Nobody left who can act, so nobody is on the clock.
+        clearTurnClock(game);
         logger.warn("No active players found to advance to");
     }
 
@@ -924,10 +975,12 @@ public class PokerGameService {
             int pos = (dealerPos + i) % players.size();
             Player player = players.get(pos);
             if (player.canAct()) {
-                game.setCurrentPlayerIndex(pos);
+                giveTurnTo(game, pos);
                 return;
             }
         }
+
+        clearTurnClock(game);
     }
 
     private void checkForAutoAdvance(Game game) {
@@ -1139,6 +1192,11 @@ public class PokerGameService {
         if (game.getTableStatus() == TableStatus.RUNNING) {
             game.setTableStatus(TableStatus.WAITING);
         }
+
+        // Nobody is being asked to act between hands. Leaving the last turn's deadline
+        // on the table is what had a timer draining away over the winner's seat while
+        // the result was being shown.
+        clearTurnClock(game);
     }
 
     private void awardPotToSingleWinner(Game game, Player winner) {

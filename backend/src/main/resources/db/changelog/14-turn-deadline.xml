@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        When the seat that is on the clock runs out of time.
+
+        The turn clock used to live only in the server's memory, and each client drew its
+        own bar from the moment it happened to hear that the action had moved. Two people
+        watching the same turn therefore saw two different amounts of time left, because
+        they were each timing a different thing. Putting the deadline on the table makes
+        it one fact everybody is told, rather than a guess each client makes.
+
+        Nullable: between hands, and at a table nobody is being asked to act at, there is
+        no turn and so no deadline.
+    -->
+    <changeSet id="add-turn-ends-at-to-games" author="truholdem">
+        <addColumn tableName="poker_games">
+            <column name="turn_ends_at" type="TIMESTAMP WITH TIME ZONE"/>
+        </addColumn>
+    </changeSet>
+
+    <!--
+        How long a seat at this table has to act. Kept per table, next to the blinds,
+        rather than read from server configuration at the moment a payload is built: it
+        is the denominator of the timer bar every client draws, so it has to be a
+        property of the table both of them are looking at. A table also keeps the rule it
+        was created under if the server default is later changed.
+    -->
+    <changeSet id="add-turn-seconds-to-games" author="truholdem">
+        <addColumn tableName="poker_games">
+            <column name="turn_seconds" type="integer" defaultValueNumeric="30">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

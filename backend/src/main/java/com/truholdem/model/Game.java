@@ -46,6 +46,9 @@ public class Game {
 
     public static final int DEFAULT_MAX_SEATS = 6;
 
+    /** Seconds to act, when a table is created without being told otherwise. */
+    public static final int DEFAULT_TURN_SECONDS = 30;
+
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
@@ -140,6 +143,27 @@ public class Game {
     private boolean isFinished;
 
     private int handNumber;
+
+    /**
+     * How long a seat here has to act.
+     *
+     * <p>Per table, alongside the blinds, because it is the length the timer bar on every
+     * client is drawn against -- so it has to be a property of the table they are all
+     * looking at rather than something each of them decides locally.
+     */
+    @Column(columnDefinition = "integer not null default " + DEFAULT_TURN_SECONDS)
+    private int turnSeconds = DEFAULT_TURN_SECONDS;
+
+    /**
+     * When the seat that is on the clock runs out of time, or null when nobody is being
+     * asked to act.
+     *
+     * <p>On the table rather than in the server's memory so that it is one fact everyone
+     * is told. Each client used to start its own countdown from the moment it happened to
+     * hear that the action had moved, so two people watching the same turn -- a phone and
+     * a laptop, say -- were timing two different things and showed two different numbers.
+     */
+    private Instant turnEndsAt;
 
     @OneToMany(mappedBy = "game", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     private List<SidePot> sidePots = new ArrayList<>();
@@ -284,6 +308,22 @@ public class Game {
 
     public void setCurrentPlayerIndex(int currentPlayerIndex) {
         this.currentPlayerIndex = currentPlayerIndex;
+    }
+
+    public int getTurnSeconds() {
+        return turnSeconds;
+    }
+
+    public void setTurnSeconds(int turnSeconds) {
+        this.turnSeconds = turnSeconds;
+    }
+
+    public Instant getTurnEndsAt() {
+        return turnEndsAt;
+    }
+
+    public void setTurnEndsAt(Instant turnEndsAt) {
+        this.turnEndsAt = turnEndsAt;
     }
 
     public int getCurrentBet() {
@@ -445,6 +485,7 @@ public class Game {
         this.lastRaiseAmount = bigBlind;
         this.minRaiseAmount = bigBlind;
         this.lastAggressorId = null;
+        this.turnEndsAt = null;
         this.handNumber++;
 
         // Advance button position with dead button logic

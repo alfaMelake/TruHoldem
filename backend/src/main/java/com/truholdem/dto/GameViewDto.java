@@ -6,6 +6,8 @@ import com.truholdem.model.GamePhase;
 import com.truholdem.model.Player;
 import com.truholdem.model.TableStatus;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -50,7 +52,9 @@ public record GameViewDto(
         boolean isFinished,
         int handNumber,
         int lastRaiseAmount,
-        int minRaiseAmount) {
+        int minRaiseAmount,
+        int turnSeconds,
+        Double turnSecondsRemaining) {
 
     /** How the viewer's own seats are identified when building a view. */
     private enum Ownership {
@@ -124,7 +128,30 @@ public record GameViewDto(
                 game.isFinished(),
                 game.getHandNumber(),
                 game.getLastRaiseAmount(),
-                game.getMinRaiseAmount());
+                game.getMinRaiseAmount(),
+                game.getTurnSeconds(),
+                turnSecondsRemaining(game));
+    }
+
+    /**
+     * How long the seat on the clock has left, or null when nobody is being asked to act.
+     *
+     * <p>Sent as a remaining duration rather than as the deadline itself, because a
+     * deadline has to be read against a clock and the client's clock is not the server's.
+     * A phone several seconds out of step with a laptop would draw a visibly different
+     * bar from the same timestamp; both can count down from the same number of seconds.
+     *
+     * <p>Computed as the payload is built, so it is current at the moment it is sent
+     * rather than at the moment the turn started.
+     */
+    private static Double turnSecondsRemaining(Game game) {
+        Instant endsAt = game.getTurnEndsAt();
+        if (endsAt == null) {
+            return null;
+        }
+
+        long remainingMillis = Duration.between(Instant.now(), endsAt).toMillis();
+        return Math.max(0, remainingMillis) / 1000.0;
     }
 
     /** Whether this seat belongs to the viewer, under the given ownership rule. */

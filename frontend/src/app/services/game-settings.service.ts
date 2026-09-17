@@ -17,9 +17,6 @@ export interface GameSettings {
   autoMuck: boolean;
   showPotOdds: boolean;
   confirmActions: boolean;
-
-  /** Seconds the hero has to act before the table acts for them. */
-  actionTimeLimit: number;
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
@@ -30,7 +27,6 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   autoMuck: true,
   showPotOdds: true,
   confirmActions: true,
-  actionTimeLimit: 30,
 };
 
 const STORAGE_KEY = 'truholdem_game_settings';
@@ -41,7 +37,6 @@ export class GameSettingsService {
 
   readonly settings = this._settings.asReadonly();
 
-  readonly actionTimeLimit = computed(() => this._settings().actionTimeLimit);
   readonly cardBackColor = computed(() => this._settings().cardBackColor);
   readonly tableColor = computed(() => this._settings().tableColor);
   readonly showCardAnimations = computed(() => this._settings().showCardAnimations);
@@ -74,24 +69,11 @@ export class GameSettingsService {
       }
 
       const parsed = JSON.parse(saved) as Partial<GameSettings>;
-      return {
-        ...DEFAULT_GAME_SETTINGS,
-        ...parsed,
-        // A <select> writes its option value as a string. Older saved settings, and any
-        // hand-edited value, would otherwise make the countdown arithmetic produce NaN.
-        actionTimeLimit: this.toTimeLimit(parsed.actionTimeLimit),
-      };
+      return { ...DEFAULT_GAME_SETTINGS, ...parsed };
     } catch {
       console.warn('Failed to load game settings');
       return { ...DEFAULT_GAME_SETTINGS };
     }
-  }
-
-  private toTimeLimit(value: unknown): number {
-    const seconds = Number(value);
-    return Number.isFinite(seconds) && seconds > 0
-      ? seconds
-      : DEFAULT_GAME_SETTINGS.actionTimeLimit;
   }
 
   private save(settings: GameSettings): void {

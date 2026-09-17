@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -28,9 +27,13 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <ul>
  *   <li><b>An open table page holds a WebSocket subscription to its table.</b> This is the
- *       signal that matters, because it is the truth: the socket exists exactly as long as
- *       the page does, and the server is told the moment it closes. It is also the only
- *       signal a browser cannot quietly take away -- see below.</li>
+ *       signal that leads, because it is the one a browser cannot quietly throttle away
+ *       -- see below. What it is emphatically <em>not</em> is proof that the page still
+ *       exists: a browser that is closed, killed, or carried out of signal does not
+ *       close its socket, and the server holds a connection nobody is reading until TCP
+ *       gives up on it hours later. So the subscription is only counted while the
+ *       session is still speaking -- STOMP heartbeats keep an idle one audible -- rather
+ *       than for as long as it is merely registered.</li>
  *   <li><b>An HTTP check-in</b>, as a fallback for a client whose socket is down but which
  *       is plainly still there.</li>
  * </ul>
@@ -57,17 +60,37 @@ public class TablePresenceService {
 
     private static final Logger logger = LoggerFactory.getLogger(TablePresenceService.class);
 
+    /**
+     * How long a WebSocket session may go without saying anything before it stops
+     * counting as somebody sitting at the table.
+     *
+     * <p>Several times the heartbeat interval the socket is configured for, so a few
+     * dropped or delayed beats are not read as a player who has left. Being generous
+     * here costs little: a seat is only freed when the HTTP check-in has gone quiet as
+     * well, and that has a far longer grace period of its own.
+     */
+    private static final Duration SOCKET_SILENCE_LIMIT = Duration.ofSeconds(45);
+
     /** Last HTTP check-in per seat, keyed by table and seat. */
     private final Map<UUID, Map<UUID, Instant>> lastSeenByTable = new ConcurrentHashMap<>();
 
-    /** Which table each live WebSocket session is watching, and as whom. */
+    /** Which table each live WebSocket session is watching, as whom, and when last heard. */
     private final Map<String, Watcher> watchersBySession = new ConcurrentHashMap<>();
 
-    /** Account names currently watching each table over a WebSocket. */
-    private final Map<UUID, Set<String>> watchersByTable = new ConcurrentHashMap<>();
+    /**
+     * One open table page: a STOMP session, the table it is watching, whose it is, and
+     * when a frame last arrived on it.
+     */
+    private record Watcher(UUID tableId, String username, Instant lastHeard) {
 
-    /** One open table page: a STOMP session, the table it is watching, and whose it is. */
-    private record Watcher(UUID tableId, String username) {}
+        Watcher heardNow() {
+            return new Watcher(tableId, username, Instant.now());
+        }
+
+        boolean isAudible(Instant now) {
+            return Duration.between(lastHeard, now).compareTo(SOCKET_SILENCE_LIMIT) < 0;
+        }
+    }
 
     // ------------------------------------------------------------------
     // WebSocket presence -- the signal that leads
@@ -81,42 +104,54 @@ public class TablePresenceService {
 
         // One socket watches one table; moving to another table replaces the old entry
         // rather than leaving this session counted as present at a table it has left.
-        stopWatching(sessionId);
-
-        watchersBySession.put(sessionId, new Watcher(tableId, username));
-        watchersByTable.computeIfAbsent(tableId, id -> ConcurrentHashMap.newKeySet()).add(username);
+        watchersBySession.put(sessionId, new Watcher(tableId, username, Instant.now()));
         logger.debug("{} is watching table {} on session {}", username, tableId, sessionId);
+    }
+
+    /**
+     * Records that a frame arrived on this session, so there is still something running
+     * at the other end of it.
+     *
+     * <p>Called for every frame, heartbeats included. A session nobody has heard from is
+     * one whose browser is, as far as anything here can tell, gone.
+     */
+    public void heard(String sessionId) {
+        if (sessionId == null) {
+            return;
+        }
+        watchersBySession.computeIfPresent(sessionId, (id, watcher) -> watcher.heardNow());
+    }
+
+    /**
+     * Backdates when a session was last heard from, so a test can have a socket fall
+     * silent without waiting out the real grace period.
+     */
+    void silenceForTesting(String sessionId, Duration silence) {
+        watchersBySession.computeIfPresent(sessionId, (id, watcher) ->
+                new Watcher(watcher.tableId(), watcher.username(), Instant.now().minus(silence)));
     }
 
     /** Forgets a socket, whether it closed or merely unsubscribed. */
     public void stopWatching(String sessionId) {
         Watcher watcher = watchersBySession.remove(sessionId);
-        if (watcher == null) {
-            return;
+        if (watcher != null) {
+            logger.debug("Session {} stopped watching table {}", sessionId, watcher.tableId());
         }
-
-        // Somebody may have the same table open in two windows, so this name is only
-        // really gone once no session is holding it.
-        boolean stillWatching = watchersBySession.values().stream()
-                .anyMatch(other -> other.tableId().equals(watcher.tableId())
-                        && other.username().equals(watcher.username()));
-
-        if (!stillWatching) {
-            Set<String> names = watchersByTable.get(watcher.tableId());
-            if (names != null) {
-                names.remove(watcher.username());
-                if (names.isEmpty()) {
-                    watchersByTable.remove(watcher.tableId());
-                }
-            }
-        }
-        logger.debug("Session {} stopped watching table {}", sessionId, watcher.tableId());
     }
 
-    /** Whether this account has a table open right now. */
+    /**
+     * Whether this account has a table open right now.
+     *
+     * <p>Answered by looking for a session that is both watching this table as them and
+     * has been heard from recently. Somebody may have the same table open in two
+     * windows, so one of them going quiet does not mean they have left.
+     */
     public boolean isWatching(UUID tableId, String username) {
-        Set<String> names = watchersByTable.get(tableId);
-        return names != null && names.contains(username);
+        Instant now = Instant.now();
+        return watchersBySession.values().stream()
+                .anyMatch(w -> w.tableId().equals(tableId)
+                        && w.username().equals(username)
+                        && w.isAudible(now));
     }
 
     // ------------------------------------------------------------------
@@ -160,7 +195,6 @@ public class TablePresenceService {
     /** Drops everything remembered about a table. */
     public void forgetTable(UUID tableId) {
         lastSeenByTable.remove(tableId);
-        watchersByTable.remove(tableId);
         watchersBySession.values().removeIf(w -> w.tableId().equals(tableId));
     }
 }

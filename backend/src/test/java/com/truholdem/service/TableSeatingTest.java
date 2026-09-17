@@ -55,6 +55,9 @@ class TableSeatingTest {
     @Mock
     private GameMetricsService metricsService;
 
+    /** The turn limit the service stamps onto each turn's deadline. */
+    private static final int TURN_SECONDS = 30;
+
     private PokerGameService pokerGameService;
 
     private final UUID aliceUser = UUID.randomUUID();
@@ -76,7 +79,8 @@ class TableSeatingTest {
                 playerStatisticsService,
                 notificationService,
                 metricsService,
-                new TablePresenceService());
+                new TablePresenceService(),
+                TURN_SECONDS);
 
         when(gameRepository.save(any(Game.class))).thenAnswer(invocation -> {
             Game game = invocation.getArgument(0);

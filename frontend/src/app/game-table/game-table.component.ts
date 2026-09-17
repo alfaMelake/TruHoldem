@@ -44,13 +44,13 @@ const HEARTBEAT_MS = 10_000;
 const NEXT_HAND_SECONDS = 5;
 
 /**
- * How often the turn bar is redrawn.
+ * How often the turn bar is redrawn between server updates.
  *
  * <p>Fine enough to look continuous against a matching CSS transition, and coarse
- * enough not to matter. Each tick recomputes the remaining time from a wall-clock
- * start rather than subtracting from the last value, so a bar drawn by a throttled
- * background tab catches up the moment the tab is in front again instead of finishing
- * however many seconds late the browser let it run.
+ * enough not to matter. Each tick recomputes the remaining time from the moment the
+ * server's figure arrived rather than subtracting from the last value, so a bar drawn
+ * by a throttled background tab catches up the instant the tab is in front again
+ * instead of finishing however many seconds late the browser let it run.
  */
 const TURN_TICK_MS = 200;
 
@@ -172,12 +172,14 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly revealingWinner = computed(() => this.isGameFinished());
 
   /**
-   * How much of the acting seat's clock is left, 1 down to 0.
+   * How much of the acting seat's clock is left, 1 down to 0, or null when no clock is
+   * running.
    *
-   * <p>Drives the width of the bar under that seat. 1 whenever no clock is running, so
-   * a bar that is about to appear is never caught mid-drain.
+   * <p>Drives the width of the bar under that seat. Interpolated between server
+   * updates, but always anchored to the last figure the server sent rather than to a
+   * count this client has been keeping of its own.
    */
-  private readonly _turnProgress = signal(1);
+  private readonly _turnProgress = signal<number | null>(null);
   readonly turnProgress = this._turnProgress.asReadonly();
 
   /**
@@ -218,31 +220,20 @@ export class GameTableComponent implements OnInit, OnDestroy {
   });
 
   /**
-   * Identity of the turn on the clock. A new value means a new decision, and so a
-   * clock that starts again from full.
+   * Draws the acting seat's clock.
    *
-   * <p>The hand and phase are part of it because the action can come back round to the
-   * same seat -- someone re-raised into them -- and that second decision gets its own
-   * full clock, exactly as the server gives it one.
-   */
-  private readonly turnKey = computed(() => {
-    const seatId = this.activeTurnPlayerId();
-    if (!seatId) return null;
-
-    const game = this.game();
-    return `${game?.handNumber ?? 0}:${game?.phase ?? ''}:${game?.currentBet ?? 0}:${seatId}`;
-  });
-
-  /**
-   * Drives the acting seat's clock.
-   *
-   * The clock restarts whenever the action moves and is torn down the moment there is
-   * no turn to time. It is a display of the server's clock, not a replacement for it:
-   * the server runs the authoritative deadline and acts for a player who has gone quiet.
+   * <p>Every state the server sends carries how long the seat on the clock has left, so
+   * this re-anchors to that figure each time one arrives rather than running a count of
+   * its own. That is what makes two screens agree: they are both reporting the same
+   * number from the same server, not each timing the turn from whenever they happened to
+   * hear about it. It remains a display of the server's clock and not a replacement for
+   * it -- the server holds the real deadline and acts for a player who has gone quiet.
    */
   private readonly turnClock = effect(() => {
-    const key = this.turnKey();
-    untracked(() => this.restartTurnTimer(key));
+    const game = this.game();
+    const remaining = game?.turnSecondsRemaining;
+    const total = game?.turnSeconds;
+    untracked(() => this.restartTurnTimer(remaining ?? null, total ?? null));
   });
 
   /** True once the server has told us which seat at this table is ours. */
@@ -685,42 +676,45 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
 
   /**
-   * Starts the clock for one particular turn, or clears it when there is none.
+   * Re-anchors the bar to what the server just said, or clears it when nobody is on the
+   * clock.
    *
-   * <p>Measured against a wall-clock start rather than counted down a tick at a time,
-   * so the bar shows how long the turn has actually been open. The previous version
-   * subtracted one per interval, which meant a tab the browser had throttled came back
-   * reading whatever it had managed to count rather than the real remaining time.
+   * <p>Between updates the bar is interpolated from the moment that figure arrived, so
+   * it keeps moving without the client having to guess when the turn began. Measuring
+   * elapsed time rather than counting ticks also means a tab the browser has throttled
+   * comes back showing the real remaining time instead of however far it got.
    *
    * <p>Running out here only empties the bar. Acting as well would send a second action
    * for a turn the server has already timed out and closed -- and it would not cover the
    * case that matters most, a player whose browser is gone.
    */
-  private restartTurnTimer(turnKey: string | null): void {
+  private restartTurnTimer(remainingSeconds: number | null, totalSeconds: number | null): void {
     if (this.turnTimer) {
       clearInterval(this.turnTimer);
       this.turnTimer = null;
     }
 
-    const limit = this.gameSettings.actionTimeLimit();
-    if (!turnKey || !limit || limit <= 0) {
-      this._turnProgress.set(1);
+    if (remainingSeconds === null || !totalSeconds || totalSeconds <= 0) {
+      this._turnProgress.set(null);
       return;
     }
 
-    const limitMs = limit * 1000;
-    const startedAt = Date.now();
-    this._turnProgress.set(1);
+    const totalMs = totalSeconds * 1000;
+    const remainingMs = Math.max(0, remainingSeconds * 1000);
+    const anchoredAt = Date.now();
 
-    this.turnTimer = setInterval(() => {
-      const remaining = Math.max(0, limitMs - (Date.now() - startedAt));
-      this._turnProgress.set(remaining / limitMs);
+    const draw = () => {
+      const left = Math.max(0, remainingMs - (Date.now() - anchoredAt));
+      this._turnProgress.set(left / totalMs);
 
-      if (remaining <= 0 && this.turnTimer) {
+      if (left <= 0 && this.turnTimer) {
         clearInterval(this.turnTimer);
         this.turnTimer = null;
       }
-    }, TURN_TICK_MS);
+    };
+
+    draw();
+    this.turnTimer = setInterval(draw, TURN_TICK_MS);
   }
 
   private clearTimers(): void {
@@ -732,7 +726,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
       clearInterval(this.nextHandTimer);
       this.nextHandTimer = null;
     }
-    this._turnProgress.set(1);
+    this._turnProgress.set(null);
     this._nextHandIn.set(null);
   }
 

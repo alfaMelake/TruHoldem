@@ -151,23 +151,16 @@ import {
       <section class="settings-section" data-cy="timing-settings-section">
         <h3 data-cy="timing-section-title">⏱️ Timing</h3>
 
-        <div class="setting-item" data-cy="time-limit-item">
-          <label>
-            <span>Action Time Limit</span>
-            <select [(ngModel)]="gameSettings.actionTimeLimit" (change)="saveSettings()" data-cy="time-limit-select" aria-label="Action time limit">
-              <option [ngValue]="15">15 seconds</option>
-              <option [ngValue]="30">30 seconds</option>
-              <option [ngValue]="45">45 seconds</option>
-              <option [ngValue]="60">60 seconds</option>
-              <option [ngValue]="0">No limit</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="setting-item" *ngIf="gameSettings.actionTimeLimit > 0" data-cy="timeout-behaviour-item">
+        <!-- Not a choice to offer here. The clock belongs to the table, the same way
+             the blinds do: everyone sitting at it plays to one limit, and the server is
+             what enforces it. This used to be a picker that only changed how fast the
+             bar on this screen emptied, which told you nothing about when you would
+             actually be timed out. -->
+        <div class="setting-item" data-cy="timeout-behaviour-item">
           <span class="setting-hint" data-cy="timeout-behaviour-hint">
-            When the clock runs out your hand is checked if there is nothing to call, and
-            folded if there is a bet to answer.
+            Each table sets its own time to act, and the countdown you see is the
+            table's. When it runs out your hand is checked if there is nothing to call,
+            and folded if there is a bet to answer.
           </span>
         </div>
       </section>
@@ -525,7 +518,6 @@ export class SettingsComponent implements OnInit, OnDestroy {
   saveSettings(): void {
     // A <select> binds its option value as a string, so the time limit is coerced before
     // it reaches anything that does arithmetic with it.
-    this.gameSettings.actionTimeLimit = Number(this.gameSettings.actionTimeLimit);
     this.gameSettingsService.update(this.gameSettings);
   }
 
