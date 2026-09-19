@@ -5,6 +5,7 @@
     "ng": "ng",
     "start": "npx serve -s dist/texas-holdem-frontend",
     "dev": "ng serve --proxy-config proxy.conf.js",
+    "dev:remote": "ng serve --proxy-config proxy.remote.js",
     "build": "ng build --configuration=production",
     "build:prod": "ng build --configuration=production",
     "watch": "ng build --watch --configuration=development",
