@@ -2,7 +2,6 @@
   <div class="auth-card" data-cy="login-card">
     <div class="auth-header" data-cy="login-header">
       <h1 class="auth-title" data-cy="login-title">
-        <i class="fas fa-spade-suit"></i>
         TruHoldem
       </h1>
       <p class="auth-subtitle" data-cy="login-subtitle">Sign in to your account</p>
@@ -12,7 +11,6 @@
       <div class="form-group" data-cy="username-group">
         <label for="username" class="form-label">Username or Email</label>
         <div class="input-group">
-          <i class="fas fa-user input-icon"></i>
           <input
             type="text"
             id="username"
@@ -32,7 +30,6 @@
       <div class="form-group" data-cy="password-group">
         <label for="password" class="form-label">Password</label>
         <div class="input-group">
-          <i class="fas fa-lock input-icon"></i>
           <input
             [type]="showPassword ? 'text' : 'password'"
             id="password"
@@ -50,7 +47,7 @@
             data-cy="toggle-password-btn"
             aria-label="Toggle password visibility"
           >
-            <i [class]="showPassword ? 'fas fa-eye-slash' : 'fas fa-eye'"></i>
+            <app-icon [name]="showPassword ? 'eye-off' : 'eye'" [size]="16" />
           </button>
         </div>
         <div *ngIf="loginForm.get('password')?.invalid && loginForm.get('password')?.touched" class="error-message" data-cy="password-error" role="alert">
@@ -70,16 +67,14 @@
       <button
         type="submit"
         class="auth-button primary"
+        [class.is-loading]="isLoading"
         [disabled]="loginForm.invalid || isLoading"
         data-cy="login-submit-btn"
       >
-        <span *ngIf="!isLoading" class="button-text" data-cy="login-btn-text">
-          <i class="fas fa-sign-in-alt"></i>
-          Sign In
-        </span>
-        <span *ngIf="isLoading" class="loading-spinner" data-cy="login-loading">
-          <i class="fas fa-spinner fa-spin"></i>
-          Signing in...
+        <span *ngIf="!isLoading" class="button-text" data-cy="login-btn-text">Sign in</span>
+        <span *ngIf="isLoading" class="button-loading" data-cy="login-loading">
+          <span class="button-spinner" aria-hidden="true"></span>
+          Signing in…
         </span>
       </button>
     </form>

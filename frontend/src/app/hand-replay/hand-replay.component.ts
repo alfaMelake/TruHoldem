@@ -9,6 +9,7 @@ import {
   effect
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { IconComponent } from '../shared/icon/icon.component';
 import { FormsModule } from '@angular/forms';
 import { Subject, interval, Subscription } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
@@ -46,12 +47,10 @@ interface PlayerAtStep {
 @Component({
   selector: 'app-hand-replay',
   standalone: true,
-  imports: [
-    CommonModule, 
+  imports: [CommonModule, 
     FormsModule,
     EquityDisplayComponent,
-    ActionAnalysisComponent
-  ],
+    ActionAnalysisComponent, IconComponent],
   templateUrl: './hand-replay.component.html',
   styleUrls: ['./hand-replay.component.scss'],
   animations: [

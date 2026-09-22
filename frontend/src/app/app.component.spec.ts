@@ -155,18 +155,24 @@ describe('AppComponent', () => {
       expect(nav.querySelector('[data-cy=logout-btn]')).toBeNull();
     });
 
+    // Sign-out now lives in the account menu rather than directly in the bar, so
+    // it exists only once that menu is open.
     it('names the signed-in account and offers a way out', () => {
       currentUserSubject.next(signedInAs('tame'));
       fixture.detectChanges();
 
       const nav: HTMLElement = fixture.nativeElement;
       expect(nav.querySelector('[data-cy=nav-username]')?.textContent?.trim()).toBe('tame');
-      expect(nav.querySelector('[data-cy=logout-btn]')).toBeTruthy();
       expect(nav.querySelector('[data-cy=login-link]')).toBeNull();
+
+      component.toggleAccountMenu();
+      fixture.detectChanges();
+      expect(nav.querySelector('[data-cy=logout-btn]')).toBeTruthy();
     });
 
     it('signs out when the button is pressed', () => {
       currentUserSubject.next(signedInAs('tame'));
+      component.toggleAccountMenu();
       fixture.detectChanges();
 
       const button: HTMLButtonElement | null =

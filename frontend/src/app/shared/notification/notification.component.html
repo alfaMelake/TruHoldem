@@ -1,8 +1,8 @@
-<div class="notification-container">
-  <div 
+<div class="notification-container" role="region" aria-label="Notifications">
+  <div
     *ngFor="let error of errors$ | async; trackBy: trackByErrorId"
     class="notification"
-    [class]="'notification--' + error.type"
+    [class]="'notification notification--' + error.type"
     [@slideInOut]
     (click)="dismissError(error.id)"
     (keyup.enter)="dismissError(error.id)"
@@ -12,9 +12,9 @@
     [attr.aria-label]="'Dismiss ' + error.type + ' notification: ' + error.message"
   >
     <div class="notification__icon">
-      <i [class]="getIconClass(error.type)"></i>
+      <app-icon [name]="getIconClass(error.type)" [size]="18" />
     </div>
-    
+
     <div class="notification__content">
       <div class="notification__message">
         {{ error.message }}
@@ -23,21 +23,21 @@
         {{ error.details }}
       </div>
       <div class="notification__timestamp">
-        {{ error.timestamp | date:'short' }}
+        {{ error.timestamp | date:'shortTime' }}
       </div>
     </div>
-    
-    <button 
+
+    <button
       *ngIf="error.dismissible"
       class="notification__close"
       (click)="dismissError(error.id); $event.stopPropagation()"
       aria-label="Dismiss notification"
     >
-      <i class="fas fa-times"></i>
+      <app-icon name="close" [size]="15" />
     </button>
-    
+
     <!-- Progress bar for auto-dismiss -->
-    <div 
+    <div
       *ngIf="error.type === 'success' || error.type === 'info'"
       class="notification__progress"
       [style.animation-duration]="getAutoDismissTime(error.type) + 'ms'"

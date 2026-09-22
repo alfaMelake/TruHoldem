@@ -1,0 +1,184 @@
+// Button system. Supersedes the Bootstrap classes the app used to borrow
+// (btn-primary / btn-secondary / btn-danger / btn-outline-*), so existing
+// markup keeps working against the new palette without being rewritten.
+
+%btn-base {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  // 40px tall at the default font size: comfortably past the 44px touch target
+  // once the table's action bar scales it up, and compact enough for a toolbar.
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+
+  &:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  &:disabled,
+  &[aria-disabled='true'] {
+    opacity: 0.4;
+    cursor: not-allowed;
+    transform: none;
+  }
+}
+
+.btn,
+.btn-primary,
+.btn-secondary,
+.btn-danger,
+.btn-quiet,
+.btn-ghost,
+.btn-success {
+  @extend %btn-base;
+}
+
+// Primary: solid gold with dark ink. The single highest-intent action on a
+// screen -- join table, sit down, raise, confirm.
+.btn-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-sm);
+
+  &:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+
+  &:active:not(:disabled) {
+    background: var(--accent-active);
+  }
+}
+
+// Secondary: elevated dark surface. Everything that is a real action but not
+// the one being recommended.
+.btn-secondary,
+.btn-outline-secondary {
+  background: var(--bg-raised);
+  border-color: var(--border-muted);
+  color: var(--text-primary);
+
+  &:hover:not(:disabled) {
+    background: var(--fill-strong);
+    border-color: var(--border-strong);
+  }
+}
+
+// Danger: restrained. Red reads as a warning, not as a call to action, so it
+// stays outlined until hover rather than shouting from a solid fill.
+.btn-danger {
+  background: var(--danger-dim);
+  border-color: rgb(229 72 77 / 35%);
+  color: var(--danger-hover);
+
+  &:hover:not(:disabled) {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #fff;
+  }
+}
+
+.btn-success {
+  background: var(--success-dim);
+  border-color: rgb(48 164 108 / 35%);
+  color: var(--success);
+
+  &:hover:not(:disabled) {
+    background: var(--success);
+    color: #fff;
+  }
+}
+
+// Quiet / ghost: transparent until touched. Destructive-adjacent or tertiary
+// controls that should not compete for attention.
+.btn-quiet,
+.btn-ghost,
+.btn-link {
+  background: transparent;
+  color: var(--text-secondary);
+
+  &:hover:not(:disabled) {
+    background: var(--fill-subtle);
+    color: var(--text-primary);
+  }
+}
+
+// Not part of the %btn-base group, so it has to clear the UA button chrome
+// itself -- without this a <button class="btn-link"> renders with the browser's
+// default border and sits in a visible box.
+.btn-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-weight: var(--weight-medium);
+  color: var(--accent);
+
+  &:hover:not(:disabled) {
+    background: none;
+    color: var(--accent-hover);
+    text-decoration: underline;
+  }
+}
+
+// ------------------------------------------------------------------ sizes --
+.btn-sm {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.btn-lg {
+  min-height: 48px;
+  padding: 0 var(--space-6);
+  font-size: var(--text-md);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+// Icon-only control. Square, and always paired with an aria-label since there
+// is no text for a screen reader to read.
+.btn-icon {
+  @extend %btn-base;
+
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-md);
+
+  &:hover:not(:disabled) {
+    background: var(--fill-muted);
+    color: var(--text-primary);
+  }
+
+  &.is-active {
+    background: var(--accent-dim);
+    color: var(--accent);
+  }
+
+  svg {
+    width: 18px;
+    height: 18px;
+  }
+}

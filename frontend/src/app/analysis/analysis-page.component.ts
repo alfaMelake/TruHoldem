@@ -1,16 +1,15 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { IconComponent } from '../shared/icon/icon.component';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
 @Component({
   selector: 'app-analysis-page',
   standalone: true,
-  imports: [
-    CommonModule,
+  imports: [CommonModule,
     RouterLink,
     RouterLinkActive,
-    RouterOutlet
-  ],
+    RouterOutlet, IconComponent],
   template: `
     <div class="analysis-page">
       <!-- Navigation Tabs -->
@@ -21,7 +20,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
           [routerLinkActiveOptions]="{ exact: true }"
           role="tab"
           class="nav-tab">
-          <span class="tab-icon">📊</span>
+          <app-icon class="tab-icon" name="chart" [size]="16" />
           Equity Calculator
         </a>
         <a 
@@ -29,7 +28,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
           routerLinkActive="active"
           role="tab"
           class="nav-tab">
-          <span class="tab-icon">🎯</span>
+          <app-icon class="tab-icon" name="cards" [size]="16" />
           Range Builder
         </a>
         <a 
@@ -37,7 +36,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
           routerLinkActive="active"
           role="tab"
           class="nav-tab">
-          <span class="tab-icon">🧪</span>
+          <app-icon class="tab-icon" name="chip" [size]="16" />
           Scenarios
         </a>
       </nav>
@@ -68,10 +67,12 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
     </div>
   `,
   styles: [`
+    /* The shell paints the page; a second full-height background inside it
+       showed as a panel edge partway down the screen. */
     .analysis-page {
-      min-height: 100vh;
-      background: var(--bg-primary, #0f0f1a);
-      padding: 1rem;
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: var(--space-5) var(--space-5) var(--space-10);
     }
 
     .analysis-nav {

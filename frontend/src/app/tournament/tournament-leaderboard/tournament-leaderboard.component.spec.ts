@@ -97,9 +97,9 @@ describe('TournamentLeaderboardComponent', () => {
       ]);
 
       const items = fixture.nativeElement.querySelectorAll('.player-row');
-      expect(items[0].querySelector('.rank').textContent).toContain('🥇');
-      expect(items[1].querySelector('.rank').textContent).toContain('🥈');
-      expect(items[2].querySelector('.rank').textContent).toContain('🥉');
+      expect(items[0].querySelector('.rank').textContent.trim()).toBe('1');
+      expect(items[1].querySelector('.rank').textContent.trim()).toBe('2');
+      expect(items[2].querySelector('.rank').textContent.trim()).toBe('3');
     });
 
     it('should exclude eliminated players from active ranking', () => {
@@ -139,7 +139,7 @@ describe('TournamentLeaderboardComponent', () => {
       expect(content).toContain('12,345');
     });
 
-    it('should show rank icons for top 3', () => {
+    it('should number the top three placings', () => {
       setPlayers([
         createMockPlayer({ id: 'p1', chips: 30000 }),
         createMockPlayer({ id: 'p2', chips: 20000 }),
@@ -148,9 +148,9 @@ describe('TournamentLeaderboardComponent', () => {
       ]);
 
       const items = fixture.nativeElement.querySelectorAll('.player-row');
-      expect(items[0].querySelector('.rank').textContent).toContain('🥇');
-      expect(items[1].querySelector('.rank').textContent).toContain('🥈');
-      expect(items[2].querySelector('.rank').textContent).toContain('🥉');
+      expect(items[0].querySelector('.rank').textContent.trim()).toBe('1');
+      expect(items[1].querySelector('.rank').textContent.trim()).toBe('2');
+      expect(items[2].querySelector('.rank').textContent.trim()).toBe('3');
     });
 
     it('should highlight current player with "You" badge', () => {

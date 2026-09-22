@@ -90,10 +90,10 @@ describe('AnalysisPageComponent', () => {
       const icons = fixture.nativeElement.querySelectorAll('.tab-icon');
       expect(icons.length).toBe(3);
 
-      const iconTexts = Array.from<Element>(icons).map((icon) => icon.textContent);
-      expect(iconTexts).toContain('📊');
-      expect(iconTexts).toContain('🎯');
-      expect(iconTexts).toContain('🧪');
+      // Tabs used to be labelled with emoji; they now render inline SVG, so
+      // each one is checked for a drawn glyph rather than for a character.
+      const drawn = Array.from<Element>(icons).map((icon) => icon.querySelector('svg'));
+      expect(drawn.every((svg) => svg !== null)).toBe(true);
     });
 
     it('should have role="tab" on each tab', () => {

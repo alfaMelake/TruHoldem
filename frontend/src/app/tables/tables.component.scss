@@ -1,308 +1,683 @@
-// Poker room styling. Dark felt-and-brass palette so the lobby reads as part of the
-// same product as the table itself rather than a generic admin list.
+// The poker room, laid out as a dense table browser rather than a card grid:
+// a player scans this list down a column -- stakes, seats, players -- and a
+// grid of cards makes that comparison impossible.
+
 :host {
-  --panel: rgba(255, 255, 255, 0.04);
-  --panel-border: rgba(255, 255, 255, 0.09);
-  --gold: #d4af37;
-  --gold-dim: #9c8028;
-  --text: #f2efe6;
-  --text-muted: #9aa79f;
-  --live: #4ade80;
-  --danger: #f87171;
+  display: block;
 }
 
-.poker-room {
-  min-height: 100%;
-  padding: 2rem clamp(1rem, 4vw, 3rem) 4rem;
-  color: var(--text);
-  background:
-    radial-gradient(ellipse at 50% 0%, #17402e 0%, transparent 60%),
-    linear-gradient(180deg, #0c241a 0%, #071510 100%);
+.lobby {
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-5) var(--space-10);
+
+  // The room is read at a glance rather than line by line, so everything in it
+  // carries weight. Declared once and inherited rather than applied through a
+  // list of element selectors, which would have out-specified the per-value
+  // rules below and flattened the emphasis back out. Form controls inherit it
+  // too, because the base stylesheet gives them `font: inherit`.
+  font-weight: var(--weight-semibold);
 }
 
-.room-header {
+// ------------------------------------------------------------- room strip --
+.room-strip {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-  margin-bottom: 1.75rem;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-1);
+}
 
-  h1 {
-    margin: 0;
-    font-size: clamp(1.6rem, 3vw, 2.2rem);
-    letter-spacing: 0.02em;
+.room-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+
+  span {
+    color: var(--text-secondary);
+    font-weight: var(--weight-semibold);
   }
 }
 
-.subtitle {
-  margin: 0.35rem 0 0;
-  color: var(--text-muted);
+// Where a jackpot or promotion would sit. Left genuinely empty rather than
+// outlined: nothing in the backend produces a jackpot, and both a figure and a
+// dashed placeholder would be read as something that is coming.
+.promo-slot {
+  margin-left: auto;
 }
 
+// -------------------------------------------------------------- game tabs --
+// The tabs and the filter bar are one unit: a raised strip carrying the tabs,
+// and a recessed bar of controls directly beneath it with no gap between them.
+.game-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0 var(--space-2);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-bottom: 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
+.game-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: transparent;
+  border: 0;
+  // Drawn as a box-shadow rather than a border so the tab's height does not
+  // change between its active and inactive states.
+  box-shadow: inset 0 -2px 0 transparent;
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+
+  app-icon {
+    color: var(--text-secondary);
+  }
+
+  &:hover:not(.is-disabled) {
+    color: #fff;
+
+    app-icon {
+      color: var(--text-primary);
+    }
+  }
+
+  &.is-active {
+    box-shadow: inset 0 -2px 0 var(--accent);
+    color: #fff;
+    font-weight: var(--weight-semibold);
+
+    app-icon {
+      color: var(--accent);
+    }
+  }
+
+  // Variants the server does not run. Dimmed and inert rather than carrying a
+  // badge, which is closer to the reference and stops the row overflowing.
+  &.is-disabled {
+    color: var(--text-muted);
+    cursor: not-allowed;
+
+    app-icon {
+      color: var(--text-faint);
+    }
+  }
+}
+
+.new-table-btn {
+  margin-left: auto;
+  flex: none;
+}
+
+// Only rendered in place of the in-row button on narrow screens.
+.mobile-create {
+  display: none;
+}
+
+// ----------------------------------------------------------------- alert --
 .alert {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-  margin-bottom: 1.25rem;
-  padding: 0.75rem 1rem;
-  border-radius: 8px;
-  border: 1px solid rgba(248, 113, 113, 0.4);
-  background: rgba(248, 113, 113, 0.12);
-  color: #fecaca;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--danger-dim);
+  border: 1px solid rgb(229 72 77 / 30%);
+  border-radius: var(--radius-md);
+  color: var(--danger-hover);
 }
 
-.create-panel {
-  margin-bottom: 1.5rem;
-  padding: 1.25rem;
-  border-radius: 12px;
-  border: 1px solid var(--panel-border);
-  background: var(--panel);
+.alert-text {
+  flex: 1;
+  font-size: var(--text-base);
+}
 
-  h2 {
-    margin: 0 0 1rem;
-    font-size: 1.1rem;
-    color: var(--gold);
-  }
+// ----------------------------------------------------------- create panel --
+.create-panel {
+  margin-bottom: var(--space-3);
+  padding: var(--space-5);
+}
+
+.create-title {
+  margin-bottom: var(--space-4);
+  font-size: var(--text-md);
 }
 
 .create-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 0.9rem;
-  margin-bottom: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
 }
 
-label {
+// ------------------------------------------------------------ filter bar --
+// Joined to the tab strip above it: no gap, no repeated top border, and only
+// the lower corners rounded.
+.filter-bar {
   display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  font-size: 0.85rem;
-  color: var(--text-muted);
-}
-
-input,
-select {
-  padding: 0.55rem 0.7rem;
-  border-radius: 8px;
-  border: 1px solid var(--panel-border);
-  background: rgba(0, 0, 0, 0.35);
-  color: var(--text);
-  font-size: 0.95rem;
-
-  &:focus {
-    outline: 2px solid var(--gold-dim);
-    outline-offset: 1px;
-  }
-}
-
-.buyin-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 1rem;
   flex-wrap: wrap;
-  margin-bottom: 1.5rem;
-
-  label {
-    max-width: 180px;
-  }
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 
-.seat-as {
-  padding-bottom: 0.55rem;
-  color: var(--text-muted);
-  font-size: 0.9rem;
-
-  strong {
-    color: var(--text);
-  }
-}
-
-.table-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 1.1rem;
-}
-
-.table-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-  padding: 1.1rem 1.2rem 1.2rem;
-  border-radius: 14px;
-  border: 1px solid var(--panel-border);
-  background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  transition: transform 0.15s ease, border-color 0.15s ease;
-
-  &:hover {
-    transform: translateY(-2px);
-    border-color: var(--gold-dim);
-  }
-
-  &.running {
-    border-left: 3px solid var(--live);
-  }
-}
-
-.card-top {
+// Search sits at a settled width rather than absorbing the row's slack: as a
+// greedy flex item it stretched to twice the width of the controls beside it
+// and unbalanced the bar.
+.search-field {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-
-  h3 {
-    margin: 0;
-    font-size: 1.05rem;
-  }
-}
-
-.status-pill {
-  padding: 0.15rem 0.6rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  background: rgba(255, 255, 255, 0.08);
+  flex: 0 1 300px;
+  min-width: 180px;
   color: var(--text-muted);
 
-  &.live {
-    background: rgba(74, 222, 128, 0.16);
-    color: var(--live);
+  // The magnifier trails the field, so the placeholder starts at the same left
+  // edge as every other control's label in the row.
+  app-icon {
+    position: absolute;
+    right: var(--space-3);
+    pointer-events: none;
+  }
+
+  input {
+    min-height: 36px;
+    padding-right: calc(var(--space-3) * 2 + 15px);
+    // Fields sit a shade lighter than the bar they are on. The global default
+    // is an inset fill, which is darker and made them disappear into it.
+    background: var(--bg-surface);
+    border-color: var(--border-subtle);
+    border-radius: var(--radius-sm);
   }
 }
 
-.stats {
-  display: flex;
-  gap: 1.25rem;
-  margin: 0;
+// Same height, fill and corner as the search field, so the row reads as one
+// control strip rather than three unrelated widgets.
+.filter-select {
+  width: auto;
+  min-width: 150px;
+  min-height: 36px;
+  background-color: var(--bg-surface);
+  border-color: var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
 
-  dt {
-    font-size: 0.7rem;
+// Switch, matching the one in Settings so the app has a single toggle.
+.switch-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+
+  input {
+    position: absolute;
+    width: 0;
+    height: 0;
+    opacity: 0;
+  }
+}
+
+.switch {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  flex: none;
+  background: var(--fill-strong);
+  border-radius: var(--radius-pill);
+  transition: background var(--duration-fast) var(--ease-out);
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 13px;
+    height: 13px;
+    background: var(--text-secondary);
+    border-radius: 50%;
+    transition:
+      transform var(--duration-fast) var(--ease-out),
+      background var(--duration-fast) var(--ease-out);
+  }
+}
+
+.switch-field input:checked + .switch {
+  background: var(--success);
+
+  &::after {
+    background: #fff;
+    transform: translateX(15px);
+  }
+}
+
+.switch-field input:focus-visible + .switch {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+// --------------------------------------------------------------- buy-in --
+.buyin-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.buyin-label {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.buyin-field {
+  display: flex;
+  align-items: center;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+
+  &:focus-within {
+    border-color: var(--accent);
+  }
+
+  input {
+    width: 84px;
+    min-height: 32px;
+    padding: 0 var(--space-1);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    text-align: center;
+    font-weight: var(--weight-semibold);
+
+    &:focus {
+      box-shadow: none;
+    }
+  }
+}
+
+.buyin-step {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--fill-muted);
+    color: var(--text-primary);
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+}
+
+// ----------------------------------------------------------- table list --
+.table-wrap {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.lobby-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.lobby-table thead th {
+  padding: 0;
+  background: var(--bg-inset);
+  text-align: left;
+  font-weight: var(--weight-semibold);
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    width: 100%;
+    min-height: 40px;
+    padding: 0 var(--space-4);
+    background: transparent;
+    border: 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    text-align: left;
     text-transform: uppercase;
     letter-spacing: 0.05em;
+    cursor: pointer;
+    transition: color var(--duration-fast) var(--ease-out);
+
+    &:hover {
+      color: var(--text-primary);
+    }
+
+    &.is-sorted {
+      color: var(--text-primary);
+    }
+  }
+
+  // Columns with no control still need the header's padding and metrics.
+  &.col-game,
+  &.col-action {
+    padding: 0 var(--space-4);
     color: var(--text-muted);
-  }
-
-  dd {
-    margin: 0.15rem 0 0;
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    line-height: 40px;
   }
 }
 
-// Seat dots give an at-a-glance read of how full a table is.
-.seats {
-  display: flex;
-  gap: 0.3rem;
+.sort-arrow {
+  color: var(--accent);
 }
 
-.seat {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1px solid var(--panel-border);
-  background: rgba(0, 0, 0, 0.3);
+// Fixed layout: the columns must not jump as the list re-sorts or repolls.
+.col-name { width: 22%; }
+.col-game { width: 13%; }
+.col-stakes { width: 12%; }
+.col-type { width: 13%; }
+.col-buyin { width: 16%; }
+.col-players { width: 10%; }
+.col-action { width: 14%; }
 
-  &.taken {
-    background: var(--gold);
-    border-color: var(--gold);
+.table-row {
+  border-top: 1px solid var(--border-subtle);
+  transition: background var(--duration-fast) var(--ease-out);
+
+  &:hover {
+    background: var(--bg-elevated);
   }
+
+  td {
+    padding: var(--space-2) var(--space-4);
+    font-size: var(--text-base);
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  // A running table gets a thin live marker on its leading edge.
+  &.is-live td:first-child {
+    box-shadow: inset 3px 0 0 var(--success);
+  }
+
+  &.is-seated td:first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+}
+
+.row-name {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.you-badge {
+  margin-left: var(--space-2);
+  padding: 1px var(--space-1);
+  background: var(--accent-dim);
+  border-radius: var(--radius-xs);
+  color: var(--accent);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+}
+
+.stakes {
+  color: #fff;
+  font-weight: var(--weight-bold);
+}
+
+.type-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  background: var(--fill-muted);
+  border-radius: var(--radius-xs);
+  color: var(--text-primary);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-bold);
+}
+
+.type-note {
+  margin-left: var(--space-2);
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+.col-buyin {
+  color: #fff;
+  font-weight: var(--weight-bold);
 }
 
 .players {
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.players-max {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+.col-action {
+  text-align: right;
   white-space: nowrap;
 }
 
-.muted {
-  color: var(--text-muted);
+.join-btn {
+  min-width: 96px;
 }
 
-.empty {
-  padding: 3rem 1rem;
-  text-align: center;
-  color: var(--text-muted);
-  border: 1px dashed var(--panel-border);
-  border-radius: 12px;
-
-  p {
-    margin: 0.25rem 0;
-  }
-}
-
-.btn-primary,
-.btn-secondary,
-.btn-danger {
-  padding: 0.6rem 1.1rem;
-  border-radius: 9px;
-  border: none;
-  font-size: 0.92rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: filter 0.15s ease;
-
-  &:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  &:not(:disabled):hover {
-    filter: brightness(1.1);
-  }
-}
-
-.btn-primary {
-  background: linear-gradient(180deg, var(--gold) 0%, var(--gold-dim) 100%);
-  color: #1a1405;
-}
-
-.btn-secondary {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text);
-  border: 1px solid var(--panel-border);
-}
-
-.btn-danger {
-  background: #b3382f;
-  color: #fff;
-}
-
-// Removing a table is the one destructive thing in the room, so its first press is
-// deliberately the quietest control on the card -- the loud one is the confirmation.
-.btn-quiet {
-  padding: 0.6rem 0.9rem;
-  border: none;
-  border-radius: 9px;
-  background: none;
-  color: var(--text);
-  font-size: 0.85rem;
-  font-weight: 600;
-  opacity: 0.6;
-  cursor: pointer;
-  transition: opacity 0.15s ease;
+.row-remove {
+  width: 28px;
+  min-height: 28px;
+  margin-left: var(--space-1);
+  color: var(--text-faint);
+  vertical-align: middle;
 
   &:hover {
-    opacity: 1;
+    background: var(--danger-dim);
+    color: var(--danger-hover);
   }
 }
 
-.card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
+.confirm-remove {
+  display: inline-flex;
+  gap: var(--space-1);
+}
 
-  // The seat button is the point of the card; Remove takes only the room it needs.
-  .btn-primary,
-  .btn-secondary {
-    flex: 1 1 auto;
+.skeleton-row {
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+
+  &:first-child {
+    border-top: 0;
+  }
+}
+
+// ------------------------------------------------------------ responsive --
+@media (width <= 1100px) {
+  .buyin-control {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+// Below this the seven columns stop fitting, so each table becomes a stacked
+// record with its values labelled. The same rows, not a different screen.
+@media (width <= 860px) {
+  .lobby {
+    padding: var(--space-3) var(--space-3) var(--space-8);
+  }
+
+  .promo-slot {
+    display: none;
+  }
+
+  // The tabs scroll sideways on their own. The create button leaves the row
+  // entirely: inside a horizontal scroller its `margin-left: auto` measured
+  // against the scroll width rather than the viewport, which pushed the whole
+  // page wider than the screen.
+  .game-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .new-table-btn {
+    display: none;
+  }
+
+  .mobile-create {
+    display: flex;
+    width: 100%;
+    margin-bottom: var(--space-3);
+  }
+
+  .table-wrap {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .lobby-table,
+  .lobby-table tbody,
+  .lobby-table tr,
+  .lobby-table td {
+    display: block;
+    width: auto;
+  }
+
+  .lobby-table thead {
+    display: none;
+  }
+
+  .table-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--space-1) var(--space-3);
+    margin-bottom: var(--space-2);
+    padding: var(--space-3);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+
+    td {
+      padding: 0;
+      white-space: normal;
+    }
+
+    &.is-live td:first-child,
+    &.is-seated td:first-child {
+      box-shadow: none;
+    }
+
+    &.is-live {
+      border-left: 3px solid var(--success);
+    }
+
+    &.is-seated {
+      border-left: 3px solid var(--accent);
+    }
+  }
+
+  .col-name {
+    grid-column: 1 / -1;
+    font-size: var(--text-md);
+  }
+
+  .col-game {
+    grid-column: 1;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .col-stakes {
+    grid-column: 2;
+    text-align: right;
+  }
+
+  .col-type,
+  .col-buyin,
+  .col-players {
+    grid-column: 1 / -1;
+    font-size: var(--text-sm);
+  }
+
+  // Values alone are ambiguous once the column headers are gone.
+  .col-buyin::before {
+    content: 'Buy-in ';
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+
+  .col-players::before {
+    content: 'Players ';
+    color: var(--text-faint);
+    font-size: var(--text-xs);
+  }
+
+  .col-action {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    text-align: left;
+
+    .join-btn {
+      flex: 1;
+      min-height: 40px;
+    }
+  }
+
+  .filter-bar {
+    gap: var(--space-2);
+  }
+
+  .filter-select,
+  .buyin-control {
+    flex: 1 1 140px;
   }
 }

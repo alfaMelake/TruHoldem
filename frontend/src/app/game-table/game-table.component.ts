@@ -15,7 +15,6 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Subject, takeUntil, filter, tap, interval, startWith, switchMap, catchError, of, merge, fromEvent } from 'rxjs';
 
 import { Player } from '../model/player';
-import { RaiseInputComponent } from '../raise-input/raise-input.component';
 import { ErrorHandlerService } from '../services/error-handler.service';
 import { GameSettingsService } from '../services/game-settings.service';
 import { TableService } from '../services/table.service';
@@ -23,7 +22,8 @@ import { UiStateService } from '../services/ui-state.service';
 import { SoundService } from '../services/sound.service';
 import { WebSocketService } from '../services/websocket.service';
 import { PlayingCardComponent } from '../shared/playing-card/playing-card.component';
-import { GameStore, GameViewModel } from '../store/game.store';
+import { ConnectionStatus, GameStore, GameViewModel } from '../store/game.store';
+import { IconComponent } from '../shared/icon/icon.component';
 
 /**
  * How often an open table tells the server it is still being watched.
@@ -60,7 +60,7 @@ const TURN_TICK_MS = 200;
   standalone: true,
   templateUrl: './game-table.component.html',
   styleUrls: ['./game-table.component.scss'],
-  imports: [NgFor, NgIf, NgClass, DecimalPipe, RaiseInputComponent, PlayingCardComponent],
+  imports: [NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent],
   providers: [GameStore], 
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -153,7 +153,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
   
 
-  readonly showRaiseModal = this.uiState.showRaiseModal;
   readonly soundEnabled = this.uiState.soundEnabled;
   readonly animationsEnabled = this.uiState.animationsEnabled;
 
@@ -298,9 +297,137 @@ export class GameTableComponent implements OnInit, OnDestroy {
     return Array.from({ length: count }, (_, i) => i);
   });
 
-  
-  
-  
+  // ------------------------------------------------------- table chrome --
+
+  /** Whether the live feed is up, shown in the table's status strip. */
+  readonly connectionStatus = toSignal(this.store.connectionStatus$, {
+    initialValue: 'disconnected' as ConnectionStatus,
+  });
+
+  readonly tableName = computed(
+    () => this.route.snapshot.queryParamMap.get('tableName') ?? 'Table'
+  );
+
+  readonly blinds = computed(() => {
+    const game = this.game();
+    return game ? `${game.smallBlind ?? 0} / ${game.bigBlind ?? 0}` : '—';
+  });
+
+  /**
+   * Leaving mid-hand forfeits whatever is already in the pot, so it asks first
+   * rather than acting on a single press of a button next to the felt.
+   */
+  readonly leaveConfirmOpen = signal(false);
+
+  askToLeave(): void {
+    if (this.handInProgress() && !this.isFolded()) {
+      this.leaveConfirmOpen.set(true);
+    } else {
+      this.leaveTable();
+    }
+  }
+
+  cancelLeave(): void {
+    this.leaveConfirmOpen.set(false);
+  }
+
+  /** What the viewer still has committed to the pot if they walk away now. */
+  readonly atRiskIfLeaving = computed(() => this.humanBet());
+
+  /**
+   * Table sound, toggled through the UI state the table's own sound calls check
+   * rather than through SoundService -- the two are separate flags, and this one
+   * is what actually gates the effects played from this component.
+   */
+  toggleSound(): void {
+    this.uiState.toggleSound();
+  }
+
+  // ----------------------------------------------------------- bet sizing --
+  // Presentation only. The amount lives here until the player commits it, at
+  // which point it goes through the same store action the old raise dialog used.
+
+  /** The amount in the sizing control, as a total bet rather than an increment. */
+  readonly betAmount = signal(0);
+
+  /** Floor the server will accept for a raise. */
+  readonly betMin = computed(() => this.minRaiseAmount());
+
+  /** Ceiling: everything the viewer has in front of them. */
+  readonly betMax = computed(() => this.maxRaiseAmount());
+
+  /**
+   * Whether committing the sizing control raises or opens the betting.
+   *
+   * With no bet in front of the player this is a bet; facing one it is a raise.
+   * The two are distinct actions to the server.
+   */
+  readonly betIsRaise = computed(() => this.currentBet() > 0);
+
+  /** True once the control is at or past the viewer's whole stack. */
+  readonly betIsAllIn = computed(() => this.betAmount() >= this.betMax());
+
+  /**
+   * Pot-relative sizings.
+   *
+   * A pot-sized raise is the pot after the call, plus the call itself -- not the
+   * pot as it stands, which would under-size every raise made while facing a bet.
+   */
+  private potRaise(fraction: number): number {
+    const pot = this.potSize();
+    const toCall = this.callAmount();
+    const target = Math.round((pot + toCall * 2) * fraction) + toCall;
+    return this.clampBet(target);
+  }
+
+  readonly betPresets = computed(() => [
+    { label: 'Min', amount: this.clampBet(this.betMin()) },
+    { label: '½ Pot', amount: this.potRaise(0.5) },
+    { label: '¾ Pot', amount: this.potRaise(0.75) },
+    { label: 'Pot', amount: this.potRaise(1) },
+    { label: 'Max', amount: this.betMax() },
+  ]);
+
+  private clampBet(amount: number): number {
+    return Math.min(Math.max(Math.round(amount), this.betMin()), this.betMax());
+  }
+
+  setBet(amount: number | string): void {
+    this.betAmount.set(this.clampBet(Number(amount) || 0));
+  }
+
+  /** Steps the amount by one big blind, which is how players think about sizing. */
+  nudgeBet(direction: 1 | -1): void {
+    const step = this.game()?.bigBlind || 1;
+    this.setBet(this.betAmount() + step * direction);
+  }
+
+  /**
+   * Re-seeds the sizing control each time the action arrives.
+   *
+   * Without this it would still hold the amount from the previous decision, which
+   * on a later street can be below the new minimum -- so the first thing a player
+   * saw on their turn would be a figure the server would reject.
+   */
+  private readonly seedBetOnTurn = effect(() => {
+    const canAct = this.canPlayerAct();
+    const min = this.betMin();
+    untracked(() => {
+      if (canAct) {
+        this.betAmount.set(this.clampBet(min));
+      }
+    });
+  });
+
+  /** Commits whatever is in the sizing control as a bet, raise or all-in. */
+  confirmBet(): void {
+    const amount = this.clampBet(this.betAmount());
+    if (this.betIsRaise()) {
+      this.raise(amount);
+    } else {
+      this.bet(amount);
+    }
+  }
 
   ngOnInit(): void {
     this.initializeGame();
@@ -382,6 +509,15 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.websocket.connectionStatus$
       .pipe(takeUntil(this.destroy$), filter(connected => connected))
       .subscribe(() => this.websocket.subscribeToGame(tableId));
+
+    // The store held the connection status the table displays, but nothing ever
+    // wrote to it, so it read 'disconnected' for the whole life of the page even
+    // with the feed plainly working.
+    this.websocket.connectionStatus$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(connected =>
+        this.store.setConnectionStatus(connected ? 'connected' : 'disconnected')
+      );
 
     // The shared feed: what everyone at the table can see. It carries no hole cards at
     // all, so it is merged over what we already hold rather than replacing it.
@@ -515,22 +651,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
   
 
-  openRaiseModal(): void {
-    if (this.canPlayerAct()) {
-      this.uiState.openRaiseModal();
-    }
-  }
-
-  closeRaiseModal(): void {
-    this.uiState.closeRaiseModal();
-  }
-
-  onRaiseConfirm(amount: number): void {
-    this.raise(amount);
-    this.closeRaiseModal();
-  }
-
-  
   
   
 
@@ -564,12 +684,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.router.navigate(['/tables']);
   }
 
-  // Methods required by template
-  handleRaiseAction(amount: number): void {
-    this.raise(amount);
-  }
-
-  /** Leaves the table and returns to the lobby. */
+/** Leaves the table and returns to the lobby. */
   goToLobby(): void {
     this.leaveTable();
   }

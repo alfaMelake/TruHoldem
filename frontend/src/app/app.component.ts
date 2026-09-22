@@ -1,39 +1,83 @@
-import { Component, OnInit, OnDestroy, inject, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
-import { Subject, catchError, of, takeUntil } from 'rxjs';
+import { Component, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import { NavigationEnd, Router, RouterModule } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { Subject, catchError, filter, map, of, startWith, takeUntil } from 'rxjs';
 import { AuthService } from './services/auth.service';
 import { SoundService } from './services/sound.service';
+import { WalletService } from './services/wallet.service';
 import { NotificationComponent } from './shared/notification/notification.component';
+import { IconComponent } from './shared/icon/icon.component';
+import { BRAND } from './shared/brand';
+
+/**
+ * Routes that take over the whole viewport.
+ *
+ * The table is a fixed composition sized against the window, so the shell drops
+ * its page padding and stops the page scrolling for these. Everything else keeps
+ * the normal scrolling document.
+ */
+const IMMERSIVE_ROUTES = ['/game', '/tournaments/table'];
 
 @Component({
-    selector: 'app-root',
-    templateUrl: './app.component.html',
-    styleUrls: ['./app.component.scss'],
-    standalone: true,
-    imports: [CommonModule, RouterModule, NotificationComponent]
+  selector: 'app-root',
+  templateUrl: './app.component.html',
+  styleUrls: ['./app.component.scss'],
+  standalone: true,
+  imports: [RouterModule, NotificationComponent, IconComponent, DecimalPipe],
 })
 export class AppComponent implements OnInit, OnDestroy {
-  private soundService = inject(SoundService);
-  private auth = inject(AuthService);
-  private destroy$ = new Subject<void>();
+  private readonly soundService = inject(SoundService);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly destroy$ = new Subject<void>();
 
-  title = 'TruHoldem';
+  protected readonly wallet = inject(WalletService);
+  protected readonly brand = BRAND;
+
+  title = BRAND.name;
   soundEnabled = true;
 
   /** The signed-in account's name, or null when nobody is signed in. */
   readonly username = signal<string | null>(null);
 
-  ngOnInit(): void {
-    this.soundService.settings$.pipe(
-      takeUntil(this.destroy$)
-    ).subscribe(settings => {
-      this.soundEnabled = settings.enabled;
-    });
+  readonly accountMenuOpen = signal(false);
+  readonly mobileNavOpen = signal(false);
 
-    this.auth.currentUser$.pipe(
-      takeUntil(this.destroy$)
-    ).subscribe(user => this.username.set(user?.username ?? null));
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((e): e is NavigationEnd => e instanceof NavigationEnd),
+      map((e) => e.urlAfterRedirects),
+      startWith(this.router.url)
+    ),
+    { initialValue: this.router.url }
+  );
+
+  readonly isImmersive = computed(() =>
+    IMMERSIVE_ROUTES.some((route) => this.url().startsWith(route))
+  );
+
+  ngOnInit(): void {
+    this.soundService.settings$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe((settings) => {
+        this.soundEnabled = settings.enabled;
+      });
+
+    this.auth.currentUser$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe((user) => this.username.set(user?.username ?? null));
+
+    // A menu left open across a navigation would hang over the new page.
+    this.router.events
+      .pipe(
+        filter((e) => e instanceof NavigationEnd),
+        takeUntil(this.destroy$)
+      )
+      .subscribe(() => {
+        this.accountMenuOpen.set(false);
+        this.mobileNavOpen.set(false);
+      });
   }
 
   ngOnDestroy(): void {
@@ -46,6 +90,22 @@ export class AppComponent implements OnInit, OnDestroy {
     this.soundService.playClick();
   }
 
+  toggleAccountMenu(): void {
+    this.accountMenuOpen.update((open) => !open);
+  }
+
+  closeAccountMenu(): void {
+    this.accountMenuOpen.set(false);
+  }
+
+  toggleMobileNav(): void {
+    this.mobileNavOpen.update((open) => !open);
+  }
+
+  closeMobileNav(): void {
+    this.mobileNavOpen.set(false);
+  }
+
   /**
    * Signs out and goes back to the sign-in page.
    *
@@ -56,7 +116,9 @@ export class AppComponent implements OnInit, OnDestroy {
    * here rather than surfaced as a sign-out that appears not to have worked.
    */
   logout(): void {
-    this.auth.logout()
+    this.closeAccountMenu();
+    this.auth
+      .logout()
       .pipe(catchError(() => of(null)), takeUntil(this.destroy$))
       .subscribe();
   }

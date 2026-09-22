@@ -1,6 +1,7 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
+import { IconComponent } from '../shared/icon/icon.component';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { HandHistoryService, HandHistory } from '../services/hand-history.service';
@@ -18,11 +19,11 @@ interface HandHistoryEntry {
 @Component({
   selector: 'app-history-list',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, RouterModule, IconComponent],
   template: `
     <div class="history-container" data-cy="history-page">
       <div class="history-header" data-cy="history-header">
-        <h1 data-cy="history-title">📜 Hand History</h1>
+        <h1 data-cy="history-title">Hand history</h1>
         <p class="subtitle" data-cy="history-subtitle">Review your past hands and learn from them</p>
       </div>
 
@@ -33,16 +34,16 @@ interface HandHistoryEntry {
         </div>
       } @else if (error) {
         <div class="error-state" data-cy="error-state" role="alert">
-          <span class="error-icon">⚠️</span>
+          <app-icon name="warning" [size]="20" />
           <p data-cy="error-message">{{ error }}</p>
-          <button class="btn-retry" (click)="loadHistory()" data-cy="retry-btn">Try Again</button>
+          <button class="btn-secondary btn-sm" (click)="loadHistory()" data-cy="retry-btn">Try again</button>
         </div>
       } @else if (hands.length === 0) {
         <div class="empty-state" data-cy="empty-state">
-          <span class="empty-icon">🃏</span>
+          <div class="empty-state-art"><app-icon name="cards" [size]="64" [strokeWidth]="1" /></div>
           <h2 data-cy="empty-title">No hands played yet</h2>
           <p>Start playing to build your hand history!</p>
-          <a routerLink="/lobby" class="btn-primary" data-cy="play-now-btn">🎮 Play Now</a>
+          <a routerLink="/lobby" class="btn-primary" data-cy="play-now-btn">Find a table</a>
         </div>
       } @else {
         <div class="stats-summary" data-cy="stats-summary">
@@ -70,13 +71,13 @@ interface HandHistoryEntry {
               <div class="hand-info" data-cy="hand-info">
                 <span class="hand-number" data-cy="hand-number">#{{ hand.handNumber }}</span>
                 <span class="hand-result" [class.win]="hand.isWin" [class.loss]="!hand.isWin" data-cy="hand-result">
-                  {{ hand.isWin ? '🏆 Won' : '❌ Lost' }}
+                  {{ hand.isWin ? 'Won' : 'Lost' }}
                 </span>
               </div>
               <div class="hand-details" data-cy="hand-details">
                 <span class="hand-type" data-cy="hand-type">{{ hand.handType || 'Unknown' }}</span>
                 <span class="hand-pot" data-cy="hand-pot">
-                  💰 {{ hand.potSize | number }}
+                  {{ hand.potSize | number }}
                 </span>
               </div>
               <div class="hand-meta" data-cy="hand-meta">
@@ -89,233 +90,196 @@ interface HandHistoryEntry {
       }
 
       <div class="back-link" data-cy="back-link">
-        <a routerLink="/" class="btn-back" data-cy="back-to-home-btn">← Back to Home</a>
+        <a routerLink="/" class="btn-quiet btn-sm" data-cy="back-to-home-btn"><app-icon name="back" [size]="15" /> Back home</a>
       </div>
     </div>
   `,
   styles: [`
+    :host { display: block; }
+
     .history-container {
-      min-height: 100vh;
-      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
-      color: #fff;
-      padding: 2rem;
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: var(--space-6) var(--space-5) var(--space-10);
     }
 
-    .history-header {
-      text-align: center;
-      margin-bottom: 2rem;
-    }
+    .history-header { margin-bottom: var(--space-5); }
 
     .history-header h1 {
-      font-size: 2.5rem;
-      margin: 0;
-      background: linear-gradient(135deg, #ffd700 0%, #ffaa00 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
+      font-size: var(--text-xl);
+      font-weight: var(--weight-bold);
+      letter-spacing: -0.02em;
     }
 
     .subtitle {
-      color: #94a3b8;
-      margin-top: 0.5rem;
+      margin-top: var(--space-1);
+      color: var(--text-muted);
+      font-size: var(--text-base);
     }
 
-    .loading-state, .error-state, .empty-state {
+    .loading-state,
+    .error-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-3);
+      padding: var(--space-12);
+      color: var(--text-muted);
       text-align: center;
-      padding: 4rem 2rem;
     }
 
-    .spinner {
-      width: 3rem;
-      height: 3rem;
-      border: 3px solid rgba(255, 255, 255, 0.2);
-      border-top-color: #ffd700;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-      margin: 0 auto 1rem;
+    .error-state { color: var(--danger-hover); }
+
+    .empty-state { padding: var(--space-12) var(--space-6); }
+
+    .empty-state h2 {
+      font-size: var(--text-lg);
+      font-weight: var(--weight-semibold);
+      color: var(--text-primary);
     }
 
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    .error-icon, .empty-icon {
-      font-size: 4rem;
-      display: block;
-      margin-bottom: 1rem;
-    }
-
-    .btn-retry, .btn-primary {
-      padding: 0.75rem 1.5rem;
-      font-size: 1rem;
-      font-weight: 600;
-      border: none;
-      border-radius: 0.5rem;
-      cursor: pointer;
-      text-decoration: none;
-      display: inline-block;
-      margin-top: 1rem;
-    }
-
-    .btn-retry {
-      background: rgba(255, 255, 255, 0.1);
-      color: #fff;
-    }
-
-    .btn-primary {
-      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-      color: #fff;
+    .empty-state p {
+      color: var(--text-muted);
+      font-size: var(--text-base);
     }
 
     .stats-summary {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 1rem;
-      max-width: 600px;
-      margin: 0 auto 2rem;
+      gap: var(--space-3);
+      margin-bottom: var(--space-5);
     }
 
     .stat-card {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 0.75rem;
-      padding: 1rem;
-      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: var(--space-4);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
     }
 
     .stat-value {
-      display: block;
-      font-size: 1.5rem;
-      font-weight: 700;
-      color: #ffd700;
+      color: var(--accent);
+      font-family: var(--font-numeric);
+      font-variant-numeric: tabular-nums;
+      font-size: var(--text-xl);
+      font-weight: var(--weight-bold);
+      line-height: 1.1;
     }
 
     .stat-label {
-      display: block;
-      font-size: 0.875rem;
-      color: #94a3b8;
-      margin-top: 0.25rem;
+      color: var(--text-muted);
+      font-size: var(--text-2xs);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
     }
 
+    /* One row per hand: a dense list, not a grid of cards. A hand history is
+       scanned top to bottom for an outcome and a pot size. */
     .history-list {
-      max-width: 800px;
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
     }
 
     .hand-card {
       display: grid;
-      grid-template-columns: 1fr 1fr auto;
-      gap: 1rem;
+      grid-template-columns: minmax(120px, 0.7fr) 1fr auto;
       align-items: center;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 0.75rem;
-      padding: 1rem 1.5rem;
-      text-decoration: none;
-      color: inherit;
-      transition: all 0.2s ease;
+      gap: var(--space-4);
+      padding: var(--space-3) var(--space-4);
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+      transition: background var(--duration-fast) var(--ease-out);
     }
 
-    .hand-card:hover {
-      background: rgba(255, 255, 255, 0.08);
-      transform: translateX(4px);
-      border-color: rgba(255, 215, 0, 0.3);
-    }
+    .hand-card:last-child { border-bottom: 0; }
+    .hand-card:hover { background: var(--bg-elevated); }
+    .hand-card:hover .replay-hint { color: var(--accent); }
 
     .hand-info {
       display: flex;
       align-items: center;
-      gap: 1rem;
+      gap: var(--space-3);
     }
 
     .hand-number {
-      font-weight: 600;
-      color: #94a3b8;
+      color: var(--text-muted);
+      font-family: var(--font-numeric);
+      font-variant-numeric: tabular-nums;
+      font-size: var(--text-sm);
     }
 
     .hand-result {
-      padding: 0.25rem 0.75rem;
-      border-radius: 1rem;
-      font-size: 0.875rem;
-      font-weight: 600;
+      padding: 2px var(--space-2);
+      border-radius: var(--radius-sm);
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
     }
 
-    .hand-result.win {
-      background: rgba(16, 185, 129, 0.2);
-      color: #10b981;
-    }
-
-    .hand-result.loss {
-      background: rgba(239, 68, 68, 0.2);
-      color: #ef4444;
-    }
+    .hand-result.win { background: var(--success-dim); color: var(--success); }
+    .hand-result.loss { background: var(--fill-muted); color: var(--text-muted); }
 
     .hand-details {
       display: flex;
-      align-items: center;
-      gap: 1rem;
+      align-items: baseline;
+      gap: var(--space-3);
+      min-width: 0;
     }
 
     .hand-type {
-      color: #ffd700;
-      font-weight: 500;
+      overflow: hidden;
+      color: var(--text-secondary);
+      font-size: var(--text-base);
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .hand-pot {
-      color: #94a3b8;
+      color: var(--text-primary);
+      font-family: var(--font-numeric);
+      font-variant-numeric: tabular-nums;
+      font-size: var(--text-base);
+      font-weight: var(--weight-semibold);
     }
 
     .hand-meta {
       display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 0.25rem;
+      align-items: center;
+      gap: var(--space-4);
+      justify-content: flex-end;
     }
 
     .hand-date {
-      color: #64748b;
-      font-size: 0.875rem;
+      color: var(--text-faint);
+      font-size: var(--text-xs);
+      white-space: nowrap;
     }
 
     .replay-hint {
-      color: #ffd700;
-      font-size: 0.875rem;
-      opacity: 0;
-      transition: opacity 0.2s;
+      color: var(--text-muted);
+      font-size: var(--text-xs);
+      white-space: nowrap;
+      transition: color var(--duration-fast) var(--ease-out);
     }
 
-    .hand-card:hover .replay-hint {
-      opacity: 1;
-    }
+    .back-link { margin-top: var(--space-5); }
 
-    .back-link {
-      text-align: center;
-      margin-top: 3rem;
-    }
+    @media (width <= 720px) {
+      .history-container { padding: var(--space-4) var(--space-4) var(--space-8); }
 
-    .btn-back {
-      color: #94a3b8;
-      text-decoration: none;
-    }
-
-    .btn-back:hover {
-      color: #fff;
-    }
-
-    @media (max-width: 640px) {
       .hand-card {
-        grid-template-columns: 1fr;
-        gap: 0.5rem;
+        grid-template-columns: 1fr auto;
+        row-gap: var(--space-2);
       }
 
-      .hand-meta {
-        flex-direction: row;
-        justify-content: space-between;
-        align-items: center;
-      }
+      .hand-details { grid-column: 1; }
+      .hand-meta { grid-column: 2; grid-row: 1 / span 2; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+      .replay-hint { display: none; }
     }
   `]
 })

@@ -84,7 +84,7 @@ export interface GtoFrequency {
         
         <!-- Optimal action suggestion -->
         <div class="optimal-action" *ngIf="showOptimalAction()">
-          <span class="suggestion-label">💡 Better play:</span>
+          <span class="suggestion-label">Better play:</span>
           <span class="suggestion-value">{{ analysis()?.optimalAction }}</span>
         </div>
 

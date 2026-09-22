@@ -203,11 +203,14 @@
 // --------------------------------------------------------------- highlight
 
 // The winning hand, once revealed.
+// The winning cards. A crisp gold edge rather than a broad halo -- the halo
+// bled over the felt and neighbouring cards and read as a glow effect instead
+// of as "these are the cards that won".
 :host(.is-highlighted) {
 	.card-face {
 		box-shadow:
-			0 0 0 0.035em #ffd45e,
-			0 0 0.35em 0.06em rgba(255, 196, 60, 0.75);
+			0 0 0 0.04em var(--chip),
+			0 0 0.18em 0.01em rgba(245, 197, 66, 0.45);
 	}
 
 	animation: winner-pulse 1.1s ease-in-out 2;
@@ -215,12 +218,15 @@
 
 // ------------------------------------------------------------- placeholder
 
+// An undealt board position. Barely there on purpose: five of these sit in the
+// middle of the table for most of a hand, and at any more contrast they read as
+// a grid of empty boxes competing with the cards that have actually been dealt.
 .card-slot {
 	position: absolute;
 	inset: 0;
 	border-radius: var(--card-radius);
-	border: 0.02em dashed rgba(255, 255, 255, 0.22);
-	background: rgba(255, 255, 255, 0.05);
+	border: 0.018em solid rgba(255, 255, 255, 0.09);
+	background: rgba(0, 0, 0, 0.1);
 }
 
 // -------------------------------------------------------------- animations

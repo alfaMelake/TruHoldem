@@ -1,242 +1,231 @@
 import { Component, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { AuthService } from '../services/auth.service';
+import { IconComponent } from '../shared/icon/icon.component';
+import { BRAND } from '../shared/brand';
 
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [RouterModule, IconComponent],
   template: `
-    <div class="home-container" data-cy="home-page">
-      <div class="hero-section">
-        <div class="logo" data-cy="logo">
-          <span class="logo-icon">♠️</span>
-          <h1 data-cy="app-title">TruHoldem</h1>
+    <div class="home" data-cy="home-page">
+      <section class="hero">
+        <div class="hero-mark" data-cy="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="40" height="40" fill="currentColor">
+            <path d="M12 2.5 5.4 9.8c-1.9 2.1-1.7 5.4.5 7.2 1.9 1.6 4.7 1.4 6.1-.4v2.2l-1.8 2.2h5.6L14 18.8v-2.2c1.4 1.8 4.2 2 6.1.4 2.2-1.8 2.4-5.1.5-7.2L12 2.5Z"/>
+          </svg>
         </div>
-        <p class="tagline" data-cy="tagline">The Ultimate Texas Hold'em Experience</p>
-      </div>
 
-      <div class="cta-section" data-cy="cta-section">
-        @if (isLoggedIn) {
-          <div class="welcome-back" data-cy="welcome-message">
-            <p>Welcome back, {{ currentUsername }}!</p>
-          </div>
-          <div class="action-buttons" data-cy="action-buttons">
-            <button class="btn-primary" data-cy="new-game-btn" (click)="navigateToLobby()">
-              🎮 Play Now
-            </button>
-            <button class="btn-secondary" data-cy="leaderboard-btn" (click)="navigateToLeaderboard()">
-              🏆 Leaderboard
-            </button>
-            <button class="btn-secondary" data-cy="history-btn" (click)="navigateToHistory()">
-              📜 Hand History
-            </button>
-          </div>
-        } @else {
-          <div class="auth-buttons" data-cy="auth-buttons">
-            <button class="btn-primary" data-cy="login-btn" (click)="navigateToLogin()">
-              🔑 Login
-            </button>
-            <button class="btn-secondary" data-cy="register-btn" (click)="navigateToRegister()">
-              ✨ Create Account
-            </button>
-          </div>
-          <p class="guest-play">
-            <button class="btn-link" data-cy="guest-play-btn" (click)="playAsGuest()">
-              Or play as guest →
-            </button>
-          </p>
-        }
-      </div>
+        <h1 class="hero-title" data-cy="app-title">{{ brand.name }}</h1>
+        <p class="hero-tagline" data-cy="tagline">
+          Real hands, real players, no-limit Texas Hold'em.
+        </p>
 
-      <div class="features-section" data-cy="features-section">
-        <h2>Why TruHoldem?</h2>
-        <div class="feature-grid">
-          <div class="feature-card" data-cy="feature-ai">
-            <span class="feature-icon">🤖</span>
-            <h3>Smart AI Opponents</h3>
-            <p>Sit down at a table and play real hands against other people.</p>
-          </div>
-          <div class="feature-card" data-cy="feature-stats">
-            <span class="feature-icon">📊</span>
-            <h3>Track Your Stats</h3>
-            <p>Detailed statistics and hand history to improve your game.</p>
-          </div>
-          <div class="feature-card" data-cy="feature-compete">
-            <span class="feature-icon">🏆</span>
-            <h3>Compete & Win</h3>
-            <p>Climb the leaderboard and prove you're the best.</p>
-          </div>
-          <div class="feature-card" data-cy="feature-replay">
-            <span class="feature-icon">🎬</span>
-            <h3>Hand Replay</h3>
-            <p>Review and learn from your previous hands.</p>
-          </div>
+        <div class="cta" data-cy="cta-section">
+          @if (isLoggedIn) {
+            <p class="welcome" data-cy="welcome-message">Welcome back, {{ currentUsername }}</p>
+            <div class="cta-row" data-cy="action-buttons">
+              <button class="btn-primary btn-lg" data-cy="new-game-btn" (click)="navigateToLobby()">
+                <app-icon name="play" [size]="17" /> Play now
+              </button>
+              <button class="btn-secondary btn-lg" data-cy="leaderboard-btn" (click)="navigateToLeaderboard()">
+                <app-icon name="trophy" [size]="17" /> Leaderboard
+              </button>
+              <button class="btn-secondary btn-lg" data-cy="history-btn" (click)="navigateToHistory()">
+                <app-icon name="history" [size]="17" /> Hand history
+              </button>
+            </div>
+          } @else {
+            <div class="cta-row" data-cy="auth-buttons">
+              <button class="btn-primary btn-lg" data-cy="login-btn" (click)="navigateToLogin()">
+                Sign in
+              </button>
+              <button class="btn-secondary btn-lg" data-cy="register-btn" (click)="navigateToRegister()">
+                Create account
+              </button>
+            </div>
+            <button class="btn-link guest" data-cy="guest-play-btn" (click)="playAsGuest()">
+              Browse the poker room first
+              <app-icon name="chevron" [size]="14" />
+            </button>
+          }
         </div>
-      </div>
+      </section>
+
+      <section class="features" data-cy="features-section">
+        <div class="feature" data-cy="feature-ai">
+          <app-icon name="cards" [size]="22" />
+          <h3>Live cash tables</h3>
+          <p>Take a seat at any open table and play real hands against other people.</p>
+        </div>
+        <div class="feature" data-cy="feature-stats">
+          <app-icon name="chart" [size]="22" />
+          <h3>Track your game</h3>
+          <p>Detailed statistics and full hand history to work out where the edge went.</p>
+        </div>
+        <div class="feature" data-cy="feature-compete">
+          <app-icon name="trophy" [size]="22" />
+          <h3>Compete</h3>
+          <p>Climb the leaderboard, or enter a tournament and play it down to one seat.</p>
+        </div>
+        <div class="feature" data-cy="feature-replay">
+          <app-icon name="history" [size]="22" />
+          <h3>Replay any hand</h3>
+          <p>Step back through a hand action by action and see how it actually played.</p>
+        </div>
+      </section>
     </div>
   `,
-  styles: [`
-    .home-container {
-      min-height: 100vh;
-      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
-      color: #fff;
-      padding: 2rem;
-    }
+  styles: [
+    `
+      :host {
+        display: block;
+      }
 
-    .hero-section {
-      text-align: center;
-      padding: 4rem 0;
-    }
+      .home {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: var(--space-10) var(--space-6) var(--space-12);
+      }
 
-    .logo {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 1rem;
-      margin-bottom: 1rem;
-    }
+      .hero {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        padding-bottom: var(--space-12);
+      }
 
-    .logo-icon {
-      font-size: 4rem;
-    }
+      .hero-mark {
+        display: grid;
+        place-items: center;
+        width: 72px;
+        height: 72px;
+        margin-bottom: var(--space-5);
+        background: linear-gradient(160deg, var(--bg-elevated), var(--bg-inset));
+        border: 1px solid var(--border-muted);
+        border-radius: var(--radius-xl);
+        box-shadow: var(--shadow-lg);
+        color: var(--accent);
+      }
 
-    h1 {
-      font-size: 3.5rem;
-      font-weight: 700;
-      background: linear-gradient(135deg, #ffd700 0%, #ffaa00 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      margin: 0;
-    }
+      // Confident, not a billboard. The app is the product, not this page.
+      .hero-title {
+        font-size: var(--text-3xl);
+        font-weight: var(--weight-bold);
+        letter-spacing: -0.03em;
+      }
 
-    .tagline {
-      font-size: 1.5rem;
-      color: #94a3b8;
-      margin-top: 0.5rem;
-    }
+      .hero-tagline {
+        margin-top: var(--space-3);
+        max-width: 44ch;
+        color: var(--text-secondary);
+        font-size: var(--text-lg);
+      }
 
-    .cta-section {
-      text-align: center;
-      padding: 2rem 0;
-    }
+      .cta {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--space-4);
+        margin-top: var(--space-8);
+      }
 
-    .welcome-back {
-      font-size: 1.25rem;
-      margin-bottom: 1.5rem;
-      color: #10b981;
-    }
+      .welcome {
+        color: var(--text-muted);
+        font-size: var(--text-base);
+      }
 
-    .action-buttons, .auth-buttons {
-      display: flex;
-      gap: 1rem;
-      justify-content: center;
-      flex-wrap: wrap;
-    }
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: var(--space-3);
+      }
 
-    .btn-primary, .btn-secondary {
-      padding: 1rem 2rem;
-      font-size: 1.125rem;
-      font-weight: 600;
-      border: none;
-      border-radius: 0.5rem;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
+      .guest {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        color: var(--text-secondary);
 
-    .btn-primary {
-      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-      color: #fff;
-    }
+        &:hover {
+          color: var(--accent);
+        }
+      }
 
-    .btn-primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4);
-    }
+      .features {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: var(--space-4);
+      }
 
-    .btn-secondary {
-      background: rgba(255, 255, 255, 0.1);
-      color: #fff;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-    }
+      .feature {
+        padding: var(--space-5);
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-lg);
+        transition:
+          border-color var(--duration-base) var(--ease-out),
+          transform var(--duration-base) var(--ease-out);
 
-    .btn-secondary:hover {
-      background: rgba(255, 255, 255, 0.2);
-    }
+        &:hover {
+          transform: translateY(-2px);
+          border-color: var(--border-muted);
+        }
 
-    .btn-link {
-      background: none;
-      border: none;
-      color: #94a3b8;
-      cursor: pointer;
-      font-size: 1rem;
-      text-decoration: underline;
-    }
+        app-icon {
+          color: var(--accent);
+        }
 
-    .btn-link:hover {
-      color: #fff;
-    }
+        h3 {
+          margin: var(--space-3) 0 var(--space-2);
+          font-size: var(--text-md);
+        }
 
-    .guest-play {
-      margin-top: 1.5rem;
-    }
+        p {
+          color: var(--text-muted);
+          font-size: var(--text-base);
+          line-height: 1.55;
+        }
+      }
 
-    .features-section {
-      max-width: 1200px;
-      margin: 4rem auto;
-    }
+      @media (width <= 640px) {
+        .home {
+          padding: var(--space-6) var(--space-4) var(--space-10);
+        }
 
-    .features-section h2 {
-      text-align: center;
-      font-size: 2rem;
-      margin-bottom: 2rem;
-      color: #ffd700;
-    }
+        .hero {
+          padding-bottom: var(--space-8);
+        }
 
-    .feature-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-      gap: 1.5rem;
-    }
+        .hero-title {
+          font-size: var(--text-2xl);
+        }
 
-    .feature-card {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 1rem;
-      padding: 2rem;
-      text-align: center;
-      transition: transform 0.2s ease;
-    }
+        .hero-tagline {
+          font-size: var(--text-md);
+        }
 
-    .feature-card:hover {
-      transform: translateY(-4px);
-      background: rgba(255, 255, 255, 0.08);
-    }
+        .cta-row {
+          width: 100%;
+          flex-direction: column;
 
-    .feature-icon {
-      font-size: 3rem;
-      display: block;
-      margin-bottom: 1rem;
-    }
-
-    .feature-card h3 {
-      font-size: 1.25rem;
-      margin-bottom: 0.5rem;
-      color: #fff;
-    }
-
-    .feature-card p {
-      color: #94a3b8;
-      font-size: 0.95rem;
-      line-height: 1.5;
-    }
-  `]
+          .btn-primary,
+          .btn-secondary {
+            width: 100%;
+          }
+        }
+      }
+    `,
+  ],
 })
 export class HomeComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+
+  protected readonly brand = BRAND;
 
   get isLoggedIn(): boolean {
     return this.authService.isAuthenticated();
@@ -267,7 +256,6 @@ export class HomeComponent {
   }
 
   playAsGuest(): void {
-    
     this.router.navigate(['/lobby']);
   }
 }

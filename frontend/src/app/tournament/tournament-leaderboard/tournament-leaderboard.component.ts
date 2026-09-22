@@ -5,12 +5,13 @@ import {
   computed
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { IconComponent } from '../../shared/icon/icon.component';
 import { TournamentPlayer } from '../../model/tournament';
 
 @Component({
   selector: 'app-tournament-leaderboard',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
@@ -19,7 +20,7 @@ import { TournamentPlayer } from '../../model/tournament';
       data-cy="tournament-leaderboard"
     >
       <header class="leaderboard-header">
-        <h3>🏆 Leaderboard</h3>
+        <h3>Leaderboard</h3>
         @if (!compact()) {
           <span class="player-count">
             {{ activePlayers().length }}/{{ allPlayers().length }} remaining
@@ -32,29 +33,29 @@ import { TournamentPlayer } from '../../model/tournament';
         <div class="podium" data-cy="podium">
           <div class="podium-spot second">
             <div class="podium-player">
-              <span class="player-icon">👤</span>
+              <app-icon name="user" [size]="18" />
               <span class="player-name">{{ topThree()[1].name }}</span>
               <span class="player-chips"><span class="dollar">$</span>{{ topThree()[1].chips | number }}</span>
             </div>
-            <div class="podium-base">🥈</div>
+            <div class="podium-base rank-2">2</div>
           </div>
 
           <div class="podium-spot first">
             <div class="podium-player">
-              <span class="player-icon">👤</span>
+              <app-icon name="user" [size]="18" />
               <span class="player-name">{{ topThree()[0].name }}</span>
               <span class="player-chips"><span class="dollar">$</span>{{ topThree()[0].chips | number }}</span>
             </div>
-            <div class="podium-base">🥇</div>
+            <div class="podium-base rank-1">1</div>
           </div>
 
           <div class="podium-spot third">
             <div class="podium-player">
-              <span class="player-icon">👤</span>
+              <app-icon name="user" [size]="18" />
               <span class="player-name">{{ topThree()[2].name }}</span>
               <span class="player-chips"><span class="dollar">$</span>{{ topThree()[2].chips | number }}</span>
             </div>
-            <div class="podium-base">🥉</div>
+            <div class="podium-base rank-3">3</div>
           </div>
         </div>
       }
@@ -71,17 +72,17 @@ import { TournamentPlayer } from '../../model/tournament';
           >
             <span class="rank">
               @if (i === 0 && !player.isEliminated) {
-                🥇
+                1
               } @else if (i === 1 && !player.isEliminated) {
-                🥈
+                2
               } @else if (i === 2 && !player.isEliminated) {
-                🥉
+                3
               } @else {
                 {{ i + 1 }}
               }
             </span>
 
-            <span class="player-icon">👤</span>
+            <app-icon name="user" [size]="18" />
 
             <span class="player-name">
               {{ player.name }}
@@ -125,7 +126,7 @@ import { TournamentPlayer } from '../../model/tournament';
           <span class="divider">⋯</span>
           <div class="player-row me">
             <span class="rank">{{ myPosition() }}</span>
-            <span class="player-icon">👤</span>
+            <app-icon name="user" [size]="18" />
             <span class="player-name">
               {{ myPlayerData()?.name ?? 'You' }}
               <span class="you-badge">You</span>
@@ -159,12 +160,12 @@ import { TournamentPlayer } from '../../model/tournament';
     .leaderboard-header h3 {
       font-size: 1rem;
       margin: 0;
-      color: #ffd700;
+      color: var(--accent);
     }
 
     .player-count {
       font-size: 0.75rem;
-      color: #94a3b8;
+      color: var(--text-secondary);
     }
 
     .podium {
@@ -224,7 +225,7 @@ import { TournamentPlayer } from '../../model/tournament';
 
     .podium-player .player-chips {
       font-size: 0.875rem;
-      color: #fbbf24;
+      color: var(--warning);
       font-weight: 600;
     }
 
@@ -284,10 +285,6 @@ import { TournamentPlayer } from '../../model/tournament';
       font-size: 0.875rem;
     }
 
-    .player-icon {
-      font-size: 1rem;
-    }
-
     .player-name {
       display: flex;
       align-items: center;
@@ -301,7 +298,7 @@ import { TournamentPlayer } from '../../model/tournament';
     .you-badge {
       padding: 0.125rem 0.375rem;
       background: rgba(16, 185, 129, 0.3);
-      color: #34d399;
+      color: var(--success);
       border-radius: 9999px;
       font-size: 0.625rem;
       font-weight: 600;
@@ -310,12 +307,12 @@ import { TournamentPlayer } from '../../model/tournament';
     .player-chips {
       font-size: 0.875rem;
       font-weight: 600;
-      color: #e2e8f0;
+      color: var(--text-primary);
       text-align: right;
     }
 
     .player-chips.eliminated {
-      color: #ef4444;
+      color: var(--danger);
     }
 
     .eliminated-text {
@@ -337,12 +334,12 @@ import { TournamentPlayer } from '../../model/tournament';
     }
 
     .stat-label {
-      color: #94a3b8;
+      color: var(--text-secondary);
     }
 
     .stat-value {
       font-weight: 600;
-      color: #e2e8f0;
+      color: var(--text-primary);
     }
 
     .my-position-highlight {
@@ -353,7 +350,7 @@ import { TournamentPlayer } from '../../model/tournament';
     .divider {
       display: block;
       text-align: center;
-      color: #64748b;
+      color: var(--text-muted);
       font-size: 1rem;
       margin-bottom: 0.25rem;
     }

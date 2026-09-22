@@ -144,7 +144,7 @@
            [@winner]
            data-cy="winner-display">
         <div class="winner-text" data-cy="winner-text">
-          🏆 {{ replay.winnerName }} wins ${{ replay.finalPot }}
+          {{ replay.winnerName }} wins ${{ replay.finalPot }}
         </div>
         <div class="winning-hand" data-cy="winning-hand-display">
           {{ replay.winningHand }}
@@ -225,7 +225,7 @@
               data-cy="start-btn" 
               type="button"
               aria-label="Go to start">
-        ⏮️
+        <app-icon name="skip-back" [size]="16" />
       </button>
       <button class="btn btn-sm" 
               (click)="stepBack()" 
@@ -234,7 +234,7 @@
               data-cy="prev-btn" 
               type="button"
               aria-label="Step back">
-        ⏪
+        <app-icon name="back" [size]="16" />
       </button>
       <button 
         class="btn btn-primary play-btn" 
@@ -243,7 +243,8 @@
         data-cy="play-pause-btn"
         type="button"
         [attr.aria-label]="isPlaying() ? 'Pause' : 'Play'">
-        {{ isPlaying() ? '⏸️ Pause' : '▶️ Play' }}
+        <app-icon [name]="isPlaying() ? 'pause' : 'play'" [size]="16" />
+        {{ isPlaying() ? 'Pause' : 'Play' }}
       </button>
       <button class="btn btn-sm" 
               (click)="stepForward()" 
@@ -252,7 +253,7 @@
               data-cy="next-btn" 
               type="button"
               aria-label="Step forward">
-        ⏩
+        <app-icon name="chevron" [size]="16" />
       </button>
       <button class="btn btn-sm" 
               (click)="goToEnd()" 
@@ -260,7 +261,7 @@
               data-cy="end-btn" 
               type="button"
               aria-label="Go to end">
-        ⏭️
+        <app-icon name="skip-forward" [size]="16" />
       </button>
     </div>
 
@@ -305,7 +306,7 @@
         <input type="checkbox" 
                [(ngModel)]="showAnalysis"
                data-cy="analysis-checkbox">
-        <span class="toggle-label">📊 Analysis</span>
+        <span class="toggle-label">Analysis</span>
       </label>
     </div>
   </div>
@@ -319,7 +320,7 @@
 
 
 <div class="error" *ngIf="error()" data-cy="error-state" role="alert">
-  <span class="error-icon">⚠️</span>
+  <span class="error-icon"></span>
   <span data-cy="error-message">{{ error() }}</span>
   <button class="btn btn-sm" (click)="loadReplay()" data-cy="retry-btn" type="button">Retry</button>
 </div>
