@@ -13,11 +13,12 @@
     "frontend"
   ],
   "scripts": {
-    "prepare": "husky || true",
+    "prepare": "husky || exit 0",
     "preinstall": "npx only-allow npm",
     "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
     "dev:backend": "cd backend && ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev",
-    "dev:frontend": "cd frontend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev:local",
+    "dev:remote": "cd frontend && npm run dev:remote",
     "build": "npm run build:backend && npm run build:frontend",
     "build:backend": "cd backend && ./mvnw clean package -DskipTests",
     "build:frontend": "cd frontend && npm run build",

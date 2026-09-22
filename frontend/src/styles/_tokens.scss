@@ -1,0 +1,154 @@
+// Design tokens for the poker client.
+//
+// Everything visual resolves to a custom property declared here. Components must
+// reference var(--token) rather than literal hex, so the palette can be retuned
+// (or themed per-table) in one place.
+
+:root {
+  // ---------------------------------------------------------------- surfaces --
+  // A dark navy rather than #000: pure black flattens the shadows the table
+  // depends on for depth, and the blue cast is what makes the felt and the
+  // accent sit on the same page rather than float on a neutral grey.
+  --bg-primary: #0b1520;
+  --bg-secondary: #13202f;
+  --bg-surface: #172433;
+  --bg-elevated: #1d2c3d;
+  --bg-raised: #25364a;
+  --bg-inset: #0e1a26;
+
+  // Translucent fills for hover/active states. Layering these over a surface
+  // keeps one set of states working on every background.
+  --fill-subtle: rgb(255 255 255 / 4%);
+  --fill-muted: rgb(255 255 255 / 7%);
+  --fill-strong: rgb(255 255 255 / 11%);
+
+  // -------------------------------------------------------------- table felt --
+  --table-felt: #0a5038;
+  --table-felt-dark: #073d2b;
+  --table-felt-light: #0d6445;
+  --table-rim: #3a2a1c;
+  --table-rim-light: #5c4530;
+  --table-rim-edge: #241a11;
+
+  // ------------------------------------------------------------------ accent --
+  // The interface accent: primary actions, active states, focus, selection.
+  --accent: #1f7fe5;
+  --accent-hover: #3d95ec;
+  --accent-active: #1668c0;
+  --accent-dim: rgb(31 127 229 / 16%);
+  --accent-glow: rgb(31 127 229 / 34%);
+  // Text placed on an accent fill. White reads correctly on this blue, where
+  // it did not on the gold this palette replaced.
+  --accent-ink: #ffffff;
+
+  // Chips and the table's own trim stay warm. These are physical objects on a
+  // felt, not interface accents -- a blue chip stack reads as a UI element
+  // rather than as money, so they do not follow the accent.
+  --chip: #f5c542;
+  --chip-dark: #ddaa24;
+  --chip-dim: rgb(245 197 66 / 15%);
+
+  // ------------------------------------------------------------------- text --
+  --text-primary: #f2f4f8;
+  --text-secondary: #99a1b3;
+  --text-muted: #626b7e;
+  --text-faint: #3f4757;
+
+  // ---------------------------------------------------------------- borders --
+  --border-subtle: rgb(255 255 255 / 6%);
+  --border-muted: rgb(255 255 255 / 10%);
+  --border-strong: rgb(255 255 255 / 16%);
+  --border-accent: rgb(31 127 229 / 55%);
+  --border-chip: rgb(245 197 66 / 35%);
+
+  // ---------------------------------------------------------------- status --
+  --danger: #e5484d;
+  --danger-hover: #f2585d;
+  --danger-dim: rgb(229 72 77 / 14%);
+  --success: #30a46c;
+  --success-dim: rgb(48 164 108 / 14%);
+  --warning: #f5a524;
+  --warning-dim: rgb(245 165 36 / 14%);
+  --info: #4d8df0;
+  --info-dim: rgb(77 141 240 / 14%);
+
+  // ------------------------------------------------------------ typography --
+  // System stack: no network request, no FOUT, and every target OS ships a
+  // competent UI face. Swap this one line for a webfont if brand demands it.
+  --font-sans: system-ui, -apple-system, 'Segoe UI Variable Text', 'Segoe UI',
+    Roboto, 'Helvetica Neue', Arial, sans-serif;
+  // Chip counts, pots and bets are read as columns of digits and compared
+  // against each other, so they need fixed-width figures.
+  --font-numeric: ui-monospace, 'SF Mono', 'Segoe UI Mono', 'Roboto Mono',
+    menlo, consolas, monospace;
+
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.25rem;
+
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  // --------------------------------------------------------------- spacing --
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  // ---------------------------------------------------------------- shape --
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+
+  // --------------------------------------------------------------- shadows --
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 45%);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / 55%);
+  --shadow-xl: 0 24px 64px rgb(0 0 0 / 65%);
+  --shadow-inset: inset 0 1px 0 rgb(255 255 255 / 5%);
+
+  // ------------------------------------------------------------- motion --
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+
+  // --------------------------------------------------------------- layout --
+  --header-height: 64px;
+  --header-height-mobile: 56px;
+
+  // --------------------------------------------------------------- z-index --
+  --z-table: 1;
+  --z-sticky: 100;
+  --z-header: 200;
+  --z-drawer: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+}
+
+// Honour the OS setting rather than animating regardless. The table leans on
+// motion for dealing and chip movement, so this has real effect here.
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+}

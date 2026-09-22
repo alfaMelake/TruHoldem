@@ -183,13 +183,14 @@ describe('TruHoldem Poker E2E Test Suite', () => {
       });
     });
 
-    it('PA-04: should open raise modal and perform RAISE', () => {
-      cy.get('[data-cy=raise-btn]').click();
-      cy.get('[data-cy=raise-modal]').should('be.visible');
+    // Sizing is now inline in the action bar rather than behind a modal: the
+    // amount is always on screen next to the button that commits it.
+    it('PA-04: should size and perform a RAISE from the action bar', () => {
+      cy.get('[data-cy=bet-sizing]').should('be.visible');
       cy.get('[data-cy=raise-input]').clear().type('100');
-      cy.get('[data-cy=confirm-raise-btn]').click();
+      cy.get('[data-cy=raise-btn]').click();
 
-      cy.get('[data-cy=raise-modal]').should('not.exist');
+      cy.get('[data-cy=raise-btn]').should('not.exist');
     });
 
     it('PA-05: should perform ALL-IN action', () => {
@@ -476,15 +477,16 @@ describe('TruHoldem Poker E2E Test Suite', () => {
   
   
   describe('Modal & UI Interactions', () => {
-    it('UI-01: should open and close raise modal', () => {
+    it('UI-01: should offer inline bet sizing with pot-relative presets', () => {
       cy.setupGame(['TestPlayer', 'Bot1']);
       cy.waitForHumanTurn();
 
-      cy.get('[data-cy=raise-btn]').click();
-      cy.get('[data-cy=raise-modal]').should('be.visible');
+      cy.get('[data-cy=bet-sizing]').should('be.visible');
+      cy.get('[data-cy=raise-slider]').should('exist');
 
-      cy.get('[data-cy=cancel-raise-btn]').click();
-      cy.get('[data-cy=raise-modal]').should('not.exist');
+      // Presets move the committed amount, which the raise button reflects.
+      cy.get('[data-cy=bet-sizing] .preset').contains('Max').click();
+      cy.get('[data-cy=raise-btn]').should('contain', 'All-In');
     });
 
     it('UI-02: should display pot value', () => {

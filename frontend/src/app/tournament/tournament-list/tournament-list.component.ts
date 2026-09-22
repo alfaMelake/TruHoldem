@@ -7,6 +7,7 @@ import {
   computed 
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { IconComponent } from '../../shared/icon/icon.component';
 import { Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Subject, takeUntil, interval } from 'rxjs';
@@ -18,13 +19,13 @@ import { TournamentListItem } from '../../model/tournament';
 @Component({
   selector: 'app-tournament-list',
   standalone: true,
-  imports: [CommonModule, TournamentCardComponent],
+  imports: [CommonModule, TournamentCardComponent, IconComponent],
   providers: [TournamentStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tournament-list-container" data-cy="tournament-list">
       <header class="list-header">
-        <h1 data-cy="list-title">🏆 Tournaments</h1>
+        <h1 data-cy="list-title">Tournaments</h1>
         <p class="subtitle">Join a tournament and compete for prizes</p>
       </header>
 
@@ -37,10 +38,14 @@ import { TournamentListItem } from '../../model/tournament';
 
       @if (error()) {
         <div class="error-state" role="alert" data-cy="error-message">
-          <span class="error-icon">⚠️</span>
-          <p>{{ error() }}</p>
-          <button class="btn-retry" (click)="refresh()" data-cy="retry-btn">
-            🔄 Try Again
+          <app-icon name="warning" [size]="22" />
+          <p class="error-title">Tournaments are unavailable</p>
+          <p class="error-body">
+            The tournament list could not be loaded. Check your connection and try again.
+          </p>
+          <p class="error-detail">{{ error() }}</p>
+          <button class="btn-secondary btn-sm" (click)="refresh()" data-cy="retry-btn">
+            Try again
           </button>
         </div>
       }
@@ -49,7 +54,7 @@ import { TournamentListItem } from '../../model/tournament';
         <!-- Open Tournaments -->
         <section class="tournament-section" data-cy="open-tournaments-section">
           <h2 class="section-title">
-            <span class="icon">📝</span>
+            <app-icon name="tournament" [size]="18" />
             Open for Registration
             <span class="count">({{ openTournaments().length }})</span>
           </h2>
@@ -75,7 +80,7 @@ import { TournamentListItem } from '../../model/tournament';
         <!-- Running Tournaments -->
         <section class="tournament-section" data-cy="running-tournaments-section">
           <h2 class="section-title">
-            <span class="icon">🎮</span>
+            <app-icon name="play" [size]="18" />
             In Progress
             <span class="count">({{ runningTournaments().length }})</span>
           </h2>
@@ -101,151 +106,154 @@ import { TournamentListItem } from '../../model/tournament';
 
       <div class="refresh-info">
         <button class="btn-refresh" (click)="refresh()" data-cy="refresh-btn">
-          🔄 Refresh
+          Refresh
         </button>
         <span class="auto-refresh-note">Auto-refreshes every 30s</span>
       </div>
     </div>
   `,
   styles: [`
+    :host { display: block; }
+
+    /* No page-level background or min-height here: the shell already paints
+       the app, and a second full-height gradient inside it produced a visible
+       panel edge partway down every tournament screen. */
     .tournament-list-container {
-      min-height: 100vh;
-      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
-      color: #fff;
-      padding: 2rem;
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: var(--space-6) var(--space-5) var(--space-10);
     }
 
-    .list-header {
-      text-align: center;
-      margin-bottom: 2rem;
-    }
+    .list-header { margin-bottom: var(--space-5); }
 
     .list-header h1 {
-      font-size: 2.5rem;
       margin: 0;
-      background: linear-gradient(135deg, #ffd700 0%, #ffaa00 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
+      font-size: var(--text-xl);
+      font-weight: var(--weight-bold);
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
     }
 
     .subtitle {
-      color: #94a3b8;
-      margin-top: 0.5rem;
+      margin-top: var(--space-1);
+      color: var(--text-muted);
+      font-size: var(--text-base);
     }
 
-    .loading-state, .error-state {
+    .loading-state {
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      padding: 4rem;
-      text-align: center;
-    }
-
-    .spinner {
-      width: 48px;
-      height: 48px;
-      border: 4px solid rgba(255, 255, 255, 0.1);
-      border-top-color: #ffd700;
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
+      gap: var(--space-3);
+      padding: var(--space-12);
+      color: var(--text-muted);
     }
 
     .error-state {
-      color: #fca5a5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-2);
+      max-width: 46ch;
+      margin: var(--space-10) auto;
+      padding: var(--space-6);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      text-align: center;
     }
 
-    .error-icon {
-      font-size: 3rem;
-      margin-bottom: 1rem;
+    .error-state app-icon { color: var(--warning); }
+
+    .error-title {
+      color: var(--text-primary);
+      font-size: var(--text-md);
+      font-weight: var(--weight-semibold);
     }
 
-    .btn-retry {
-      margin-top: 1rem;
-      padding: 0.75rem 1.5rem;
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 0.5rem;
-      color: #fff;
-      cursor: pointer;
-      transition: all 0.2s;
+    .error-body { color: var(--text-muted); font-size: var(--text-base); }
+
+    /* The server's own wording. Kept for diagnosis, demoted well below the
+       sentence a player can actually act on. */
+    .error-detail {
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      color: var(--text-faint);
+      font-size: var(--text-2xs);
     }
 
-    .btn-retry:hover {
-      background: rgba(255, 255, 255, 0.2);
-    }
+    .error-state button { margin-top: var(--space-2); }
 
-    .tournament-section {
-      margin-bottom: 3rem;
-      max-width: 1200px;
-      margin-left: auto;
-      margin-right: auto;
-    }
+    .tournament-section { margin-bottom: var(--space-8); }
 
     .section-title {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
-      font-size: 1.5rem;
-      margin-bottom: 1.5rem;
-      color: #e2e8f0;
+      gap: var(--space-2);
+      margin-bottom: var(--space-4);
+      color: var(--text-secondary);
+      font-size: var(--text-base);
+      font-weight: var(--weight-semibold);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
     }
 
-    .section-title .icon {
-      font-size: 1.5rem;
-    }
+    .section-title app-icon { color: var(--accent); }
 
     .section-title .count {
-      font-size: 1rem;
-      color: #94a3b8;
-      font-weight: normal;
+      color: var(--text-faint);
+      font-family: var(--font-numeric);
+      font-weight: var(--weight-normal);
+      text-transform: none;
+      letter-spacing: 0;
     }
 
     .empty-state {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px dashed rgba(255, 255, 255, 0.2);
-      border-radius: 1rem;
-      padding: 2rem;
+      padding: var(--space-8);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      color: var(--text-muted);
       text-align: center;
-      color: #94a3b8;
     }
 
     .tournament-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-      gap: 1.5rem;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: var(--space-4);
     }
 
     .refresh-info {
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 1rem;
-      margin-top: 2rem;
+      gap: var(--space-3);
+      margin-top: var(--space-6);
     }
 
     .btn-refresh {
-      padding: 0.5rem 1rem;
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 0.25rem;
-      color: #fff;
+      min-height: 32px;
+      padding: 0 var(--space-3);
+      background: var(--bg-raised);
+      border: 1px solid var(--border-muted);
+      border-radius: var(--radius-md);
+      color: var(--text-primary);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
       cursor: pointer;
-      transition: all 0.2s;
+      transition: background var(--duration-fast) var(--ease-out);
     }
 
-    .btn-refresh:hover {
-      background: rgba(255, 255, 255, 0.2);
-    }
+    .btn-refresh:hover { background: var(--fill-strong); }
 
     .auto-refresh-note {
-      color: #64748b;
-      font-size: 0.875rem;
+      color: var(--text-faint);
+      font-size: var(--text-xs);
+    }
+
+    @media (width <= 640px) {
+      .tournament-list-container { padding: var(--space-4) var(--space-4) var(--space-8); }
+      .tournament-grid { grid-template-columns: 1fr; }
     }
   `]
 })

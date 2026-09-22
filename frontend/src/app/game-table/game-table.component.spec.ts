@@ -233,21 +233,55 @@ describe('GameTableComponent', () => {
     }));
   });
 
-  describe('UI State Integration', () => {
-    it('should track raise modal state via UI service', () => {
-      const uiState = TestBed.inject(UiStateService);
-      expect(component.showRaiseModal()).toBe(false);
-      uiState.openRaiseModal();
-      fixture.detectChanges();
-      expect(component.showRaiseModal()).toBe(true);
-    });
+  // Sizing used to live behind a modal opened through UiStateService. It is now
+  // inline in the action bar, with the amount held on the component itself.
+  describe('Bet sizing', () => {
+    it('clamps an amount below the minimum raise up to it', fakeAsync(() => {
+      seatPlayersWithChips({ bigBlind: 20, minRaiseAmount: 40 });
 
-    it('should close raise modal', () => {
-      const uiState = TestBed.inject(UiStateService);
-      uiState.openRaiseModal();
-      component.closeRaiseModal();
-      expect(component.showRaiseModal()).toBe(false);
-    });
+      component.setBet(0);
+      expect(component.betAmount()).toBe(component.betMin());
+    }));
+
+    it('clamps an amount above the stack down to the maximum', fakeAsync(() => {
+      seatPlayersWithChips({ bigBlind: 20, minRaiseAmount: 40 });
+
+      component.setBet(component.betMax() + 10_000);
+      expect(component.betAmount()).toBe(component.betMax());
+    }));
+
+    it('accepts a value typed as a string by the number input', fakeAsync(() => {
+      seatPlayersWithChips({ bigBlind: 20, minRaiseAmount: 40 });
+
+      const target = Math.round((component.betMin() + component.betMax()) / 2);
+      component.setBet(String(target));
+      expect(component.betAmount()).toBe(target);
+    }));
+
+    it('offers presets that all sit within the legal range', fakeAsync(() => {
+      seatPlayersWithChips({ bigBlind: 20, minRaiseAmount: 40, currentPot: 300 });
+
+      for (const preset of component.betPresets()) {
+        expect(preset.amount).toBeGreaterThanOrEqual(component.betMin());
+        expect(preset.amount).toBeLessThanOrEqual(component.betMax());
+      }
+    }));
+
+    it('reports an all-in once the amount reaches the whole stack', fakeAsync(() => {
+      seatPlayersWithChips({ bigBlind: 20, minRaiseAmount: 40 });
+
+      component.setBet(component.betMax());
+      expect(component.betIsAllIn()).toBe(true);
+    }));
+
+    it('steps the amount by one big blind', fakeAsync(() => {
+      seatPlayersWithChips({ bigBlind: 20, minRaiseAmount: 40 });
+
+      component.setBet(component.betMin());
+      const before = component.betAmount();
+      component.nudgeBet(1);
+      expect(component.betAmount()).toBe(before + 20);
+    }));
   });
 
   describe('Helper Methods', () => {

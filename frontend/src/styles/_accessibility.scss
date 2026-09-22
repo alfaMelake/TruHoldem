@@ -4,25 +4,21 @@
 
 
 
+// This file used to declare its own light palette here -- --bg-primary: #ffffff
+// and friends -- which loaded after _tokens.scss and so silently repainted the
+// whole dark application white. The palette now lives in _tokens.scss alone;
+// what stays here is the accessibility-specific values nothing else defines,
+// and status colours aliased to the token equivalents.
 :root {
-  
-  --focus-color: #005fcc;
+  --focus-color: var(--accent);
   --focus-outline-width: 3px;
   --focus-outline-offset: 2px;
-  
-  
-  --text-primary: #1a1a1a;
-  --text-secondary: #4a4a4a;
-  --bg-primary: #ffffff;
-  --bg-secondary: #f5f5f5;
-  
-  
-  --color-success: #0d7a0d;
-  --color-error: #c41e3a;
-  --color-warning: #856404;
-  --color-info: #0055aa;
-  
-  
+
+  --color-success: var(--success);
+  --color-error: var(--danger);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+
   --min-touch-target: 44px;
 }
 
@@ -121,21 +117,30 @@ textarea:focus-visible,
 
 
 
-button,
-a,
-input[type="checkbox"],
-input[type="radio"],
-.clickable,
-[role="button"] {
-  min-height: var(--min-touch-target);
-  min-width: var(--min-touch-target);
-}
+// Touch targets.
+//
+// This used to apply a 44px minimum and a fixed 12px/20px padding to every
+// button and link on the page, which flattened the whole control scale -- nav
+// items, bet-sizing presets, steppers and toolbar icons all became the same
+// oversized block, and inline links inside sentences grew to 44px tall.
+//
+// The minimum is what matters, and only where a finger is actually the input
+// device. On a mouse the button system's own sizes already clear the guidance
+// for pointer accuracy, so the floor is applied for coarse pointers only.
+@media (pointer: coarse) {
+  button,
+  input[type='checkbox'],
+  input[type='radio'],
+  .clickable,
+  [role='button'] {
+    min-height: var(--min-touch-target);
+  }
 
-
-.btn,
-button:not(.btn-icon) {
-  padding: 12px 20px;
-  min-height: var(--min-touch-target);
+  // Links laid out as blocks; an anchor inside a paragraph is excluded because
+  // stretching it would break the line box around it.
+  a:not(:where(p, li, span, label) a) {
+    min-height: var(--min-touch-target);
+  }
 }
 
 
@@ -243,23 +248,29 @@ body {
 
 
 
+// High contrast pushes the dark scheme further apart rather than flipping it to
+// a light one: a poker table inverted to white is unreadable, and the felt and
+// cards have no light-theme equivalent.
 @media (prefers-contrast: high) {
   :root {
-    --focus-color: #0000ff;
     --focus-outline-width: 4px;
-    --text-primary: #000000;
-    --text-secondary: #000000;
-    --bg-primary: #ffffff;
+    --text-primary: #ffffff;
+    --text-secondary: #e4e7ee;
+    --text-muted: #c3c9d6;
+    --bg-primary: #000000;
+    --bg-secondary: #0a0c14;
+    --border-subtle: rgb(255 255 255 / 30%);
+    --border-muted: rgb(255 255 255 / 45%);
+    --border-strong: rgb(255 255 255 / 65%);
   }
-  
-  
+
   button,
   input,
   select,
   textarea,
   .card,
   .player {
-    border: 2px solid #000000 !important;
+    border: 2px solid var(--border-strong) !important;
   }
   
   
@@ -522,13 +533,15 @@ label[data-required]::after {
 }
 
 
-.error-message,
-[role="alert"] {
+// Inline validation text.
+//
+// This used to inject a "⚠ " character before every [role="alert"] in the
+// application. On a container that already showed its own warning icon that
+// produced two stacked triangles, and it forced a red tint and a fixed 14px on
+// whole error panels. Components supply their own icon; what stays here is the
+// colour that marks the text itself as an error.
+.error-message {
   color: var(--color-error);
-  font-size: 14px;
-  margin-top: 4px;
-  
-  &::before {
-    content: "⚠ ";
-  }
+  font-size: var(--text-xs);
+  margin-top: var(--space-1);
 }

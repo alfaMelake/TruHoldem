@@ -7,6 +7,7 @@ import {
   computed
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { IconComponent } from '../../shared/icon/icon.component';
 import { Router, ActivatedRoute } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Subject } from 'rxjs';
@@ -18,7 +19,7 @@ import { AuthService } from '../../services/auth.service';
 @Component({
   selector: 'app-tournament-lobby',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, IconComponent],
   providers: [TournamentStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -32,7 +33,7 @@ import { AuthService } from '../../services/auth.service';
 
       @if (error()) {
         <div class="error-state" role="alert" data-cy="error-message">
-          <span class="error-icon">⚠️</span>
+          <app-icon name="warning" [size]="20" />
           <p>{{ error() }}</p>
           <button class="btn-back" (click)="goBack()">← Back to Tournaments</button>
         </div>
@@ -40,7 +41,7 @@ import { AuthService } from '../../services/auth.service';
 
       @if (!tournament() && !isLoading() && !error()) {
         <div class="not-found-state" data-cy="not-found">
-          <span class="error-icon">🔍</span>
+          <app-icon name="search" [size]="20" />
           <p>Tournament not found</p>
           <button class="btn-back" (click)="goBack()">← Back to Tournaments</button>
         </div>
@@ -71,23 +72,23 @@ import { AuthService } from '../../services/auth.service';
             <div class="info-grid">
               <div class="info-item">
                 <span class="label">Buy-In</span>
-                <span class="value gold" data-cy="buy-in">💰 {{ tournament()!.config.buyIn | number }}</span>
+                <span class="value gold" data-cy="buy-in">{{ tournament()!.config.buyIn | number }}</span>
               </div>
 
               <div class="info-item">
                 <span class="label">Starting Stack</span>
-                <span class="value" data-cy="starting-chips">🎰 {{ tournament()!.config.startingChips | number }}</span>
+                <span class="value" data-cy="starting-chips">{{ tournament()!.config.startingChips | number }}</span>
               </div>
 
               <div class="info-item">
                 <span class="label">Prize Pool</span>
-                <span class="value green" data-cy="prize-pool">🏆 {{ tournament()!.prizePool | number }}</span>
+                <span class="value green numeric" data-cy="prize-pool">{{ tournament()!.prizePool | number }}</span>
               </div>
 
               <div class="info-item">
                 <span class="label">Players</span>
                 <span class="value" data-cy="player-count">
-                  👥 {{ tournament()!.registeredPlayers.length }}/{{ tournament()!.config.maxPlayers }}
+                  {{ tournament()!.registeredPlayers.length }}/{{ tournament()!.config.maxPlayers }}
                 </span>
               </div>
 
@@ -141,7 +142,7 @@ import { AuthService } from '../../services/auth.service';
                   [attr.data-cy]="'player-' + i"
                 >
                   <span class="player-index">{{ i + 1 }}</span>
-                  <span class="player-icon">👤</span>
+                  <span class="player-icon"></span>
                   <span class="player-name">{{ player.name }}</span>
                   @if (player.id === myPlayer()?.id) {
                     <span class="you-badge" data-cy="you-badge">You</span>
@@ -166,20 +167,20 @@ import { AuthService } from '../../services/auth.service';
                   @if (isRegistering()) {
                     <span class="spinner-small"></span> Registering...
                   } @else {
-                    📝 Register ({{ tournament()!.config.buyIn | number }})
+                    Register ({{ tournament()!.config.buyIn | number }})
                   }
                 </button>
               }
 
               @if (isRegistered() && canUnregister()) {
                 <div class="registered-info">
-                  <span class="registered-badge">✅ You are registered!</span>
+                  <span class="registered-badge">You are registered!</span>
                   <button 
                     class="btn-unregister"
                     (click)="unregister()"
                     data-cy="unregister-btn"
                   >
-                    ❌ Unregister
+                    Unregister
                   </button>
                 </div>
               }
@@ -190,19 +191,19 @@ import { AuthService } from '../../services/auth.service';
                   (click)="goToTable()"
                   data-cy="go-to-table-btn"
                 >
-                  🎮 Go to Table
+                  Go to Table
                 </button>
               }
 
               @if (tournament()!.status === 'FINISHED') {
                 <div class="tournament-finished">
-                  <p>🏁 This tournament has ended</p>
+                  <p>This tournament has ended</p>
                 </div>
               }
 
               @if (!canRegister() && spotsRemaining() === 0 && tournament()!.status === 'REGISTERING') {
                 <div class="tournament-full" data-cy="tournament-full">
-                  <p>❌ Tournament is full</p>
+                  <p>Tournament is full</p>
                 </div>
               }
             </div>
@@ -236,7 +237,7 @@ import { AuthService } from '../../services/auth.service';
                 <!-- Break indicator -->
                 @if (shouldShowBreak(level.level)) {
                   <div class="break-row" data-cy="break-indicator">
-                    ☕ Break ({{ tournament()!.config.breakDurationMinutes }} min)
+                    Break ({{ tournament()!.config.breakDurationMinutes }} min)
                   </div>
                 }
               }
@@ -248,10 +249,9 @@ import { AuthService } from '../../services/auth.service';
   `,
   styles: [`
     .tournament-lobby {
-      min-height: 100vh;
-      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
-      color: #fff;
-      padding: 2rem;
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: var(--space-6) var(--space-5) var(--space-10);
     }
 
     .loading-state, .error-state, .not-found-state {
@@ -267,7 +267,7 @@ import { AuthService } from '../../services/auth.service';
       width: 48px;
       height: 48px;
       border: 4px solid rgba(255, 255, 255, 0.1);
-      border-top-color: #ffd700;
+      border-top-color: var(--accent);
       border-radius: 50%;
       animation: spin 1s linear infinite;
     }
@@ -286,11 +286,6 @@ import { AuthService } from '../../services/auth.service';
       to { transform: rotate(360deg); }
     }
 
-    .error-icon {
-      font-size: 3rem;
-      margin-bottom: 1rem;
-    }
-
     .lobby-header {
       display: flex;
       align-items: center;
@@ -304,7 +299,7 @@ import { AuthService } from '../../services/auth.service';
     .btn-back-link {
       background: none;
       border: none;
-      color: #94a3b8;
+      color: var(--text-secondary);
       cursor: pointer;
       font-size: 1rem;
       padding: 0;
@@ -316,12 +311,9 @@ import { AuthService } from '../../services/auth.service';
 
     .lobby-header h1 {
       flex: 1;
-      font-size: 2rem;
+      font-size: var(--text-lg);
       margin: 0;
-      background: linear-gradient(135deg, #ffd700 0%, #ffaa00 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
+      color: var(--text-primary);
     }
 
     .status-badge {
@@ -332,8 +324,8 @@ import { AuthService } from '../../services/auth.service';
       text-transform: uppercase;
     }
 
-    .status-badge.registering { background: rgba(16, 185, 129, 0.2); color: #34d399; }
-    .status-badge.running { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
+    .status-badge.registering { background: rgba(16, 185, 129, 0.2); color: var(--success); }
+    .status-badge.running { background: rgba(59, 130, 246, 0.2); color: var(--info); }
     .status-badge.finished { background: rgba(107, 114, 128, 0.2); color: #9ca3af; }
 
     .lobby-content {
@@ -366,14 +358,14 @@ import { AuthService } from '../../services/auth.service';
     h2 {
       font-size: 1.25rem;
       margin: 0 0 1rem;
-      color: #ffd700;
+      color: var(--accent);
       display: flex;
       align-items: center;
       gap: 0.5rem;
     }
 
     h2 .count {
-      color: #94a3b8;
+      color: var(--text-secondary);
       font-weight: normal;
     }
 
@@ -392,7 +384,7 @@ import { AuthService } from '../../services/auth.service';
 
     .info-item .label {
       font-size: 0.75rem;
-      color: #94a3b8;
+      color: var(--text-secondary);
       text-transform: uppercase;
     }
 
@@ -401,13 +393,13 @@ import { AuthService } from '../../services/auth.service';
       color: #fff;
     }
 
-    .info-item .value.gold { color: #fbbf24; }
-    .info-item .value.green { color: #34d399; }
+    .info-item .value.gold { color: var(--warning); }
+    .info-item .value.green { color: var(--success); }
 
     .prize-structure h3 {
       font-size: 1rem;
       margin: 0 0 0.75rem;
-      color: #e2e8f0;
+      color: var(--text-primary);
     }
 
     .prize-list {
@@ -431,12 +423,12 @@ import { AuthService } from '../../services/auth.service';
     }
 
     .prize-item .percentage {
-      color: #94a3b8;
+      color: var(--text-secondary);
       min-width: 3rem;
     }
 
     .prize-item .amount {
-      color: #34d399;
+      color: var(--success);
       font-weight: 600;
       margin-left: auto;
     }
@@ -468,12 +460,8 @@ import { AuthService } from '../../services/auth.service';
     .player-index {
       width: 1.5rem;
       text-align: center;
-      color: #94a3b8;
+      color: var(--text-secondary);
       font-size: 0.875rem;
-    }
-
-    .player-icon {
-      font-size: 1.25rem;
     }
 
     .player-name {
@@ -483,7 +471,7 @@ import { AuthService } from '../../services/auth.service';
     .you-badge {
       padding: 0.125rem 0.5rem;
       background: rgba(16, 185, 129, 0.3);
-      color: #34d399;
+      color: var(--success);
       border-radius: 9999px;
       font-size: 0.75rem;
     }
@@ -491,7 +479,7 @@ import { AuthService } from '../../services/auth.service';
     .empty-players {
       text-align: center;
       padding: 2rem;
-      color: #94a3b8;
+      color: var(--text-secondary);
     }
 
     .registration-action {
@@ -511,7 +499,7 @@ import { AuthService } from '../../services/auth.service';
     }
 
     .btn-register {
-      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      background: linear-gradient(135deg, var(--success) 0%, #059669 100%);
       color: #fff;
     }
 
@@ -526,7 +514,7 @@ import { AuthService } from '../../services/auth.service';
     }
 
     .btn-play {
-      background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+      background: linear-gradient(135deg, var(--info) 0%, #2563eb 100%);
       color: #fff;
     }
 
@@ -542,7 +530,7 @@ import { AuthService } from '../../services/auth.service';
     }
 
     .registered-badge {
-      color: #34d399;
+      color: var(--success);
       font-weight: 600;
     }
 
@@ -551,7 +539,7 @@ import { AuthService } from '../../services/auth.service';
       background: rgba(239, 68, 68, 0.2);
       border: 1px solid rgba(239, 68, 68, 0.3);
       border-radius: 0.5rem;
-      color: #f87171;
+      color: var(--danger);
       cursor: pointer;
       transition: all 0.2s;
     }
@@ -562,7 +550,7 @@ import { AuthService } from '../../services/auth.service';
 
     .tournament-finished, .tournament-full {
       text-align: center;
-      color: #94a3b8;
+      color: var(--text-secondary);
     }
 
     .blinds-table {
@@ -582,7 +570,7 @@ import { AuthService } from '../../services/auth.service';
     }
 
     .blinds-header {
-      color: #94a3b8;
+      color: var(--text-secondary);
       text-transform: uppercase;
       font-size: 0.75rem;
       position: sticky;
@@ -609,7 +597,7 @@ import { AuthService } from '../../services/auth.service';
       text-align: center;
       padding: 0.5rem;
       background: rgba(245, 158, 11, 0.1);
-      color: #fbbf24;
+      color: var(--warning);
       border-radius: 0.25rem;
       font-size: 0.875rem;
     }

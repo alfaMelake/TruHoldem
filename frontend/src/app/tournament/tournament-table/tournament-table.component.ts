@@ -7,6 +7,7 @@ import {
   computed
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { IconComponent } from '../../shared/icon/icon.component';
 import { Router, ActivatedRoute } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Subject } from 'rxjs';
@@ -23,12 +24,10 @@ import { SoundService } from '../../services/sound.service';
 @Component({
   selector: 'app-tournament-table',
   standalone: true,
-  imports: [
-    CommonModule, 
+  imports: [CommonModule, 
     BlindTimerComponent, 
     TournamentLeaderboardComponent,
-    RaiseInputComponent
-  ],
+    RaiseInputComponent, IconComponent],
   providers: [TournamentStore, GameStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -75,18 +74,18 @@ import { SoundService } from '../../services/sound.service';
         @if (isEliminated()) {
           <div class="eliminated-overlay" data-cy="eliminated-overlay">
             <div class="eliminated-content">
-              <span class="eliminated-icon">💀</span>
+              <app-icon name="error" [size]="28" />
               <h2>You've Been Eliminated!</h2>
               <p>You finished in position #{{ myFinishPosition() }}</p>
               @if (myPrizeMoney() > 0) {
-                <p class="prize-won">Prize: 💰 <span class="dollar">$</span>{{ myPrizeMoney() | number }}</p>
+                <p class="prize-won">Prize: <span class="dollar">$</span>{{ myPrizeMoney() | number }}</p>
               }
               <div class="eliminated-actions">
                 <button class="btn-watch" (click)="watchTournament()">
-                  👁️ Watch Tournament
+                  Watch Tournament
                 </button>
                 <button class="btn-exit" (click)="exitTournament()">
-                  🚪 Exit
+                  Exit
                 </button>
               </div>
             </div>
@@ -96,7 +95,7 @@ import { SoundService } from '../../services/sound.service';
         @if (isOnBreak()) {
           <div class="break-overlay" data-cy="break-overlay">
             <div class="break-content">
-              <span class="break-icon">☕</span>
+              <app-icon name="history" [size]="24" />
               <h2>Tournament Break</h2>
               <p>Next level starts in {{ breakTimeRemaining() }}</p>
             </div>
@@ -136,8 +135,7 @@ import { SoundService } from '../../services/sound.service';
                 [attr.data-cy]="'player-seat-' + i"
               >
                 <div class="player-avatar">
-                  👤
-                </div>
+                  </div>
                 <div class="player-info">
                   <span class="player-name">{{ player.name }}</span>
                   <span class="player-chips"><span class="dollar">$</span>{{ player.chips | number }}</span>
@@ -195,7 +193,7 @@ import { SoundService } from '../../services/sound.service';
                 (click)="check()"
                 data-cy="check-btn"
               >
-                ✓ Check
+                Check
               </button>
             }
             
@@ -205,7 +203,7 @@ import { SoundService } from '../../services/sound.service';
                 (click)="call()"
                 data-cy="call-btn"
               >
-                📞 Call <span class="dollar">$</span>{{ callAmount() | number }}
+                Call <span class="dollar">$</span>{{ callAmount() | number }}
               </button>
             }
             
@@ -214,7 +212,7 @@ import { SoundService } from '../../services/sound.service';
               (click)="openRaiseModal()"
               data-cy="raise-btn"
             >
-              ⬆️ Raise
+              Raise
             </button>
             
             <button 
@@ -222,7 +220,7 @@ import { SoundService } from '../../services/sound.service';
               (click)="allIn()"
               data-cy="all-in-btn"
             >
-              💰 All-In
+              All-In
             </button>
           </div>
         }
@@ -254,9 +252,9 @@ import { SoundService } from '../../services/sound.service';
       display: grid;
       grid-template-rows: auto 1fr;
       grid-template-columns: 1fr 280px;
-      min-height: 100vh;
-      background: linear-gradient(135deg, #0d1b2a 0%, #1b2838 50%, #0d1b2a 100%);
-      color: #fff;
+      min-height: calc(100vh - var(--header-height));
+      background: var(--bg-primary);
+      color: var(--text-primary);
     }
 
     .tournament-header {
@@ -280,7 +278,7 @@ import { SoundService } from '../../services/sound.service';
       background: rgba(255, 255, 255, 0.1);
       border: 1px solid rgba(255, 255, 255, 0.2);
       border-radius: 0.5rem;
-      color: #94a3b8;
+      color: var(--text-secondary);
       cursor: pointer;
       transition: all 0.2s;
     }
@@ -294,7 +292,7 @@ import { SoundService } from '../../services/sound.service';
       font-size: 1.25rem;
       font-weight: 600;
       margin: 0;
-      color: #ffd700;
+      color: var(--accent);
     }
 
     .header-center {
@@ -315,7 +313,7 @@ import { SoundService } from '../../services/sound.service';
 
     .stat-label {
       font-size: 0.75rem;
-      color: #94a3b8;
+      color: var(--text-secondary);
       text-transform: uppercase;
     }
 
@@ -326,7 +324,7 @@ import { SoundService } from '../../services/sound.service';
     }
 
     .stat-value.rank {
-      color: #fbbf24;
+      color: var(--warning);
     }
 
     .game-area {
@@ -363,13 +361,13 @@ import { SoundService } from '../../services/sound.service';
     }
 
     .eliminated-content h2, .break-content h2 {
-      font-size: 2rem;
+      font-size: var(--text-lg);
       margin: 0 0 1rem;
     }
 
     .prize-won {
       font-size: 1.5rem;
-      color: #34d399;
+      color: var(--success);
       font-weight: 600;
     }
 
@@ -390,13 +388,13 @@ import { SoundService } from '../../services/sound.service';
 
     .btn-watch {
       background: rgba(59, 130, 246, 0.2);
-      color: #60a5fa;
+      color: var(--info);
       border: 1px solid rgba(59, 130, 246, 0.3);
     }
 
     .btn-exit {
       background: rgba(239, 68, 68, 0.2);
-      color: #f87171;
+      color: var(--danger);
       border: 1px solid rgba(239, 68, 68, 0.3);
     }
 
@@ -456,14 +454,14 @@ import { SoundService } from '../../services/sound.service';
 
     .pot-label {
       font-size: 0.75rem;
-      color: #94a3b8;
+      color: var(--text-secondary);
       text-transform: uppercase;
     }
 
     .pot-value {
       font-size: 1.25rem;
       font-weight: 700;
-      color: #fbbf24;
+      color: var(--warning);
     }
 
     .players-ring {
@@ -495,12 +493,12 @@ import { SoundService } from '../../services/sound.service';
     }
 
     .player-seat.active {
-      border-color: #fbbf24;
+      border-color: var(--warning);
       box-shadow: 0 0 20px rgba(251, 191, 36, 0.4);
     }
 
     .player-seat.me {
-      border-color: #34d399;
+      border-color: var(--success);
     }
 
     .player-seat.folded {
@@ -524,13 +522,13 @@ import { SoundService } from '../../services/sound.service';
 
     .player-chips {
       font-size: 0.75rem;
-      color: #94a3b8;
+      color: var(--text-secondary);
     }
 
     .player-bet {
       padding: 0.125rem 0.5rem;
       background: rgba(251, 191, 36, 0.2);
-      color: #fbbf24;
+      color: var(--warning);
       border-radius: 9999px;
       font-size: 0.75rem;
       font-weight: 600;
@@ -564,12 +562,12 @@ import { SoundService } from '../../services/sound.service';
 
     .status-badge.folded {
       background: rgba(239, 68, 68, 0.3);
-      color: #f87171;
+      color: var(--danger);
     }
 
     .status-badge.all-in {
       background: rgba(245, 158, 11, 0.3);
-      color: #fbbf24;
+      color: var(--warning);
     }
 
     .player-cards {
@@ -601,30 +599,30 @@ import { SoundService } from '../../services/sound.service';
 
     .btn-action.fold {
       background: rgba(239, 68, 68, 0.2);
-      color: #f87171;
+      color: var(--danger);
       border: 1px solid rgba(239, 68, 68, 0.3);
     }
 
     .btn-action.check {
       background: rgba(59, 130, 246, 0.2);
-      color: #60a5fa;
+      color: var(--info);
       border: 1px solid rgba(59, 130, 246, 0.3);
     }
 
     .btn-action.call {
       background: rgba(34, 197, 94, 0.2);
-      color: #34d399;
+      color: var(--success);
       border: 1px solid rgba(34, 197, 94, 0.3);
     }
 
     .btn-action.raise {
       background: rgba(245, 158, 11, 0.2);
-      color: #fbbf24;
+      color: var(--warning);
       border: 1px solid rgba(245, 158, 11, 0.3);
     }
 
     .btn-action.all-in {
-      background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+      background: linear-gradient(135deg, var(--warning) 0%, #f59e0b 100%);
       color: #000;
     }
 

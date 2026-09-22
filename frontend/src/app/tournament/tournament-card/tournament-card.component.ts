@@ -38,24 +38,24 @@ import { TournamentListItem, TournamentStatus } from '../../model/tournament';
       <div class="info-grid">
         <div class="info-item">
           <span class="info-label">Buy-In</span>
-          <span class="info-value buy-in">💰 {{ tournament().buyIn | number }}</span>
+          <span class="info-value buy-in">{{ tournament().buyIn | number }}</span>
         </div>
 
         <div class="info-item">
           <span class="info-label">Starting Stack</span>
-          <span class="info-value">🎰 {{ tournament().startingChips | number }}</span>
+          <span class="info-value">{{ tournament().startingChips | number }}</span>
         </div>
 
         <div class="info-item">
           <span class="info-label">Players</span>
           <span class="info-value">
-            👥 {{ tournament().registeredCount }}/{{ tournament().maxPlayers }}
+            {{ tournament().registeredCount }}/{{ tournament().maxPlayers }}
           </span>
         </div>
 
         <div class="info-item">
           <span class="info-label">Prize Pool</span>
-          <span class="info-value prize">🏆 {{ tournament().prizePool | number }}</span>
+          <span class="info-value prize numeric">{{ tournament().prizePool | number }}</span>
         </div>
       </div>
 
@@ -78,7 +78,7 @@ import { TournamentListItem, TournamentStatus } from '../../model/tournament';
             (click)="onRegister($event)"
             data-cy="register-btn"
           >
-            📝 Register
+            Register
           </button>
         }
         
@@ -87,7 +87,7 @@ import { TournamentListItem, TournamentStatus } from '../../model/tournament';
           (click)="onViewDetails($event)"
           data-cy="details-btn"
         >
-          👁️ View Details
+          View Details
         </button>
       </footer>
 
@@ -145,17 +145,17 @@ import { TournamentListItem, TournamentStatus } from '../../model/tournament';
 
     .status-badge.registering {
       background: rgba(16, 185, 129, 0.2);
-      color: #34d399;
+      color: var(--success);
     }
 
     .status-badge.running {
       background: rgba(59, 130, 246, 0.2);
-      color: #60a5fa;
+      color: var(--info);
     }
 
     .status-badge.final-table {
       background: rgba(245, 158, 11, 0.2);
-      color: #fbbf24;
+      color: var(--warning);
     }
 
     .status-badge.finished {
@@ -190,22 +190,22 @@ import { TournamentListItem, TournamentStatus } from '../../model/tournament';
 
     .info-label {
       font-size: 0.75rem;
-      color: #94a3b8;
+      color: var(--text-secondary);
       text-transform: uppercase;
       letter-spacing: 0.05em;
     }
 
     .info-value {
       font-size: 1rem;
-      color: #e2e8f0;
+      color: var(--text-primary);
     }
 
     .info-value.buy-in {
-      color: #fbbf24;
+      color: var(--warning);
     }
 
     .info-value.prize {
-      color: #34d399;
+      color: var(--success);
       font-weight: 600;
     }
 
@@ -220,7 +220,7 @@ import { TournamentListItem, TournamentStatus } from '../../model/tournament';
     }
 
     .blinds-label {
-      color: #94a3b8;
+      color: var(--text-secondary);
       font-size: 0.875rem;
     }
 
@@ -233,7 +233,7 @@ import { TournamentListItem, TournamentStatus } from '../../model/tournament';
       margin-left: auto;
       padding: 0.25rem 0.5rem;
       background: rgba(59, 130, 246, 0.2);
-      color: #60a5fa;
+      color: var(--info);
       border-radius: 0.25rem;
       font-size: 0.75rem;
     }
@@ -254,7 +254,7 @@ import { TournamentListItem, TournamentStatus } from '../../model/tournament';
     }
 
     .btn-register {
-      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      background: linear-gradient(135deg, var(--success) 0%, #059669 100%);
       color: #fff;
     }
 
@@ -265,7 +265,7 @@ import { TournamentListItem, TournamentStatus } from '../../model/tournament';
 
     .btn-details {
       background: rgba(255, 255, 255, 0.1);
-      color: #e2e8f0;
+      color: var(--text-primary);
       border: 1px solid rgba(255, 255, 255, 0.2);
     }
 
@@ -284,7 +284,7 @@ import { TournamentListItem, TournamentStatus } from '../../model/tournament';
 
     .fill-progress {
       height: 100%;
-      background: linear-gradient(90deg, #10b981 0%, #059669 100%);
+      background: linear-gradient(90deg, var(--success) 0%, #059669 100%);
       transition: width 0.3s ease;
     }
 

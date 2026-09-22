@@ -1,6 +1,7 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { IconComponent } from '../shared/icon/icon.component';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { 
@@ -14,11 +15,11 @@ type LeaderboardCategory = 'winnings' | 'handsWon' | 'winRate' | 'biggestPot' | 
 @Component({
   selector: 'app-leaderboard',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, IconComponent],
   template: `
     <div class="leaderboard" data-cy="leaderboard-page">
       <div class="leaderboard-header" data-cy="leaderboard-header">
-        <h2 data-cy="leaderboard-title">🏆 Leaderboard</h2>
+        <h2 data-cy="leaderboard-title">Leaderboard</h2>
         <div class="category-tabs" data-cy="category-tabs" role="tablist">
           <button 
             *ngFor="let cat of categories" 
@@ -28,7 +29,7 @@ type LeaderboardCategory = 'winnings' | 'handsWon' | 'winRate' | 'biggestPot' | 
             [attr.data-cy]="'tab-' + cat.key"
             role="tab"
             [attr.aria-selected]="selectedCategory === cat.key">
-            {{ cat.icon }} {{ cat.label }}
+            {{ cat.label }}
           </button>
         </div>
       </div>
@@ -52,7 +53,7 @@ type LeaderboardCategory = 'winnings' | 'handsWon' | 'winRate' | 'biggestPot' | 
               [attr.data-cy]="'leaderboard-row-' + i"
               data-cy="leaderboard-row">
               <td class="rank" data-cy="player-rank">
-                <span class="rank-badge" *ngIf="i < 3" data-cy="rank-badge">{{ getRankEmoji(i) }}</span>
+                <span class="rank-badge" *ngIf="i < 3" [class]="'rank-badge rank-' + (i + 1)" data-cy="rank-badge">{{ i + 1 }}</span>
                 <span *ngIf="i >= 3">{{ i + 1 }}</span>
               </td>
               <td class="player" data-cy="player-cell">
@@ -75,7 +76,7 @@ type LeaderboardCategory = 'winnings' | 'handsWon' | 'winRate' | 'biggestPot' | 
       </div>
 
       <div class="empty-state" *ngIf="!isLoading && currentList.length === 0" data-cy="empty-state">
-        <span class="empty-icon">📊</span>
+        <div class="empty-state-art"><app-icon name="chart" [size]="64" [strokeWidth]="1" /></div>
         <span data-cy="empty-message">No data available yet</span>
         <span class="empty-hint">Play some hands to appear on the leaderboard!</span>
       </div>
@@ -171,252 +172,307 @@ type LeaderboardCategory = 'winnings' | 'handsWon' | 'winRate' | 'biggestPot' | 
     </div>
   `,
   styles: [`
+    :host { display: block; }
+
     .leaderboard {
-      padding: 1.5rem;
-      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-      border-radius: 12px;
-      color: #fff;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: var(--space-6) var(--space-5) var(--space-10);
     }
 
-    .leaderboard-header {
-      margin-bottom: 1.5rem;
+    .leaderboard-header { margin-bottom: var(--space-5); }
 
-      h2 {
-        margin: 0 0 1rem;
-        color: #ffd700;
-      }
+    .leaderboard-header h2 {
+      margin-bottom: var(--space-4);
+      font-size: var(--text-xl);
+      font-weight: var(--weight-bold);
+      letter-spacing: -0.02em;
     }
 
+    /* Segmented control rather than a row of pills: the categories are one
+       choice, and pills read as six separate buttons. */
     .category-tabs {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem;
+      gap: 3px;
+      padding: 3px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
     }
 
     .tab-btn {
-      padding: 0.5rem 1rem;
-      background: rgba(255, 255, 255, 0.1);
-      border: none;
-      border-radius: 20px;
-      color: rgba(255, 255, 255, 0.7);
+      flex: 1;
+      min-width: max-content;
+      min-height: 32px;
+      padding: var(--space-2) var(--space-3);
+      background: transparent;
+      border: 0;
+      border-radius: var(--radius-sm);
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
+      white-space: nowrap;
       cursor: pointer;
-      transition: all 0.2s;
-      font-size: 0.85rem;
+      transition: background var(--duration-fast) var(--ease-out),
+                  color var(--duration-fast) var(--ease-out);
+    }
 
-      &:hover {
-        background: rgba(255, 255, 255, 0.2);
-      }
+    .tab-btn:hover { color: var(--text-primary); }
 
-      &.active {
-        background: #3b82f6;
-        color: #fff;
-      }
+    .tab-btn.active {
+      background: var(--bg-raised);
+      color: var(--accent);
+    }
+
+    .leaderboard-content {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
     }
 
     .leaderboard-table {
       width: 100%;
       border-collapse: collapse;
-
-      th, td {
-        padding: 0.75rem;
-        text-align: left;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      }
-
-      th {
-        font-weight: 600;
-        color: rgba(255, 255, 255, 0.6);
-        font-size: 0.85rem;
-        text-transform: uppercase;
-      }
-
-      .rank {
-        width: 50px;
-        text-align: center;
-      }
-
-      .rank-badge {
-        font-size: 1.2rem;
-      }
-
-      tr.highlight {
-        background: rgba(255, 215, 0, 0.05);
-      }
-
-      tr.gold td { border-left: 3px solid #ffd700; }
-      tr.silver td { border-left: 3px solid #c0c0c0; }
-      tr.bronze td { border-left: 3px solid #cd7f32; }
     }
 
-    .player-info {
-      display: flex;
-      flex-direction: column;
-
-      .player-name {
-        font-weight: 600;
-      }
-
-      .player-rank {
-        font-size: 0.75rem;
-        color: rgba(255, 255, 255, 0.5);
-      }
+    .leaderboard-table th {
+      padding: var(--space-3) var(--space-4);
+      background: var(--bg-inset);
+      color: var(--text-muted);
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold);
+      text-align: left;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
     }
 
-    .loading, .empty-state {
+    .leaderboard-table th.rank { width: 56px; text-align: center; }
+    .leaderboard-table th.stat,
+    .leaderboard-table td.stat { text-align: right; }
+
+    .leaderboard-table td {
+      padding: var(--space-3) var(--space-4);
+      border-top: 1px solid var(--border-subtle);
+      font-size: var(--text-base);
+    }
+
+    .leaderboard-table tbody tr {
+      transition: background var(--duration-fast) var(--ease-out);
+    }
+
+    .leaderboard-table tbody tr:hover { background: var(--fill-subtle); }
+
+    td.rank {
+      color: var(--text-muted);
+      font-family: var(--font-numeric);
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+
+    /* Placings are rendered as a metal disc rather than an emoji medal, which
+       renders differently on every platform and cannot be recoloured. */
+    .rank-badge {
+      display: inline-grid;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      color: #17130a;
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-bold);
+    }
+
+    .rank-badge.rank-1 { background: linear-gradient(145deg, #ffd76b, #d9a521); }
+    .rank-badge.rank-2 { background: linear-gradient(145deg, #e3e7ee, #a8aeb9); }
+    .rank-badge.rank-3 { background: linear-gradient(145deg, #e0a077, #b06f3f); }
+
+    .player-info { display: flex; flex-direction: column; line-height: 1.3; }
+
+    .player-name {
+      color: var(--text-primary);
+      font-weight: var(--weight-semibold);
+    }
+
+    .player-rank {
+      color: var(--text-muted);
+      font-size: var(--text-xs);
+    }
+
+    td.stat {
+      color: var(--text-primary);
+      font-family: var(--font-numeric);
+      font-variant-numeric: tabular-nums;
+      font-weight: var(--weight-semibold);
+    }
+
+    /* The leading value is the one the table is sorted by, so it carries the
+       accent; the rest stay quiet. Counted from the row start (rank, player,
+       then the statistics) because :first-of-type would match the rank cell. */
+    td.stat:nth-child(3) { color: var(--accent); }
+
+    .loading {
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 3rem;
-      gap: 1rem;
-      color: rgba(255, 255, 255, 0.6);
+      gap: var(--space-3);
+      padding: var(--space-12);
+      color: var(--text-muted);
     }
 
-    .spinner {
-      width: 40px;
-      height: 40px;
-      border: 3px solid rgba(255, 255, 255, 0.1);
-      border-top-color: #3b82f6;
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
-    }
-
-    .empty-icon { font-size: 3rem; }
-    .empty-hint { font-size: 0.85rem; }
+    .empty-state { padding: var(--space-12) var(--space-6); }
+    .empty-hint { color: var(--text-muted); font-size: var(--text-sm); }
 
     .player-search {
-      margin-top: 2rem;
-      padding-top: 1.5rem;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-
-      h3 {
-        margin: 0 0 1rem;
-        font-size: 1rem;
-        color: rgba(255, 255, 255, 0.8);
-      }
+      margin-top: var(--space-6);
+      padding: var(--space-5);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
     }
 
-    .search-box {
-      display: flex;
-      gap: 0.5rem;
-
-      input {
-        flex: 1;
-        padding: 0.5rem 1rem;
-        background: rgba(255, 255, 255, 0.1);
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        border-radius: 4px;
-        color: #fff;
-
-        &::placeholder {
-          color: rgba(255, 255, 255, 0.4);
-        }
-      }
-
-      .btn {
-        padding: 0.5rem 1rem;
-        background: #3b82f6;
-        border: none;
-        border-radius: 4px;
-        color: #fff;
-        cursor: pointer;
-
-        &:hover { background: #2563eb; }
-      }
+    .player-search h3 {
+      margin-bottom: var(--space-3);
+      font-size: var(--text-base);
+      font-weight: var(--weight-semibold);
     }
+
+    .search-box { display: flex; gap: var(--space-2); }
+    .search-box input { flex: 1; }
 
     .search-results {
-      margin-top: 1rem;
+      margin-top: var(--space-3);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      overflow: hidden;
     }
 
     .search-result-item {
       display: flex;
+      align-items: center;
       justify-content: space-between;
-      padding: 0.75rem;
-      background: rgba(255, 255, 255, 0.05);
-      border-radius: 4px;
-      margin-bottom: 0.5rem;
+      gap: var(--space-3);
+      padding: var(--space-3) var(--space-4);
+      border-bottom: 1px solid var(--border-subtle);
       cursor: pointer;
+      transition: background var(--duration-fast) var(--ease-out);
+    }
 
-      &:hover {
-        background: rgba(255, 255, 255, 0.1);
-      }
+    .search-result-item:last-child { border-bottom: 0; }
+    .search-result-item:hover { background: var(--fill-subtle); }
 
-      .result-stats {
-        color: rgba(255, 255, 255, 0.5);
-        font-size: 0.85rem;
-      }
+    .result-name { font-weight: var(--weight-medium); }
+
+    .result-stats {
+      color: var(--text-muted);
+      font-size: var(--text-xs);
     }
 
     .modal-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.7);
+      z-index: var(--z-modal);
       display: flex;
       align-items: center;
       justify-content: center;
-      z-index: 1000;
+      padding: var(--space-4);
+      background: rgb(4 6 12 / 72%);
+      backdrop-filter: blur(4px);
     }
 
     .modal-content {
-      background: #1a1a2e;
-      border-radius: 12px;
-      width: 90%;
-      max-width: 500px;
-      max-height: 90vh;
+      width: 100%;
+      max-width: 520px;
+      max-height: calc(100vh - var(--space-8));
       overflow-y: auto;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-muted);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-xl);
     }
 
     .modal-header {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      padding: 1rem 1.5rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-
-      h3 { margin: 0; color: #ffd700; }
-
-      .close-btn {
-        background: none;
-        border: none;
-        color: #fff;
-        font-size: 1.5rem;
-        cursor: pointer;
-      }
+      justify-content: space-between;
+      gap: var(--space-4);
+      padding: var(--space-5) var(--space-5) var(--space-3);
     }
 
-    .modal-body {
-      padding: 1.5rem;
+    .modal-header h3 {
+      font-size: var(--text-lg);
+      font-weight: var(--weight-semibold);
     }
+
+    .close-btn {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      min-height: 30px;
+      padding: 0;
+      background: transparent;
+      border: 0;
+      border-radius: var(--radius-sm);
+      color: var(--text-muted);
+      font-size: var(--text-lg);
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .close-btn:hover { background: var(--fill-muted); color: var(--text-primary); }
+
+    .modal-body { padding: 0 var(--space-5) var(--space-5); }
 
     .stat-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 1rem;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: var(--space-3);
     }
 
     .stat-item {
-      background: rgba(255, 255, 255, 0.05);
-      padding: 1rem;
-      border-radius: 8px;
-
-      .stat-label {
-        display: block;
-        font-size: 0.75rem;
-        color: rgba(255, 255, 255, 0.5);
-        margin-bottom: 0.25rem;
-      }
-
-      .stat-value {
-        font-size: 1.1rem;
-        font-weight: 600;
-
-        &.positive { color: #4ade80; }
-        &.negative { color: #f87171; }
-      }
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: var(--space-3);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
     }
 
-    @keyframes spin {
-      to { transform: rotate(360deg); }
+    .stat-label {
+      color: var(--text-muted);
+      font-size: var(--text-2xs);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .stat-value {
+      color: var(--text-primary);
+      font-family: var(--font-numeric);
+      font-variant-numeric: tabular-nums;
+      font-size: var(--text-md);
+      font-weight: var(--weight-semibold);
+    }
+
+    /* Money moving the player's way versus against them. The only place in the
+       app where green and red carry meaning rather than decoration. */
+    .stat-value.positive { color: var(--success); }
+    .stat-value.negative { color: var(--danger); }
+
+    @media (width <= 720px) {
+      .leaderboard { padding: var(--space-4) var(--space-4) var(--space-8); }
+
+      .category-tabs { overflow-x: auto; flex-wrap: nowrap; }
+
+      .leaderboard-table th,
+      .leaderboard-table td { padding: var(--space-2) var(--space-3); }
+
+      /* Only the leading statistic survives; the rest would force a sideways
+         scroll on a phone. */
+      .leaderboard-table th.stat:not(:first-of-type),
+      .leaderboard-table td.stat:not(:first-of-type) { display: none; }
     }
   `]
 })
@@ -425,12 +481,12 @@ export class LeaderboardComponent implements OnInit, OnDestroy {
   private destroy$ = new Subject<void>();
 
   categories = [
-    { key: 'winnings' as LeaderboardCategory, label: 'Winnings', icon: '💰' },
-    { key: 'handsWon' as LeaderboardCategory, label: 'Hands Won', icon: '🎯' },
-    { key: 'winRate' as LeaderboardCategory, label: 'Win Rate', icon: '📈' },
-    { key: 'biggestPot' as LeaderboardCategory, label: 'Biggest Pot', icon: '🎰' },
-    { key: 'winStreak' as LeaderboardCategory, label: 'Win Streak', icon: '🔥' },
-    { key: 'mostActive' as LeaderboardCategory, label: 'Most Active', icon: '⚡' }
+    { key: 'winnings' as LeaderboardCategory, label: 'Winnings' },
+    { key: 'handsWon' as LeaderboardCategory, label: 'Hands Won' },
+    { key: 'winRate' as LeaderboardCategory, label: 'Win Rate' },
+    { key: 'biggestPot' as LeaderboardCategory, label: 'Biggest Pot' },
+    { key: 'winStreak' as LeaderboardCategory, label: 'Win Streak' },
+    { key: 'mostActive' as LeaderboardCategory, label: 'Most Active' }
   ];
 
   selectedCategory: LeaderboardCategory = 'winnings';
@@ -534,10 +590,6 @@ export class LeaderboardComponent implements OnInit, OnDestroy {
       return this.statsService.formatWinRate((value as number) || 0);
     }
     return String(value || 0);
-  }
-
-  getRankEmoji(index: number): string {
-    return ['🥇', '🥈', '🥉'][index] || '';
   }
 
   searchPlayer(): void {

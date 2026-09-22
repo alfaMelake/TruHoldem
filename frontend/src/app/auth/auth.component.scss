@@ -1,619 +1,363 @@
-// Authentication Component Styles
+// Sign-in and registration.
+//
+// Previously a white card on a purple gradient, which was the last light-themed
+// surface in the app and the first screen a new player saw. Rebuilt on the
+// design tokens so the entry point matches the room behind it.
+
 .auth-container {
-  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  padding: 1rem;
-  position: relative;
-  overflow: hidden;
-
-  &::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M20,20 Q30,10 40,20 T60,20 T80,20" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="0.5"/></svg>') repeat;
-    opacity: 0.3;
-    animation: float 20s linear infinite;
-  }
-}
-
-@keyframes float {
-  0% { transform: translateY(0px); }
-  50% { transform: translateY(-20px); }
-  100% { transform: translateY(0px); }
+  min-height: calc(100vh - var(--header-height));
+  padding: var(--space-8) var(--space-4);
+  background:
+    radial-gradient(70rem 40rem at 50% -10%, rgb(13 100 69 / 16%), transparent 60%),
+    var(--bg-primary);
 }
 
 .auth-card {
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(20px);
-  border-radius: 24px;
-  padding: 2.5rem;
   width: 100%;
   max-width: 420px;
-  box-shadow: 
-    0 20px 60px rgba(0, 0, 0, 0.1),
-    0 8px 25px rgba(0, 0, 0, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  position: relative;
-  z-index: 1;
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
-
-  &:hover {
-    transform: translateY(-5px);
-    box-shadow: 
-      0 25px 80px rgba(0, 0, 0, 0.15),
-      0 12px 35px rgba(0, 0, 0, 0.12);
-  }
+  padding: var(--space-8);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
 }
 
-// Header Styles
 .auth-header {
+  margin-bottom: var(--space-6);
   text-align: center;
-  margin-bottom: 2rem;
 
   .auth-title {
-    font-size: 2.25rem;
-    font-weight: 700;
-    color: #2d3748;
-    margin: 0 0 0.5rem 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-
-    i {
-      color: #667eea;
-      font-size: 2rem;
-    }
+    font-size: var(--text-xl);
+    font-weight: var(--weight-bold);
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
   }
 
   .auth-subtitle {
-    color: #718096;
-    font-size: 1rem;
-    margin: 0;
-    font-weight: 500;
+    margin-top: var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--text-base);
   }
 }
 
-// Form Styles
 .auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+
   .form-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 1rem;
-
-    @media (max-width: 480px) {
-      grid-template-columns: 1fr;
-    }
+    gap: var(--space-3);
   }
 
   .form-group {
-    margin-bottom: 1.5rem;
+    display: flex;
+    flex-direction: column;
 
-    .form-label {
-      display: block;
-      font-weight: 600;
-      color: #1a202c;
-      margin-bottom: 0.5rem;
-      font-size: 0.95rem;
-      letter-spacing: 0.01em;
-
-      .required {
-        color: #e53e3e;
-        margin-left: 2px;
-        font-weight: 700;
-      }
+    label {
+      margin-bottom: var(--space-2);
+      color: var(--text-secondary);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
 
-    .form-input {
-      width: 100%;
-      padding: 0.875rem 1rem;
-      border: 2px solid #e2e8f0;
-      border-radius: 12px;
-      font-size: 1rem;
-      transition: all 0.2s ease;
-      background: white;
-      color: #2d3748;
-      box-sizing: border-box;
-
-      &:focus {
-        outline: none;
-        border-color: #667eea;
-        box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
-      }
-
-      &.error {
-        border-color: #e53e3e;
-        background: #fff5f5;
-      }
-
-      &::placeholder {
-        color: #a0aec0;
-      }
-
-      &.with-toggle {
-        padding-right: 3rem;
-      }
-    }
-
+    // The password field pairs an input with a reveal toggle sitting on top of
+    // it, so the input reserves room for the button rather than running under it.
     .input-wrapper {
       position: relative;
       display: flex;
       align-items: center;
-    }
 
-    .input-group {
-      position: relative;
-      display: flex;
-      align-items: center;
-
-      .input-icon {
-        position: absolute;
-        left: 1rem;
-        color: #a0aec0;
-        z-index: 2;
-        font-size: 1rem;
-        transition: color 0.2s ease;
+      input {
+        width: 100%;
       }
 
-      .form-input {
-        padding-left: 2.75rem;
-
-        &:focus + .input-icon {
-          color: #667eea;
-        }
-      }
-
-      .password-toggle {
+      .toggle-password {
         position: absolute;
-        right: 1rem;
-        background: none;
-        border: none;
-        color: #a0aec0;
+        right: var(--space-2);
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        background: transparent;
+        border: 0;
+        border-radius: var(--radius-sm);
+        color: var(--text-muted);
         cursor: pointer;
-        padding: 0.25rem;
-        border-radius: 6px;
-        transition: all 0.2s ease;
-        z-index: 2;
 
         &:hover {
-          color: #667eea;
-          background: rgba(102, 126, 234, 0.1);
-        }
-      }
-    }
-
-    .password-toggle-btn {
-      position: absolute;
-      right: 0.75rem;
-      top: 50%;
-      transform: translateY(-50%);
-      background: none;
-      border: none;
-      color: #a0aec0;
-      cursor: pointer;
-      padding: 0.375rem;
-      border-radius: 6px;
-      transition: all 0.2s ease;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-
-      &:hover {
-        color: #667eea;
-        background: rgba(102, 126, 234, 0.1);
-      }
-
-      .toggle-icon {
-        font-size: 1.1rem;
-        line-height: 1;
-      }
-    }
-
-    .password-strength {
-      margin-top: 0.5rem;
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-
-      .strength-bar {
-        height: 4px;
-        flex: 1;
-        border-radius: 2px;
-        background: #e2e8f0;
-        position: relative;
-        overflow: hidden;
-
-        &::after {
-          content: '';
-          position: absolute;
-          left: 0;
-          top: 0;
-          height: 100%;
-          border-radius: 2px;
-          transition: width 0.3s ease, background-color 0.3s ease;
-        }
-
-        &.weak::after {
-          width: 33%;
-          background: #e53e3e;
-        }
-
-        &.medium::after {
-          width: 66%;
-          background: #dd6b20;
-        }
-
-        &.strong::after {
-          width: 100%;
-          background: #38a169;
+          background: var(--fill-muted);
+          color: var(--text-primary);
         }
       }
 
-      .strength-text {
-        font-size: 0.75rem;
-        font-weight: 500;
-        min-width: 50px;
-        color: #718096;
+      &:has(.toggle-password) input {
+        padding-right: var(--space-10);
       }
-    }
-
-    .error-message {
-      color: #e53e3e;
-      font-size: 0.85rem;
-      margin-top: 0.5rem;
-      display: flex;
-      align-items: center;
-      gap: 0.25rem;
-
-      &::before {
-        content: '⚠';
-        font-size: 0.8rem;
-      }
-    }
-
-    .success-message {
-      color: #38a169;
-      font-size: 0.85rem;
-      margin-top: 0.5rem;
-      display: flex;
-      align-items: center;
-      gap: 0.25rem;
     }
   }
 
+  .error-message {
+    margin-top: var(--space-2);
+    color: var(--danger-hover);
+    font-size: var(--text-xs);
+  }
+
   .checkbox-group {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+
+    label,
     .checkbox-label {
       display: flex;
       align-items: flex-start;
-      gap: 0.5rem;
+      gap: var(--space-2);
+      margin: 0;
+      text-transform: none;
+      letter-spacing: normal;
+      font-size: var(--text-sm);
       cursor: pointer;
-      font-size: 0.9rem;
-      color: #4a5568;
+    }
 
-      input[type="checkbox"] {
-        margin-top: 2px;
-        width: 18px;
-        height: 18px;
-        accent-color: #667eea;
-      }
+    a {
+      color: var(--accent);
 
-      .checkbox-text {
-        flex: 1;
-        line-height: 1.4;
-
-        .link {
-          color: #667eea;
-          text-decoration: none;
-          font-weight: 500;
-
-          &:hover {
-            text-decoration: underline;
-          }
-        }
+      &:hover {
+        text-decoration: underline;
       }
     }
   }
 
   .form-options {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    margin-bottom: 1.5rem;
+    justify-content: space-between;
+    gap: var(--space-3);
+    font-size: var(--text-sm);
 
     .checkbox-label {
       display: flex;
       align-items: center;
+      gap: var(--space-2);
+      margin: 0;
+      color: var(--text-secondary);
+      text-transform: none;
+      letter-spacing: normal;
       cursor: pointer;
-      font-size: 0.9rem;
-      color: #4a5568;
-      position: relative;
-
-      input[type="checkbox"] {
-        opacity: 0;
-        position: absolute;
-        width: 0;
-        height: 0;
-      }
-
-      .checkmark {
-        width: 18px;
-        height: 18px;
-        border: 2px solid #e2e8f0;
-        border-radius: 4px;
-        margin-right: 0.5rem;
-        display: inline-block;
-        position: relative;
-        transition: all 0.2s ease;
-
-        &::after {
-          content: '';
-          position: absolute;
-          display: none;
-          left: 5px;
-          top: 2px;
-          width: 4px;
-          height: 8px;
-          border: solid white;
-          border-width: 0 2px 2px 0;
-          transform: rotate(45deg);
-        }
-      }
-
-      input:checked ~ .checkmark {
-        background: #667eea;
-        border-color: #667eea;
-
-        &::after {
-          display: block;
-        }
-      }
-
-      &:hover .checkmark {
-        border-color: #667eea;
-      }
     }
 
-    .forgot-password {
-      color: #667eea;
-      text-decoration: none;
-      font-size: 0.9rem;
-      font-weight: 500;
-      transition: color 0.2s ease;
+    a {
+      color: var(--accent);
 
       &:hover {
-        color: #553c9a;
         text-decoration: underline;
       }
     }
   }
 }
 
-// Button Styles
 .auth-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
   width: 100%;
-  padding: 1rem;
-  border-radius: 12px;
-  font-size: 1rem;
-  font-weight: 600;
+  min-height: 44px;
+  margin-top: var(--space-2);
+  padding: 0 var(--space-5);
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--accent-ink);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
-  transition: all 0.2s ease;
-  border: none;
-  position: relative;
-  overflow: hidden;
-  text-transform: none;
+  transition: background var(--duration-fast) var(--ease-out);
 
-  &.primary {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
-
-    &:hover:not(:disabled) {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
-    }
-
-    &:active {
-      transform: translateY(0);
-    }
-
-    &:disabled {
-      opacity: 0.7;
-      cursor: not-allowed;
-      transform: none;
-    }
+  &:hover:not(:disabled) {
+    background: var(--accent-hover);
   }
 
-  .button-text,
-  .loading-spinner {
-    display: flex;
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  // Busy is not the same as unavailable. The button is disabled while the
+  // request is in flight, but dimming it to the "you cannot do this" state
+  // turned it a murky olive at the exact moment it should read as working.
+  &.is-loading:disabled {
+    opacity: 1;
+    background: var(--accent-active);
+    cursor: wait;
+  }
+
+  // The spinning element must be the circle alone. The login button used to
+  // put its label inside .loading-spinner, so the animation rotated the words
+  // "Signing in…" rather than a spinner.
+  .button-loading {
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
 
-  .loading-spinner i {
-    animation: spin 1s linear infinite;
+  .button-spinner,
+  .loading-spinner {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    border: 2px solid rgb(0 0 0 / 25%);
+    border-top-color: var(--accent-ink);
+    border-radius: 50%;
+    animation: auth-spin 700ms linear infinite;
   }
 }
 
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+// The reveal control sits inside the field, so the input reserves room for it.
+.password-toggle {
+  position: absolute;
+  right: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+
+  &:hover {
+    background: var(--fill-muted);
+    color: var(--text-primary);
+  }
 }
 
-// Footer Styles
+.input-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+
+  .form-input {
+    width: 100%;
+  }
+
+  &:has(.password-toggle) .form-input {
+    padding-right: var(--space-10);
+  }
+}
+
+@keyframes auth-spin {
+  to { transform: rotate(360deg); }
+}
+
 .auth-footer {
+  margin-top: var(--space-5);
   text-align: center;
-  margin-top: 2rem;
 
   .auth-link-text {
-    color: #718096;
-    font-size: 0.9rem;
-    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
 
-    .auth-link-button {
-      background: none;
-      border: none;
-      color: #667eea;
-      font-weight: 600;
-      cursor: pointer;
-      text-decoration: none;
-      transition: color 0.2s ease;
-      padding: 0;
-      font-size: inherit;
+    a {
+      color: var(--accent);
+      font-weight: var(--weight-medium);
 
       &:hover {
-        color: #553c9a;
         text-decoration: underline;
       }
     }
   }
 }
 
-// Social Login Styles
 .social-login {
-  margin-top: 2rem;
+  margin-top: var(--space-6);
 
   .divider {
     position: relative;
+    margin-bottom: var(--space-4);
     text-align: center;
-    margin: 1.5rem 0;
 
     &::before {
       content: '';
       position: absolute;
       top: 50%;
       left: 0;
-      right: 0;
+      width: 100%;
       height: 1px;
-      background: #e2e8f0;
+      background: var(--border-subtle);
     }
 
     span {
-      background: rgba(255, 255, 255, 0.95);
-      color: #718096;
-      padding: 0 1rem;
-      font-size: 0.85rem;
       position: relative;
-      z-index: 1;
+      padding: 0 var(--space-3);
+      background: var(--bg-surface);
+      color: var(--text-muted);
+      font-size: var(--text-xs);
     }
   }
 
   .social-buttons {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.75rem;
+    gap: var(--space-3);
 
-    .social-button {
-      padding: 0.75rem;
-      border: 2px solid #e2e8f0;
-      border-radius: 10px;
-      background: white;
-      color: #4a5568;
-      font-size: 0.9rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.2s ease;
+    button,
+    a {
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 0.5rem;
+      gap: var(--space-2);
+      min-height: 40px;
+      padding: 0 var(--space-3);
+      background: var(--bg-raised);
+      border: 1px solid var(--border-muted);
+      border-radius: var(--radius-md);
+      color: var(--text-primary);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
+      cursor: pointer;
+      transition:
+        background var(--duration-fast) var(--ease-out),
+        border-color var(--duration-fast) var(--ease-out);
 
       &:hover {
-        border-color: #cbd5e0;
-        transform: translateY(-1px);
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-      }
-
-      &.google:hover {
-        border-color: #ea4335;
-        color: #ea4335;
-      }
-
-      &.github:hover {
-        border-color: #333;
-        color: #333;
-      }
-
-      i {
-        font-size: 1.1rem;
-      }
-
-      .social-icon {
-        width: 20px;
-        height: 20px;
-        flex-shrink: 0;
+        background: var(--fill-strong);
+        border-color: var(--border-strong);
       }
     }
   }
 }
 
-// Responsive Design
-@media (max-width: 768px) {
+@media (width <= 560px) {
   .auth-container {
-    padding: 0.5rem;
+    padding: var(--space-4);
+    min-height: calc(100vh - var(--header-height-mobile));
   }
 
   .auth-card {
-    padding: 2rem;
-    margin: 1rem;
+    padding: var(--space-5);
   }
 
-  .auth-header .auth-title {
-    font-size: 2rem;
-  }
-
-  .social-buttons {
+  .auth-form .form-row {
     grid-template-columns: 1fr;
   }
-}
 
-// Dark theme support (optional)
-@media (prefers-color-scheme: dark) {
-  .auth-card {
-    background: rgba(45, 55, 72, 0.95);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-
-    .auth-title {
-      color: #f7fafc;
-    }
-
-    .auth-subtitle {
-      color: #a0aec0;
-    }
-
-    .form-label {
-      color: #e2e8f0;
-    }
-
-    .form-input {
-      background: rgba(45, 55, 72, 0.8);
-      border-color: #4a5568;
-      color: #f7fafc;
-
-      &::placeholder {
-        color: #718096;
-      }
-    }
-
-    .auth-link-text {
-      color: #a0aec0;
-    }
-
-    .social-button {
-      background: rgba(45, 55, 72, 0.8);
-      border-color: #4a5568;
-      color: #e2e8f0;
-    }
-
-    .divider span {
-      background: rgba(45, 55, 72, 0.95);
-    }
+  .social-login .social-buttons {
+    grid-template-columns: 1fr;
   }
 }

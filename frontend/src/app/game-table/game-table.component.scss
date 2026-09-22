@@ -1,702 +1,954 @@
-// Poker table styled after a modern commercial poker client: dark casino room,
-// green oval felt in a timber rail with a gold trim line, seat pods around the
-// rim, board and pot in the middle, action buttons bottom-right.
+// The poker table.
 //
-// The felt is drawn in CSS rather than with a background image so it stays crisp at
-// any size and can flip to a vertical oval on a portrait screen, which a fixed
-// bitmap could not do without a second asset.
+// Three stacked bands inside a viewport-height column: a status strip, the felt,
+// and the action dock. The felt is the flexible one, so the table grows into
+// whatever the other two leave behind rather than sitting in a fixed box with
+// margins around it.
 
 :host {
-  --room-top: #1b2440;
-  --room-bottom: #080c18;
-
-  --felt-light: #3a9c69;
-  --felt-mid: #2b8757;
-  --felt-dark: #1a6340;
-
-  --rail: #4a2c18;
-  --rail-dark: #2f1b0e;
-  --gold: #e0a83c;
-
-  --pod-bg: #151a28;
-  --pod-border: rgba(224, 168, 60, 0.55);
-  --text: #f4f1e8;
-  --chips: #f5c542;
-  --muted: #93a0ae;
-
-  --fold: #e04352;
-  --check: #2a9d8f;
-  --raise: #ef8a26;
-
   display: block;
-  min-height: 100%;
-  background: linear-gradient(180deg, var(--room-top) 0%, var(--room-bottom) 100%);
+  height: 100%;
 }
 
-.poker-room {
+.table-screen {
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  min-height: calc(100vh - 7rem);
-  padding: 0.75rem 0.75rem 0.5rem;
-  overflow: hidden;
-  color: var(--text);
-  font-family: 'Segoe UI', system-ui, sans-serif;
-
-  // Dark room with a pool of light over the table, standing in for the blurred
-  // casino photo in the reference.
+  height: 100%;
+  min-height: 0;
   background:
-    radial-gradient(ellipse 70% 55% at 50% 42%, rgba(80, 130, 175, 0.22) 0%, transparent 70%),
-    linear-gradient(180deg, var(--room-top) 0%, var(--room-bottom) 100%);
+    radial-gradient(120% 80% at 50% 0%, rgb(13 100 69 / 12%), transparent 60%),
+    var(--bg-primary);
 }
 
-.room-hud {
+// --------------------------------------------------------------- overlays --
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  background: rgb(8 10 18 / 82%);
+  backdrop-filter: blur(3px);
+}
+
+.loading-text {
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+}
+
+.error-banner {
+  position: absolute;
+  top: calc(var(--space-4) + 48px);
+  left: 50%;
+  z-index: var(--z-toast);
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  width: 100%;
-  z-index: 3;
-}
+  gap: var(--space-3);
+  max-width: min(90vw, 520px);
+  padding: var(--space-3) var(--space-4);
+  transform: translateX(-50%);
+  background: var(--bg-elevated);
+  border: 1px solid rgb(229 72 77 / 40%);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  color: var(--danger-hover);
+  font-size: var(--text-base);
+  cursor: pointer;
 
-.hud-chip {
-  padding: 0.25rem 0.7rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  letter-spacing: 0.04em;
-  background: rgba(0, 0, 0, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--muted);
-
-  .hud-value {
-    color: var(--text);
-    font-weight: 600;
+  .close-btn {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: var(--text-lg);
+    line-height: 1;
   }
 }
 
-// Between hands the table is deliberately idle. Say why, so it does not read as stuck.
-.hud-waiting,
-.hud-next-hand {
-  border-color: rgba(224, 168, 60, 0.4);
-  color: var(--gold);
+// ------------------------------------------------------------- status bar --
+.table-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  background: rgb(11 13 22 / 70%);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-// Pushed to the far end of the strip: always reachable, never near the action buttons,
-// so leaving the table can never be a mis-click for folding.
-.hud-leave {
-  margin-left: auto;
-  font-family: inherit;
-  cursor: pointer;
-  color: var(--text);
-
-  &:hover { background: rgba(255, 255, 255, 0.12); }
+.bar-identity {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
-// ---------------------------------------------------------------- table
+.bar-name {
+  overflow: hidden;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-.table-area {
-  flex: 1;
+.bar-stakes {
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  // "25 / 50" is one token to a reader; letting it wrap turned the bar into
+  // three lines on a phone.
+  white-space: nowrap;
+}
+
+.bar-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-right: auto;
+}
+
+.bar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 3px var(--space-2);
+  background: var(--fill-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+
+  &.is-waiting {
+    background: var(--warning-dim);
+    color: var(--warning);
+  }
+
+  &.is-next {
+    background: var(--accent-dim);
+    color: var(--accent);
+  }
+
+  strong {
+    font-weight: var(--weight-bold);
+  }
+}
+
+.bar-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.connection {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-transform: capitalize;
+
+  &.is-live {
+    color: var(--success);
+  }
+}
+
+.leave-btn:hover {
+  background: var(--danger-dim);
+  color: var(--danger-hover);
+}
+
+// ------------------------------------------------------------------ felt --
+.table-stage {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 100%;
-  // Vertical breathing room for the pods that straddle the top and bottom rims.
-  padding: 3.5rem 0 4.5rem;
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-3) var(--space-4);
+  // The felt is sized against this box, so it has to be a size container.
+  container-type: size;
+
+  // How much vertical room the seat pods need outside the oval's top and
+  // bottom edges. Subtracted from the felt's height rather than guessed at, so
+  // the table grows to fill whatever is left instead of sitting in a fixed box.
+  --seat-reserve: 52px;
+  --felt-ratio: 1.8;
 }
 
 .felt {
   position: relative;
-  // Landscape default: a wide oval, matching a real table's proportions.
+  // Fill the stage while holding a table-like proportion. min() against both
+  // axes is what stops a short, wide window producing an oval taller than the
+  // space it has.
   //
-  // The height limit is expressed as a width cap rather than `max-height`. With both a
-  // width and an aspect-ratio set, a max-height does not scale the oval down -- it
-  // flattens it, which is why the table appeared to change shape as the window resized.
-  // At 16:8 the height is half the width, so 86vh of width is 43vh of height.
-  width: min(88vw, 900px, 86vh);
-  aspect-ratio: 16 / 8;
+  // The ceiling matters as much as the fit: past roughly this size the oval
+  // stops reading as a table and becomes a large empty green field with a few
+  // small objects adrift in the middle.
+  width: min(100%, 1400px, calc((100cqh - var(--seat-reserve)) * var(--felt-ratio)));
+  aspect-ratio: var(--felt-ratio);
+  max-height: calc(100cqh - var(--seat-reserve));
 }
 
-.felt-rail,
-.felt-surface,
-.felt-line {
+// Rim: a bronze/wood ring around the felt. Built from layered gradients rather
+// than an image so it stays crisp at any size and costs no request.
+.felt-rim {
   position: absolute;
   inset: 0;
-  border-radius: 9999px;
-}
-
-// Timber rail: the outer body of the table.
-.felt-rail {
-  background: linear-gradient(160deg, #6b4226 0%, var(--rail) 45%, var(--rail-dark) 100%);
-  box-shadow:
-    0 26px 50px rgba(0, 0, 0, 0.55),
-    inset 0 2px 3px rgba(255, 255, 255, 0.15);
-}
-
-// Green playing surface, inset to leave the rail visible, with the gold trim
-// line sitting on the boundary between the two.
-.felt-surface {
-  inset: 3.2%;
+  border-radius: 50% / 50%;
   background:
-    radial-gradient(ellipse at 50% 42%, var(--felt-light) 0%, var(--felt-mid) 48%, var(--felt-dark) 100%);
-  border: 2px solid var(--gold);
+    linear-gradient(175deg, var(--table-rim-light) 0%, var(--table-rim) 45%, var(--table-rim-edge) 100%);
   box-shadow:
-    inset 0 0 60px rgba(0, 0, 0, 0.35),
-    inset 0 4px 14px rgba(0, 0, 0, 0.4);
+    0 30px 70px rgb(0 0 0 / 60%),
+    0 8px 24px rgb(0 0 0 / 45%),
+    inset 0 2px 3px rgb(255 255 255 / 14%),
+    inset 0 -3px 6px rgb(0 0 0 / 50%);
 }
 
-// The faint inset line printed on a real felt, just inside the rail.
+// Felt surface, inset within the rim. The off-centre radial is the table's
+// light source; it is what makes the surface read as curved rather than flat.
+.felt-surface {
+  position: absolute;
+  inset: 2.6%;
+  border-radius: 50% / 50%;
+  background:
+    radial-gradient(70% 90% at 50% 22%, var(--table-felt-light) 0%, var(--table-felt) 45%, var(--table-felt-dark) 100%);
+  box-shadow:
+    inset 0 4px 20px rgb(0 0 0 / 45%),
+    inset 0 -2px 10px rgb(0 0 0 / 35%);
+}
+
+// The thin gold betting line.
 .felt-line {
-  inset: 12%;
-  border: 2px solid rgba(255, 255, 255, 0.14);
+  position: absolute;
+  inset: 9%;
+  border: 1px solid var(--border-chip);
+  border-radius: 50% / 50%;
   pointer-events: none;
 }
 
+// ---------------------------------------------------------------- centre --
 .table-centre {
   position: absolute;
-  top: 46%;
+  top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.55rem;
-  z-index: 2;
+  gap: var(--space-3);
+  width: 72%;
+  transform: translate(-50%, -50%);
 }
 
-.pot-pill {
-  padding: 0.18rem 0.75rem;
-  border-radius: 999px;
-  font-size: 0.8rem;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: var(--text);
+.pot {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4);
+  background: rgb(4 8 6 / 55%);
+  border: 1px solid var(--border-chip);
+  border-radius: var(--radius-pill);
+  backdrop-filter: blur(2px);
+}
 
-  strong {
-    color: var(--chips);
-    margin-left: 0.2rem;
+.pot-label {
+  color: var(--chip);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.pot-value {
+  color: #fff;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 60%);
+}
+
+// The board is the top of the visual hierarchy, so it gets the most room and a
+// soft pool of light under it to lift it off the felt.
+.board {
+  position: relative;
+  padding: var(--space-2) var(--space-4);
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -8% -4%;
+    background: radial-gradient(60% 120% at 50% 50%, rgb(0 0 0 / 28%), transparent 70%);
+    pointer-events: none;
   }
 }
 
 .board .cards-container {
+  position: relative;
   display: flex;
-  gap: 0.4rem;
+  justify-content: center;
+  gap: clamp(3px, 0.6cqw, 10px);
 }
 
-// ---------------------------------------------------------------- cards
-//
-// The card itself is drawn by app-playing-card, which owns its own sizing, faces and
-// flip. Only the arrangement of cards on the table belongs here.
-
-.board .cards-container app-playing-card:not(:last-child) {
-  margin-right: 0;
+// Board cards are sized from the table, not from the viewport. The component's
+// own default is a vw clamp capped at 66px, which on a large monitor left five
+// small cards adrift in the middle of a very large oval. Height drives the size
+// on a wide screen and width drives it on a phone, so min() takes whichever
+// constraint actually binds.
+.board app-playing-card {
+  --card-width: clamp(38px, min(13cqh, 14cqw), 88px);
 }
 
-// What the middle of the felt says when there is no hand to draw there.
 .table-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.35rem;
-  max-width: 260px;
+  gap: var(--space-1);
   text-align: center;
 }
 
 .table-empty-title {
-  font-size: 1rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  color: rgba(255, 255, 255, 0.85);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  color: rgb(255 255 255 / 75%);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
 }
 
 .table-empty-note {
-  font-size: 0.78rem;
-  line-height: 1.4;
-  color: rgba(255, 255, 255, 0.6);
+  max-width: 30ch;
+  color: rgb(255 255 255 / 45%);
+  font-size: var(--text-xs);
 }
 
-// ---------------------------------------------------------------- seats
-
+// ----------------------------------------------------------------- seats --
+// Each seat is a point on the oval. Positions are percentages of the felt so
+// they track it as it scales.
 .seat {
   position: absolute;
-  transform: translate(-50%, -50%);
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.2rem;
-  z-index: 3;
-  transition: opacity 0.2s ease;
+  gap: 4px;
+  width: 132px;
+  transform: translate(-50%, -50%);
+  transition: opacity var(--duration-base) var(--ease-out);
 
-  &.folded { opacity: 0.42; }
-
-  // Sitting out is not folding: they are at the table watching, waiting to be dealt in
-  // next hand, so they stay legible rather than being greyed out like a folded hand.
+  // Folded seats recede but stay legible: at a heavier dim their stack and name
+  // became unreadable, and the viewer's own folded seat all but disappeared.
+  &.folded,
   &.sitting-out {
-    opacity: 0.72;
+    opacity: 0.55;
+  }
 
-    .action-badge {
-      background: rgba(255, 255, 255, 0.14);
-      border-color: rgba(255, 255, 255, 0.25);
-      color: #dfe6f2;
-    }
+  &.hero.folded {
+    opacity: 0.75;
   }
 }
 
+// Default ring for up to 9 seats, hero at the bottom.
+//
+// Seats sit on the rim rather than floating clear of it: a pod centred at 88%
+// straddles the table edge the way a real player does. Top-arc seats are pulled
+// further in (14%) because their hole cards stack upward, and at 0% those cards
+// ended up off the felt entirely, hanging in the dark.
+.seat-0 { top: 88%; left: 50%; }
+.seat-1 { top: 72%; left: 12%; }
+.seat-2 { top: 34%; left: 7%; }
+.seat-3 { top: 15%; left: 27%; }
+.seat-4 { top: 14%; left: 50%; }
+.seat-5 { top: 15%; left: 73%; }
+.seat-6 { top: 34%; left: 93%; }
+.seat-7 { top: 72%; left: 88%; }
+.seat-8 { top: 88%; left: 27%; }
+
+// Heads-up sits the two seats opposite each other.
+.table-screen[data-seats='2'] {
+  .seat-0 { top: 88%; left: 50%; }
+  .seat-1 { top: 14%; left: 50%; }
+}
+
+.table-screen[data-seats='3'] {
+  .seat-0 { top: 88%; left: 50%; }
+  .seat-1 { top: 22%; left: 16%; }
+  .seat-2 { top: 22%; left: 84%; }
+}
+
+.table-screen[data-seats='4'] {
+  .seat-0 { top: 88%; left: 50%; }
+  .seat-1 { top: 48%; left: 7%; }
+  .seat-2 { top: 14%; left: 50%; }
+  .seat-3 { top: 48%; left: 93%; }
+}
+
+// Cards belonging to a top-arc seat hang below the pod instead of above it, so
+// they stay over the felt rather than running off the top of the table. Which
+// seat indices sit on that arc depends on how many are in play, so each layout
+// names its own.
+%top-arc-seat {
+  flex-direction: column-reverse;
+
+  .bet-stack {
+    top: auto;
+    bottom: -26px;
+  }
+
+  // The pod is at the top of a reversed seat, so the button follows it there.
+  .dealer-button {
+    top: 4px;
+    bottom: auto;
+  }
+}
+
+// Five or more seats: the default ring puts 3, 4 and 5 across the top.
+.table-screen:not([data-seats='2'], [data-seats='3'], [data-seats='4']) {
+  .seat-3,
+  .seat-4,
+  .seat-5 {
+    @extend %top-arc-seat;
+  }
+}
+
+.table-screen[data-seats='2'] .seat-1,
+.table-screen[data-seats='3'] .seat-1,
+.table-screen[data-seats='3'] .seat-2,
+.table-screen[data-seats='4'] .seat-2 {
+  @extend %top-arc-seat;
+}
+
+.hole-cards {
+  display: flex;
+  gap: 2px;
+  min-height: 1px;
+}
+
+// The player pod: avatar, name, stack.
 .pod {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.28rem 0.7rem 0.28rem 0.28rem;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #1d2333 0%, var(--pod-bg) 100%);
-  border: 1px solid var(--pod-border);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-  min-width: 104px;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 5px var(--space-2);
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--bg-elevated), var(--bg-secondary));
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  transition:
+    border-color var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
+
+  .seat.active-turn & {
+    border-color: var(--accent);
+    box-shadow:
+      var(--shadow-md),
+      0 0 0 1px var(--accent),
+      0 0 18px var(--accent-glow);
+  }
+
+  // The viewer's own seat. Distinguished by a warmer surface and a gold hairline
+  // rather than by a glow, which at this size reads as a bug rather than as
+  // emphasis and competes with the active-turn ring.
+  .seat.hero & {
+    background: linear-gradient(180deg, #23283a, #171b27);
+    border-color: var(--border-accent);
+    box-shadow:
+      var(--shadow-md),
+      inset 0 1px 0 rgb(255 255 255 / 7%);
+  }
+
+  .seat.winner & {
+    border-color: var(--accent);
+    background: linear-gradient(180deg, var(--accent-dim), var(--bg-elevated));
+  }
 }
 
 .avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
   display: grid;
   place-items: center;
-  font-weight: 700;
-  font-size: 0.85rem;
-  color: #10151f;
-  background: linear-gradient(180deg, #d9c08a, #a5813f);
+  width: 26px;
+  height: 26px;
   flex: none;
+  background: linear-gradient(145deg, var(--bg-raised), var(--bg-inset));
+  border: 1px solid var(--border-muted);
+  border-radius: 50%;
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-bold);
+
+  .seat.active-turn & {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
 }
 
 .pod-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.1;
   min-width: 0;
+  line-height: 1.25;
 }
 
 .pod-name {
-  font-size: 0.76rem;
-  font-weight: 600;
-  max-width: 92px;
   overflow: hidden;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .pod-chips {
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--chips);
-  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
 }
 
-// Countdown bar under the pod of whoever is to act.
+// Turn timer: a bar across the foot of the pod, scaled from the server's clock.
 .turn-timer {
   position: absolute;
-  left: 8%;
-  right: 8%;
-  bottom: -4px;
+  bottom: 0;
+  left: 0;
+  width: 100%;
   height: 3px;
-  border-radius: 2px;
-  background: var(--fold);
+  background: var(--accent);
   transform-origin: left center;
-  // Width comes from the component's clock, one step per tick. The transition matches
-  // the tick so the steps read as a single smooth drain.
-  transition: transform 0.2s linear;
-}
+  transition: transform 200ms linear, background 300ms var(--ease-out);
 
-.seat.hero .pod {
-  min-width: 124px;
-  border-color: var(--gold);
-  background: linear-gradient(180deg, #27304a 0%, #1a2033 100%);
-}
-
-.seat.active-turn .pod {
-  border-color: var(--gold);
-  box-shadow: 0 0 0 2px rgba(224, 168, 60, 0.35), 0 4px 16px rgba(0, 0, 0, 0.55);
+  &.is-urgent {
+    background: var(--danger);
+  }
 }
 
 .action-badge {
-  padding: 0.08rem 0.5rem;
-  border-radius: 4px;
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.07em;
+  padding: 2px var(--space-2);
+  background: rgb(4 8 6 / 70%);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
   text-transform: uppercase;
-  background: var(--raise);
-  color: #1b1205;
-}
-
-// The hand's result, on the seat that won it rather than in a popup over the table.
-//
-// Part of the seat's own column rather than floating over it: a seat is pinned to the
-// oval by its centre, so a badge that takes up space grows the seat evenly about that
-// point and never pushes a neighbour around -- and, unlike an overhanging badge, it
-// cannot end up outside the felt when the winning seat is the one at the top edge.
-.win-badge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  max-width: 190px;
-  padding: 0.22rem 0.6rem;
-  border-radius: 999px;
-  text-align: center;
-  font-size: 0.7rem;
-  font-weight: 700;
-  line-height: 1.25;
-  background: linear-gradient(180deg, #f6cd5f, var(--gold));
-  color: #2a1c02;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
-  animation: win-badge-in 0.3s ease-out;
-}
-
-.win-amount {
-  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.05em;
   white-space: nowrap;
+
+  .seat.all-in & {
+    border-color: var(--border-chip);
+    color: var(--chip);
+  }
 }
 
-.win-hand {
-  font-weight: 600;
-  opacity: 0.85;
-}
-
-@keyframes win-badge-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-.seat.winner .pod {
-  border-color: var(--gold);
-  box-shadow: 0 0 0 2px rgba(224, 168, 60, 0.5), 0 0 26px rgba(224, 168, 60, 0.35);
-}
-
-// A seat that won stays legible even if it folded its way there.
-.seat.winner.folded { opacity: 1; }
-
-.hole-cards {
-  display: flex;
-  gap: 2px;
-  // Tuck the cards behind the top edge of the pod, as on a real client.
-  margin-bottom: -10px;
-  min-height: 1px;
-}
-
-// The hero's pair is fanned like a held hand. Opponents' cards sit square, so a
-// revealed winner reads as cards on the felt rather than cards in someone's grip.
-.seat.hero .hole-cards app-playing-card {
-  &:first-child { transform: rotate(-7deg); }
-  &:last-child  { transform: rotate(7deg); margin-left: -8px; }
-}
-
-// Opponents hold the same size cards as you do, so their pair is overlapped the same way:
-// at full size, two cards side by side are wider than the pod beneath them and would
-// crowd the next seat round the oval.
-.seat:not(.hero) .hole-cards app-playing-card:last-child {
-  margin-left: -24px;
-}
-
-// Lift the winning hand clear of the pod while it is being shown.
-.hole-cards.is-revealed {
-  margin-bottom: 0;
-  transform: translateY(-6px);
-  transition: transform 0.35s ease-out;
-}
-
+// Chips this seat has pushed out this round, drawn between pod and centre.
 .bet-stack {
+  position: absolute;
+  top: -26px;
+  left: 50%;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--text);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  gap: 4px;
+  padding: 2px var(--space-2);
+  transform: translateX(-50%);
+  background: rgb(4 8 6 / 72%);
+  border: 1px solid var(--border-chip);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  animation: bet-in var(--duration-base) var(--ease-out);
+}
+
+@keyframes bet-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
 }
 
 .chip-dot {
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 8px;
+  background: radial-gradient(circle at 35% 30%, var(--chip), var(--chip-dark));
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #5aa9e6, #1f6fb2);
-  border: 2px solid #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 50%);
 }
 
+.bet-amount {
+  color: var(--chip);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+
+.win-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px var(--space-2);
+  background: var(--chip);
+  border-radius: var(--radius-sm);
+  color: #17130a;
+  text-align: center;
+  animation: win-in var(--duration-slow) var(--ease-out);
+}
+
+@keyframes win-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.win-amount {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.win-hand {
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  opacity: 0.8;
+}
+
+// Anchored to the outer edge of the pod rather than to the top of the seat,
+// where it sat on top of the hole cards.
 .dealer-button {
   position: absolute;
-  right: -18px;
-  bottom: 2px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
+  bottom: 4px;
+  right: -11px;
   display: grid;
   place-items: center;
-  font-size: 0.65rem;
-  font-weight: 800;
-  color: #fff;
-  background: radial-gradient(circle at 35% 30%, #ef5350, #b71c1c);
-  border: 1px solid #fff;
+  width: 22px;
+  height: 22px;
+  background: linear-gradient(145deg, #fff, #d8d8d8);
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 55%);
+  color: #14161f;
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-bold);
 }
 
-// Seat ring. Percentages trace the rim of the oval, hero centred at the bottom
-// and the rest running clockwise, matching how a real client seats you.
-.seat-0 { left: 50%; top: 100%; }
-.seat-1 { left: 8%;  top: 74%; }
-.seat-2 { left: 2%;  top: 30%; }
-.seat-3 { left: 50%; top: 0%; }
-.seat-4 { left: 98%; top: 30%; }
-.seat-5 { left: 92%; top: 74%; }
-
-// Fewer players spread out rather than leaving one side of the felt bare.
-.poker-room[data-seats='2'] {
-  .seat-1 { left: 50%; top: 0%; }
+// ------------------------------------------------------------ action dock --
+.action-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  background: linear-gradient(180deg, transparent, rgb(8 10 18 / 85%) 40%);
 }
 
-.poker-room[data-seats='3'] {
-  .seat-1 { left: 6%; top: 26%; }
-  .seat-2 { left: 94%; top: 26%; }
+.hand-strength {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 3px var(--space-3);
+  background: var(--fill-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
 }
 
-.poker-room[data-seats='4'] {
-  .seat-1 { left: 3%;  top: 50%; }
-  .seat-2 { left: 50%; top: 0%; }
-  .seat-3 { left: 97%; top: 50%; }
+.hand-strength-label {
+  color: var(--text-muted);
 }
 
-.poker-room[data-seats='5'] {
-  .seat-1 { left: 5%;  top: 66%; }
-  .seat-2 { left: 16%; top: 8%; }
-  .seat-3 { left: 84%; top: 8%; }
-  .seat-4 { left: 95%; top: 66%; }
+.hand-strength-value {
+  color: var(--accent);
+  font-weight: var(--weight-semibold);
 }
-
-// ---------------------------------------------------------------- actions
 
 .action-bar {
   display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
   width: 100%;
-  max-width: 1040px;
-  padding: 0.5rem 0 0.75rem;
-  z-index: 5;
+  max-width: 900px;
+
+  &.is-idle {
+    min-height: 52px;
+  }
 }
 
+// ---------------------------------------------------------------- sizing --
+.sizing {
+  display: grid;
+  grid-template-areas:
+    'presets amount'
+    'slider  slider';
+  grid-template-columns: 1fr auto;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  max-width: 420px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.sizing-presets {
+  grid-area: presets;
+  display: flex;
+  gap: 4px;
+}
+
+.preset {
+  flex: 1;
+  padding: var(--space-1) var(--space-2);
+  background: var(--fill-subtle);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+
+  &:hover {
+    background: var(--fill-strong);
+    color: var(--text-primary);
+  }
+
+  &.is-active {
+    background: var(--accent-dim);
+    border-color: var(--border-accent);
+    color: var(--accent);
+  }
+}
+
+.sizing-amount {
+  grid-area: amount;
+  display: flex;
+  align-items: center;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+
+  &:focus-within {
+    border-color: var(--accent);
+  }
+}
+
+.amount-step {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 32px;
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--fill-muted);
+    color: var(--text-primary);
+  }
+
+  &:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+}
+
+.amount-input {
+  width: 88px;
+  min-height: 32px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  text-align: center;
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+  color: var(--accent);
+
+  &:focus {
+    box-shadow: none;
+  }
+}
+
+.sizing-slider {
+  grid-area: slider;
+}
+
+// --------------------------------------------------------------- buttons --
 .action-buttons {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-2);
+  flex: none;
 }
 
 .act {
-  padding: 0.7rem 1.5rem;
-  min-width: 110px;
-  border: none;
-  border-radius: 10px;
-  font-size: 1rem;
-  font-weight: 700;
-  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  // 52px keeps the primary decisions comfortably touch-sized without turning
+  // the dock into a third of the screen.
+  min-width: 104px;
+  min-height: 52px;
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
-  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
-  transition: filter 0.12s ease, transform 0.12s ease;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 
-  &:hover:not(:disabled) { filter: brightness(1.08); }
-  &:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); }
-  &:disabled { opacity: 0.45; cursor: not-allowed; }
+  &:active {
+    transform: translateY(1px);
+  }
 }
 
 .act-sub {
-  display: block;
-  font-size: 0.78rem;
-  font-weight: 600;
-  opacity: 0.9;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  opacity: 0.75;
 }
 
-.act-fold  { background: linear-gradient(180deg, #ec5766, var(--fold)); }
+.act-fold {
+  background: var(--danger-dim);
+  border-color: rgb(229 72 77 / 30%);
+  color: var(--danger-hover);
 
-// app-raise-input ships its own styling; pull it into line with the action row.
-.bet-sizing {
-  display: flex;
-  align-items: center;
-
-  ::ng-deep button {
-    padding: 0.7rem 1.3rem;
-    min-width: 96px;
-    border: none;
-    border-radius: 10px;
-    font-size: 1rem;
-    font-weight: 700;
-    color: #fff;
-    cursor: pointer;
-    background: linear-gradient(180deg, #f89b3e, var(--raise));
-    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
-  }
-
-  ::ng-deep input[type='number'],
-  ::ng-deep input[type='range'] {
-    accent-color: var(--gold);
+  &:hover {
+    background: rgb(229 72 77 / 24%);
+    border-color: rgb(229 72 77 / 50%);
   }
 }
-.act-check { background: linear-gradient(180deg, #38b5a5, var(--check)); }
-.act-raise { background: linear-gradient(180deg, #f89b3e, var(--raise)); }
+
+.act-passive {
+  background: var(--bg-raised);
+  border-color: var(--border-muted);
+  color: var(--text-primary);
+
+  &:hover {
+    background: var(--fill-strong);
+    border-color: var(--border-strong);
+  }
+}
+
+// The aggressive action is the one being offered, so it is the widest and the
+// only filled control in the row.
+.act-raise {
+  min-width: 148px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 2px 10px rgb(31 127 229 / 28%);
+
+  &:hover {
+    background: var(--accent-hover);
+  }
+
+  .act-sub {
+    opacity: 0.68;
+  }
+}
+
+// Fold is a decision, not a call to action, so it sits narrowest of the three.
+.act-fold {
+  min-width: 88px;
+}
+
 .waiting-message,
 .folded-message {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.6rem 1rem;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.4);
-  color: var(--muted);
-  font-size: 0.9rem;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-base);
 }
 
-.spinner-small {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  border-top-color: var(--gold);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-// What the viewer is holding. Sits on its own line just above the action buttons: read
-// on the way to acting, without competing with them for space.
-.hand-strength {
-  display: flex;
-  align-items: baseline;
-  gap: 0.45rem;
-  align-self: flex-end;
-  max-width: 100%;
-  padding: 0.3rem 0.85rem;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(224, 168, 60, 0.35);
-  z-index: 5;
-}
-
-.hand-strength-label {
-  font-size: 0.68rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.hand-strength-value {
-  font-size: 0.92rem;
-  font-weight: 700;
-  color: var(--gold);
-}
-
-// ---------------------------------------------------------------- overlays
-
-.loading-overlay {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgba(4, 8, 16, 0.72);
-  z-index: 50;
-}
-
-.spinner {
-  width: 46px;
-  height: 46px;
-  border: 4px solid rgba(255, 255, 255, 0.15);
-  border-top-color: var(--gold);
-  border-radius: 50%;
-  animation: spin 0.9s linear infinite;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
-
-.error-banner {
-  position: absolute;
-  top: 0.75rem;
-  left: 50%;
-  transform: translateX(-50%);
+// ----------------------------------------------------------- leave modal --
+.at-risk {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 1rem;
-  border-radius: 10px;
-  background: rgba(224, 67, 82, 0.92);
-  color: #fff;
-  cursor: pointer;
-  z-index: 40;
+  justify-content: space-between;
+  margin-top: var(--space-4);
+  padding: var(--space-3);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
 
-  .close-btn { font-size: 1.2rem; line-height: 1; }
+  strong {
+    color: var(--accent);
+    font-size: var(--text-md);
+  }
 }
 
-// ---------------------------------------------------------------- vertical
-//
-// The table has exactly two shapes and one thing decides between them: viewport width.
-//
-// It used to also switch on `orientation: portrait`, which meant a desktop window that
-// was merely short -- wider than it was tall by only a little -- would stand the table
-// up mid-drag. Width alone gives a single, predictable threshold: a wide oval above it,
-// a vertical oval below it, and nothing in between.
+// ------------------------------------------------------------ responsive --
 
-@media (max-width: 900px) {
-  .felt {
-    // Narrower than the viewport so the seat pods on the long sides sit inside the
-    // screen with clear background either side, instead of hanging off the edges.
-    //
-    // Height is capped through the width for the same reason as the landscape oval.
-    // At 9:15 the height is 1.667x the width, so 40vh of width is ~67vh of height.
-    width: min(78vw, 460px, 40vh);
-    aspect-ratio: 9 / 15;
+// Below this the seat pods start colliding on the oval's flanks, so they shrink.
+@media (width <= 1100px) {
+  .seat {
+    width: 112px;
   }
 
-  .table-area {
-    padding-left: 0.75rem;
-    padding-right: 0.75rem;
+  .act {
+    min-width: 92px;
+  }
+}
+
+@media (width <= 860px) {
+  .table-bar {
+    padding: var(--space-2) var(--space-2);
+    gap: var(--space-2);
+    // The bar is a single row of fixed-height chips; wrapping it pushes the
+    // felt down and leaves the table squeezed into what is left.
+    flex-wrap: nowrap;
   }
 
-  .seat-0 { left: 50%; top: 100%; }
-  .seat-1 { left: 6%;  top: 78%; }
-  .seat-2 { left: 4%;  top: 40%; }
-  .seat-3 { left: 50%; top: 0%; }
-  .seat-4 { left: 96%; top: 40%; }
-  .seat-5 { left: 94%; top: 78%; }
-
-  .poker-room[data-seats='2'] .seat-1 { left: 50%; top: 0%; }
-
-  .poker-room[data-seats='3'] {
-    .seat-1 { left: 5%;  top: 30%; }
-    .seat-2 { left: 95%; top: 30%; }
+  .bar-identity {
+    flex-shrink: 1;
   }
 
-  .poker-room[data-seats='4'] {
-    .seat-1 { left: 4%;  top: 58%; }
-    .seat-2 { left: 50%; top: 0%; }
-    .seat-3 { left: 96%; top: 58%; }
+  .bar-name {
+    max-width: 12ch;
   }
 
-  .poker-room[data-seats='5'] {
-    .seat-1 { left: 5%;  top: 74%; }
-    .seat-2 { left: 6%;  top: 24%; }
-    .seat-3 { left: 94%; top: 24%; }
-    .seat-4 { left: 95%; top: 74%; }
+  .bar-meta {
+    overflow: hidden;
+    flex-wrap: nowrap;
   }
 
-  .board .cards-container { gap: 0.25rem; }
+  .bar-chip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 
-  // Cards size themselves off --card-width, so the vertical table only has to say how
-  // big each role should be here.
-  app-playing-card.size-board    { --card-width: clamp(32px, 9.5vw, 46px); }
-  app-playing-card.size-hero     { --card-width: clamp(42px, 13vw, 58px); }
-  app-playing-card.size-opponent { --card-width: clamp(22px, 6.5vw, 32px); }
-
-  .pod { min-width: 88px; padding-right: 0.5rem; }
-  .pod-name { max-width: 68px; font-size: 0.7rem; }
-  .avatar { width: 26px; height: 26px; font-size: 0.75rem; }
+  .connection-text {
+    display: none;
+  }
 
   .action-bar {
-    justify-content: center;
-    padding-bottom: 1rem;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .sizing {
+    max-width: none;
+    width: 100%;
   }
 
   .action-buttons {
@@ -705,42 +957,97 @@
     .act {
       flex: 1;
       min-width: 0;
-      padding: 0.8rem 0.4rem;
-      font-size: 0.95rem;
     }
   }
 }
 
-// Very small phones. The side pods sit outside the felt's edge, so below roughly 380px
-// the oval has to give up a little more width or those pods run past the screen.
-@media (max-width: 380px) {
+// Phones: the oval turns upright so the seats have somewhere to go, and the
+// felt takes whatever the bar and dock leave.
+@media (width <= 680px) {
+  .table-stage {
+    padding: var(--space-3) var(--space-2);
+  }
+
   .felt {
-    width: min(70vw, 460px, 40vh);
+    width: 100%;
+    aspect-ratio: 0.82 / 1;
+    max-height: 100cqh;
+  }
+
+  .seat {
+    width: 98px;
   }
 
   .pod {
-    min-width: 72px;
-    padding-right: 0.35rem;
+    padding: 4px var(--space-1);
   }
 
-  .pod-name { max-width: 52px; }
-
-  .avatar { width: 22px; height: 22px; font-size: 0.68rem; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner,
-  .spinner-small {
-    animation: none;
+  .avatar {
+    width: 22px;
+    height: 22px;
   }
 
-  // The bar still has to report the time left, so it keeps moving -- it just jumps
-  // from tick to tick rather than sliding.
-  .turn-timer {
-    transition: none;
+  .table-centre {
+    width: 88%;
   }
 
-  .hole-cards.is-revealed {
-    transition: none;
+  .pot-value {
+    font-size: var(--text-md);
+  }
+
+  // Upright oval: seats move to the top and bottom arcs rather than the flanks,
+  // which are too narrow to hold a pod on a phone.
+  .seat-0 { top: 94%; left: 50%; }
+  .seat-1 { top: 78%; left: 14%; }
+  .seat-2 { top: 52%; left: 8%; }
+  .seat-3 { top: 20%; left: 16%; }
+  .seat-4 { top: 3%; left: 50%; }
+  .seat-5 { top: 20%; left: 84%; }
+  .seat-6 { top: 52%; left: 92%; }
+  .seat-7 { top: 78%; left: 86%; }
+  .seat-8 { top: 94%; left: 22%; }
+
+  // The upright oval is narrow, so the small-table layouts have to come in from
+  // the flanks or their pods hang off the felt onto the page behind it.
+  .table-screen[data-seats='2'] {
+    .seat-0 { top: 94%; left: 50%; }
+    .seat-1 { top: 3%; left: 50%; }
+  }
+
+  .table-screen[data-seats='3'] {
+    .seat-0 { top: 92%; left: 50%; }
+    .seat-1 { top: 15%; left: 28%; }
+    .seat-2 { top: 15%; left: 72%; }
+  }
+
+  .table-screen[data-seats='4'] {
+    .seat-0 { top: 92%; left: 50%; }
+    .seat-1 { top: 55%; left: 16%; }
+    .seat-2 { top: 8%; left: 50%; }
+    .seat-3 { top: 55%; left: 84%; }
+  }
+
+  .action-dock {
+    padding: var(--space-2) var(--space-2) var(--space-3);
+  }
+
+  // Hand number is reference information, not something acted on; the phase and
+  // the stakes earn the remaining width.
+  [data-cy='hand-number'] {
+    display: none;
+  }
+
+  .act {
+    min-height: 48px;
+    padding: 0 var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .amount-input {
+    width: 72px;
+  }
+
+  .hand-strength {
+    font-size: var(--text-2xs);
   }
 }

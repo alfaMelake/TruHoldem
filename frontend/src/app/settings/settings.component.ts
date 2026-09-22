@@ -1,6 +1,7 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { IconComponent } from '../shared/icon/icon.component';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { SoundService, SoundEffect } from '../services/sound.service';
@@ -13,14 +14,17 @@ import {
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, IconComponent],
   template: `
     <div class="settings-container" data-cy="settings-page">
-      <h2 data-cy="settings-title">⚙️ Settings</h2>
+      <div class="settings-head">
+        <app-icon name="settings" [size]="20" />
+        <h2 data-cy="settings-title">Settings</h2>
+      </div>
 
       <!-- Sound Settings -->
       <section class="settings-section" data-cy="sound-settings-section">
-        <h3 data-cy="sound-section-title">🔊 Sound</h3>
+        <div class="section-head"><app-icon name="volume" [size]="16" /><h3 data-cy="sound-section-title">Sound</h3></div>
         
         <div class="setting-item" data-cy="sound-toggle-item">
           <label class="toggle-label">
@@ -31,19 +35,19 @@ import {
         </div>
 
         <div class="setting-item" *ngIf="soundEnabled" data-cy="volume-item">
-          <label>
-            <span>Volume</span>
-            <input 
-              type="range" 
-              min="0" 
-              max="1" 
-              step="0.1" 
+          <span class="setting-label">Volume</span>
+          <div class="volume-row">
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.1"
               [value]="soundVolume"
               (input)="setVolume($event)"
               data-cy="volume-slider"
               aria-label="Volume">
             <span class="volume-value" data-cy="volume-display">{{ (soundVolume * 100) | number:'1.0-0' }}%</span>
-          </label>
+          </div>
         </div>
 
         <div class="setting-group" *ngIf="soundEnabled" data-cy="individual-sounds-section">
@@ -63,7 +67,7 @@ import {
 
       <!-- Display Settings -->
       <section class="settings-section" data-cy="display-settings-section">
-        <h3 data-cy="display-section-title">🎨 Display</h3>
+        <div class="section-head"><app-icon name="cards" [size]="16" /><h3 data-cy="display-section-title">Display</h3></div>
 
         <div class="setting-item" data-cy="card-animation-item">
           <label class="toggle-label">
@@ -117,7 +121,7 @@ import {
 
       <!-- Gameplay Settings -->
       <section class="settings-section" data-cy="gameplay-settings-section">
-        <h3 data-cy="gameplay-section-title">🎮 Gameplay</h3>
+        <div class="section-head"><app-icon name="chip" [size]="16" /><h3 data-cy="gameplay-section-title">Gameplay</h3></div>
 
         <div class="setting-item" data-cy="auto-muck-item">
           <label class="toggle-label">
@@ -149,7 +153,7 @@ import {
 
       <!-- Timing Settings -->
       <section class="settings-section" data-cy="timing-settings-section">
-        <h3 data-cy="timing-section-title">⏱️ Timing</h3>
+        <div class="section-head"><app-icon name="history" [size]="16" /><h3 data-cy="timing-section-title">Timing</h3></div>
 
         <!-- Not a choice to offer here. The clock belongs to the table, the same way
              the blinds do: everyone sitting at it plays to one limit, and the server is
@@ -168,259 +172,250 @@ import {
       <!-- Actions -->
       <div class="settings-actions" data-cy="settings-actions">
         <button class="btn btn-secondary" (click)="resetToDefaults()" data-cy="reset-defaults-btn" type="button">Reset to Defaults</button>
-        <button class="btn btn-primary" (click)="testSound()" data-cy="test-sound-btn" type="button">🔊 Test Sound</button>
+        <button class="btn btn-primary" (click)="testSound()" data-cy="test-sound-btn" type="button"><app-icon name="volume" [size]="15" /> Test sound</button>
       </div>
     </div>
   `,
   styles: [`
-    .settings-container {
-      max-width: 600px;
-      margin: 0 auto;
-      padding: 1.5rem;
-      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-      border-radius: 12px;
-      color: #fff;
+    :host { display: block; }
 
-      h2 {
-        margin: 0 0 1.5rem;
-        color: #ffd700;
-        text-align: center;
-      }
+    .settings-container {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: var(--space-6) var(--space-5) var(--space-10);
+    }
+
+    .settings-head {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      margin-bottom: var(--space-5);
+    }
+
+    .settings-head h2 {
+      font-size: var(--text-xl);
+      font-weight: var(--weight-bold);
+      letter-spacing: -0.02em;
     }
 
     .settings-section {
-      margin-bottom: 2rem;
-      padding: 1rem;
-      background: rgba(255, 255, 255, 0.05);
-      border-radius: 8px;
+      margin-bottom: var(--space-4);
+      padding: var(--space-5);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+    }
 
-      h3 {
-        margin: 0 0 1rem;
-        font-size: 1rem;
-        color: rgba(255, 255, 255, 0.9);
-        padding-bottom: 0.5rem;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      }
+    .section-head {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      margin-bottom: var(--space-4);
+      padding-bottom: var(--space-3);
+      border-bottom: 1px solid var(--border-subtle);
+      color: var(--accent);
+    }
+
+    .section-head h3 {
+      font-size: var(--text-base);
+      font-weight: var(--weight-semibold);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
     }
 
     .setting-item {
-      margin-bottom: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      padding: var(--space-3) 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
 
-      &:last-child {
-        margin-bottom: 0;
-      }
+    .setting-item:last-child { border-bottom: 0; padding-bottom: 0; }
 
-      > label {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-
-        > span:first-child {
-          font-size: 0.9rem;
-        }
-      }
+    .setting-label {
+      color: var(--text-primary);
+      font-size: var(--text-base);
+      font-weight: var(--weight-medium);
     }
 
     .setting-hint {
-      display: block;
-      font-size: 0.75rem;
-      color: rgba(255, 255, 255, 0.5);
-      margin-top: 0.25rem;
-      padding-left: 0.5rem;
+      color: var(--text-muted);
+      font-size: var(--text-xs);
     }
 
-    // Toggle switch
+    /* Switch. Built from the checkbox itself so the control stays operable by
+       keyboard and announces its own state. */
     .toggle-label {
       display: flex;
       align-items: center;
+      justify-content: space-between;
+      gap: var(--space-4);
       cursor: pointer;
-      gap: 1rem;
-
-      input[type="checkbox"] {
-        display: none;
-      }
-
-      .toggle-slider {
-        width: 48px;
-        height: 24px;
-        background: rgba(255, 255, 255, 0.2);
-        border-radius: 12px;
-        position: relative;
-        transition: background 0.3s;
-
-        &::after {
-          content: '';
-          position: absolute;
-          width: 20px;
-          height: 20px;
-          background: #fff;
-          border-radius: 50%;
-          top: 2px;
-          left: 2px;
-          transition: transform 0.3s;
-        }
-      }
-
-      input:checked + .toggle-slider {
-        background: #4ade80;
-
-        &::after {
-          transform: translateX(24px);
-        }
-      }
     }
 
-    // Range slider
-    input[type="range"] {
-      flex: 1;
-      height: 6px;
-      -webkit-appearance: none;
-      background: rgba(255, 255, 255, 0.2);
-      border-radius: 3px;
-      outline: none;
-
-      &::-webkit-slider-thumb {
-        -webkit-appearance: none;
-        width: 18px;
-        height: 18px;
-        background: #3b82f6;
-        border-radius: 50%;
-        cursor: pointer;
-      }
+    .toggle-label > span:first-child {
+      font-size: var(--text-base);
+      font-weight: var(--weight-medium);
     }
+
+    .toggle-label input[type="checkbox"] {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .toggle-slider {
+      position: relative;
+      flex: none;
+      width: 40px;
+      height: 22px;
+      background: var(--fill-strong);
+      border-radius: var(--radius-pill);
+      transition: background var(--duration-fast) var(--ease-out);
+    }
+
+    .toggle-slider::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 16px;
+      height: 16px;
+      background: var(--text-secondary);
+      border-radius: 50%;
+      transition: transform var(--duration-fast) var(--ease-out),
+                  background var(--duration-fast) var(--ease-out);
+    }
+
+    .toggle-label input:checked + .toggle-slider {
+      background: var(--accent);
+    }
+
+    .toggle-label input:checked + .toggle-slider::after {
+      background: var(--accent-ink);
+      transform: translateX(18px);
+    }
+
+    .toggle-label input:focus-visible + .toggle-slider {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .volume-row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+    }
+
+    .volume-row input[type="range"] { flex: 1; }
 
     .volume-value {
-      min-width: 40px;
+      min-width: 3.5ch;
+      color: var(--text-primary);
+      font-family: var(--font-numeric);
+      font-variant-numeric: tabular-nums;
+      font-size: var(--text-sm);
+      font-weight: var(--weight-semibold);
       text-align: right;
-      font-size: 0.85rem;
     }
 
-    // Sound toggles
-    .setting-group {
-      .group-label {
-        display: block;
-        font-size: 0.8rem;
-        color: rgba(255, 255, 255, 0.6);
-        margin-bottom: 0.5rem;
-      }
+    .group-label {
+      display: block;
+      margin-bottom: var(--space-2);
+      color: var(--text-muted);
+      font-size: var(--text-xs);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
 
     .sound-toggles {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem;
-
-      .mini-toggle {
-        display: flex;
-        align-items: center;
-        gap: 0.25rem;
-        padding: 0.25rem 0.5rem;
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 4px;
-        font-size: 0.8rem;
-        cursor: pointer;
-
-        input {
-          width: 14px;
-          height: 14px;
-        }
-      }
+      gap: var(--space-2);
     }
 
-    // Color options
-    .color-options {
+    /* Each effect reads as a chip that is either on or off, rather than as a
+       row of native checkboxes. */
+    .mini-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: var(--space-1) var(--space-3);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-pill);
+      color: var(--text-muted);
+      font-size: var(--text-xs);
+      cursor: pointer;
+      transition: border-color var(--duration-fast) var(--ease-out),
+                  color var(--duration-fast) var(--ease-out);
+    }
+
+    .mini-toggle:hover { border-color: var(--border-strong); }
+
+    .mini-toggle input { width: 14px; height: 14px; }
+
+    /* Every effect is on by default, so accenting the checked state painted a
+       row of ten gold pills. On is simply "readable"; off is dimmed. */
+    .mini-toggle:has(input:checked) {
+      border-color: var(--border-muted);
+      color: var(--text-primary);
+    }
+
+    .color-options,
+    .card-back-options {
       display: flex;
-      gap: 0.5rem;
+      flex-wrap: wrap;
+      gap: var(--space-2);
     }
 
     .color-btn {
       width: 32px;
       height: 32px;
+      min-height: 32px;
+      padding: 0;
       border: 2px solid transparent;
       border-radius: 50%;
       cursor: pointer;
-      transition: all 0.2s;
-
-      &:hover {
-        transform: scale(1.1);
-      }
-
-      &.selected {
-        border-color: #fff;
-        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.3);
-      }
+      transition: transform var(--duration-fast) var(--ease-out),
+                  border-color var(--duration-fast) var(--ease-out);
     }
 
-    // Card back options
-    .card-back-options {
-      display: flex;
-      gap: 0.5rem;
-    }
+    .color-btn:hover { transform: scale(1.08); }
+    .color-btn.selected { border-color: var(--accent); }
 
     .card-back-btn {
-      width: 40px;
-      height: 56px;
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 50px;
+      min-height: 50px;
+      padding: 0;
       border: 2px solid transparent;
-      border-radius: 4px;
+      border-radius: var(--radius-sm);
+      color: rgb(255 255 255 / 85%);
+      font-size: var(--text-md);
       cursor: pointer;
-      font-size: 1.2rem;
-      transition: all 0.2s;
-
-      &:hover {
-        transform: scale(1.05);
-      }
-
-      &.selected {
-        border-color: #ffd700;
-      }
+      transition: transform var(--duration-fast) var(--ease-out),
+                  border-color var(--duration-fast) var(--ease-out);
     }
 
-    // Select
-    select {
-      padding: 0.5rem;
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 4px;
-      color: #fff;
-      cursor: pointer;
+    .card-back-btn:hover { transform: translateY(-2px); }
+    .card-back-btn.selected { border-color: var(--accent); }
 
-      option {
-        background: #1a1a2e;
-      }
-    }
-
-    // Actions
     .settings-actions {
       display: flex;
-      justify-content: center;
-      gap: 1rem;
-      margin-top: 1.5rem;
-      padding-top: 1rem;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      justify-content: flex-end;
+      gap: var(--space-3);
+      margin-top: var(--space-5);
     }
 
-    .btn {
-      padding: 0.6rem 1.2rem;
-      border: none;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 0.9rem;
-      transition: all 0.2s;
-
-      &.btn-primary {
-        background: #3b82f6;
-        color: #fff;
-
-        &:hover { background: #2563eb; }
-      }
-
-      &.btn-secondary {
-        background: rgba(255, 255, 255, 0.1);
-        color: #fff;
-
-        &:hover { background: rgba(255, 255, 255, 0.2); }
-      }
+    @media (width <= 640px) {
+      .settings-container { padding: var(--space-4) var(--space-4) var(--space-8); }
+      .settings-section { padding: var(--space-4); }
     }
   `]
 })

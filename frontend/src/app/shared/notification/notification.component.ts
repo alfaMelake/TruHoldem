@@ -3,11 +3,12 @@ import { CommonModule } from '@angular/common';
 import { Observable } from 'rxjs';
 import { trigger, style, transition, animate } from '@angular/animations';
 import { ErrorHandlerService, AppError } from '../../services/error-handler.service';
+import { IconComponent, IconName } from '../icon/icon.component';
 
 @Component({
   selector: 'app-notification',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, IconComponent],
   templateUrl: './notification.component.html',
   styleUrls: ['./notification.component.scss'],
   animations: [
@@ -49,11 +50,13 @@ export class NotificationComponent implements OnInit {
   
   errors$: Observable<AppError[]>;
 
-  private iconMap: Record<string, string> = {
-    'error': 'fas fa-exclamation-circle',
-    'warning': 'fas fa-exclamation-triangle',
-    'info': 'fas fa-info-circle',
-    'success': 'fas fa-check-circle'
+  // Font Awesome class names used to live here, but the project has never had
+  // Font Awesome installed, so every notification rendered with a blank icon.
+  private iconMap: Record<string, IconName> = {
+    'error': 'error',
+    'warning': 'warning',
+    'info': 'info',
+    'success': 'success'
   };
 
   private autoDismissTimeMap: Record<string, number> = {
@@ -76,8 +79,8 @@ export class NotificationComponent implements OnInit {
     this.errorHandler.dismissError(errorId);
   }
 
-  getIconClass(type: string): string {
-    return this.iconMap[type] || 'fas fa-info-circle';
+  getIconClass(type: string): IconName {
+    return this.iconMap[type] || 'info';
   }
 
   getAutoDismissTime(type: string): number {

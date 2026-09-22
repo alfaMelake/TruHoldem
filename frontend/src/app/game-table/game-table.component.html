@@ -1,57 +1,86 @@
-<div class="poker-room" data-cy="poker-table" [attr.data-seats]="seatCount()">
+<div class="table-screen" data-cy="poker-table" [attr.data-seats]="seatCount()">
 
 	<div *ngIf="isLoading()" class="loading-overlay" data-cy="loading-overlay">
 		<div class="spinner"></div>
+		<span class="loading-text">Connecting to the table…</span>
 	</div>
 
 	<div *ngIf="error()" class="error-banner" data-cy="error-notification" role="alert"
 		(click)="clearError()" (keydown.enter)="clearError()" tabindex="0">
+		<app-icon name="warning" [size]="16" />
 		<span>{{ error() }}</span>
-		<span class="close-btn" data-cy="close-error-btn">×</span>
+		<span class="close-btn" data-cy="close-error-btn" aria-hidden="true">×</span>
 	</div>
 
-	<!-- Top status strip: hand number and phase, kept off the felt itself -->
-	<div class="room-hud" data-cy="game-info-bar">
-		<div class="hud-chip" *ngIf="hasDealtAHand()" data-cy="game-phase">
-			<span class="hud-value" data-cy="phase-value">{{ phaseDisplayName() }}</span>
-		</div>
-		<div class="hud-chip" *ngIf="hasDealtAHand() && game()?.handNumber" data-cy="hand-number">
-			Hand #{{ game()?.handNumber }}
-		</div>
-
-		<!-- Why the felt is idle. A table with nobody to play against looks identical to
-		     one that has stalled, so it says which it is. -->
-		<div class="hud-chip hud-waiting" *ngIf="waitingForPlayers()" data-cy="waiting-for-players">
-			Waiting for another player…
-		</div>
-		<div class="hud-chip hud-next-hand" *ngIf="isGameFinished() && readyPlayerCount() >= 2 && nextHandIn() !== null"
-			data-cy="next-hand-countdown">
-			<ng-container *ngIf="(nextHandIn() ?? 0) > 0; else dealingNow">
-				Next hand in <span class="hud-value">{{ nextHandIn() }}s</span>
-			</ng-container>
-			<ng-template #dealingNow>Dealing…</ng-template>
-		</div>
-
-		<button type="button" class="hud-chip hud-leave" (click)="goToLobby()" data-cy="back-to-lobby-btn">
-			← Back to Lobby
+	<!-- Status strip: what table this is, what the hand is doing, and the way out. -->
+	<div class="table-bar" data-cy="game-info-bar">
+		<button type="button" class="btn-icon" (click)="askToLeave()" aria-label="Back to lobby"
+			data-cy="back-to-lobby-btn">
+			<app-icon name="back" [size]="17" />
 		</button>
+
+		<div class="bar-identity">
+			<span class="bar-name">{{ tableName() }}</span>
+			<span class="bar-stakes numeric">{{ blinds() }}</span>
+		</div>
+
+		<div class="bar-meta">
+			<span class="bar-chip" *ngIf="hasDealtAHand()" data-cy="game-phase">
+				<span data-cy="phase-value">{{ phaseDisplayName() }}</span>
+			</span>
+			<span class="bar-chip" *ngIf="hasDealtAHand() && game()?.handNumber" data-cy="hand-number">
+				Hand #{{ game()?.handNumber }}
+			</span>
+			<span class="bar-chip is-waiting" *ngIf="waitingForPlayers()" data-cy="waiting-for-players">
+				Waiting for players
+			</span>
+			<span class="bar-chip is-next" *ngIf="isGameFinished() && readyPlayerCount() >= 2 && nextHandIn() !== null"
+				data-cy="next-hand-countdown">
+				<ng-container *ngIf="(nextHandIn() ?? 0) > 0; else dealingNow">
+					Next hand in <strong class="numeric">{{ nextHandIn() }}s</strong>
+				</ng-container>
+				<ng-template #dealingNow>Dealing…</ng-template>
+			</span>
+		</div>
+
+		<!-- Table toolbar -->
+		<div class="bar-tools" role="toolbar" aria-label="Table tools">
+			<span class="connection" [class.is-live]="connectionStatus() === 'connected'"
+				[title]="'Connection: ' + connectionStatus()" data-cy="connection-status">
+				<app-icon *ngIf="connectionStatus() !== 'connected'" name="offline" [size]="15" />
+				<span class="status-dot" *ngIf="connectionStatus() === 'connected'"></span>
+				<span class="connection-text">{{ connectionStatus() === 'connected' ? 'Live' : connectionStatus() }}</span>
+			</span>
+
+			<button type="button" class="btn-icon" (click)="toggleSound()" [class.is-active]="soundEnabled()"
+				[attr.aria-pressed]="soundEnabled()"
+				[attr.aria-label]="soundEnabled() ? 'Mute sound' : 'Unmute sound'">
+				<app-icon [name]="soundEnabled() ? 'volume' : 'volume-off'" [size]="16" />
+			</button>
+
+			<button type="button" class="btn-icon leave-btn" (click)="askToLeave()" aria-label="Leave table"
+				data-cy="leave-table-btn">
+				<app-icon name="logout" [size]="16" />
+			</button>
+		</div>
 	</div>
 
-	<!-- The felt. Everything positioned inside is a percentage of this box so the
-	     whole table scales as one unit and can flip to a vertical oval on mobile. -->
-	<div class="table-area">
+	<!-- The felt. Everything inside is positioned as a percentage of this box so the
+	     whole table scales as one unit. -->
+	<div class="table-stage">
 		<div class="felt">
-			<div class="felt-rail"></div>
+			<div class="felt-rim"></div>
 			<div class="felt-surface"></div>
 			<div class="felt-line"></div>
 
-			<!-- Centre: pot, board, dealer button -->
+			<!-- Centre: pot, board -->
 			<div class="table-centre">
-				<div class="pot-pill" data-cy="pot-display" *ngIf="potSize() > 0">
-					Pot <strong data-cy="pot-value">{{ potSize() | number }}</strong>
+				<div class="pot" data-cy="pot-display" *ngIf="potSize() > 0">
+					<span class="pot-label">Pot</span>
+					<span class="pot-value numeric" data-cy="pot-value">{{ potSize() | number }}</span>
 				</div>
 
-				<!-- An empty table says so, rather than drawing a board for a hand that has
+				<!-- An empty table says so rather than drawing a board for a hand that has
 				     not been dealt and cannot be until somebody else sits down. -->
 				<div class="table-empty" *ngIf="!hasDealtAHand()" data-cy="table-empty">
 					<span class="table-empty-title" *ngIf="waitingForPlayers()">Waiting for players</span>
@@ -61,7 +90,8 @@
 					</span>
 				</div>
 
-				<div class="board" *ngIf="hasDealtAHand()" data-cy="community-cards" role="region" aria-label="Community cards">
+				<div class="board" *ngIf="hasDealtAHand()" data-cy="community-cards" role="region"
+					aria-label="Community cards">
 					<div class="cards-container" data-cy="community-cards-container" role="list">
 						<app-playing-card
 							*ngFor="let card of communityCards(); let k = index; trackBy: trackByCommunityCard"
@@ -140,8 +170,9 @@
 					<div class="avatar" [attr.aria-hidden]="true">{{ player.name.charAt(0).toUpperCase() }}</div>
 					<div class="pod-text">
 						<span class="pod-name" data-cy="player-name">{{ player.name }}</span>
-						<span class="pod-chips" data-cy="player-chips">{{ player.chips | number }}</span>
+						<span class="pod-chips numeric" data-cy="player-chips">{{ player.chips | number }}</span>
 					</div>
+
 					<!-- Drawn only while this seat actually owes the table a decision, and
 					     emptied from the server's clock rather than by a CSS animation,
 					     which both had no way of starting over when the action came back
@@ -149,15 +180,14 @@
 					     happened to think was right. -->
 					<div class="turn-timer"
 						*ngIf="player.id === activeTurnPlayerId() && turnProgress() !== null"
+						[class.is-urgent]="(turnProgress() ?? 1) < 0.25"
 						[style.transform]="'scaleX(' + turnProgress() + ')'"
 						data-cy="turn-indicator"></div>
 				</div>
 
-				<!-- The result of the hand, on the seat that won it. This replaces a popup
-				     over the whole table: what the badge is talking about -- the winning
-				     cards, the stack the pot just went into -- is right here. -->
+				<!-- The result of the hand, on the seat that won it. -->
 				<div class="win-badge" *ngIf="isWinner(player)" data-cy="win-badge">
-					<span class="win-amount" *ngIf="showsWinAmount(player)" data-cy="win-amount">
+					<span class="win-amount numeric" *ngIf="showsWinAmount(player)" data-cy="win-amount">
 						+{{ winningAmount() | number }}
 					</span>
 					<span class="win-hand" *ngIf="winningHandDescription()" data-cy="win-hand">
@@ -167,7 +197,7 @@
 
 				<div class="bet-stack" *ngIf="player.betAmount > 0" data-cy="player-bet">
 					<span class="chip-dot"></span>
-					<span class="bet-amount">{{ player.betAmount | number }}</span>
+					<span class="bet-amount numeric">{{ player.betAmount | number }}</span>
 				</div>
 
 				<div *ngIf="isDealer(i)" class="dealer-button" title="Dealer" data-cy="dealer-button">D</div>
@@ -176,65 +206,138 @@
 		</div>
 	</div>
 
-	<!-- What the viewer is holding, named in full, for as long as they hold cards.
-	     Worked out in the browser: the server never narrates a live hand to anybody. -->
-	<div class="hand-strength" *ngIf="handStrength()" data-cy="hand-strength">
-		<span class="hand-strength-label">You have</span>
-		<strong class="hand-strength-value" data-cy="hand-strength-value">{{ handStrength() }}</strong>
+	<!-- ------------------------------------------------------------- actions -- -->
+	<div class="action-dock">
+
+		<!-- What the viewer is holding, named in full. Worked out in the browser:
+		     the server never narrates a live hand to anybody. -->
+		<div class="hand-strength" *ngIf="handStrength()" data-cy="hand-strength">
+			<span class="hand-strength-label">You have</span>
+			<strong class="hand-strength-value" data-cy="hand-strength-value">{{ handStrength() }}</strong>
+		</div>
+
+		<!-- Nothing to act on: no opponent yet, or the table is about to deal. -->
+		<div class="action-bar is-idle" *ngIf="!handInProgress() && !isGameFinished()" data-cy="table-idle-bar">
+			<div class="waiting-message" *ngIf="waitingForPlayers()" data-cy="waiting-for-players-message">
+				Waiting for another player to join…
+			</div>
+			<div class="waiting-message" *ngIf="aboutToDeal()" data-cy="about-to-deal-message">
+				<span class="spinner spinner-sm"></span>
+				Dealing the first hand…
+			</div>
+		</div>
+
+		<div class="action-bar" *ngIf="handInProgress() && !isGameFinished() && phase() !== 'SHOWDOWN'"
+			data-cy="actions-section" role="toolbar" aria-label="Player actions">
+
+			<ng-container *ngIf="canPlayerAct(); else notYourTurn">
+
+				<!-- Sizing. Only drawn when raising is actually possible: with no chips
+				     behind the call there is nothing to size. -->
+				<div class="sizing" *ngIf="betMax() > betMin()" data-cy="bet-sizing">
+					<div class="sizing-presets">
+						<button type="button" class="preset" *ngFor="let preset of betPresets()"
+							[class.is-active]="betAmount() === preset.amount"
+							(click)="setBet(preset.amount)">
+							{{ preset.label }}
+						</button>
+					</div>
+
+					<div class="sizing-amount">
+						<button type="button" class="amount-step" (click)="nudgeBet(-1)"
+							[disabled]="betAmount() <= betMin()" aria-label="Decrease amount">
+							<app-icon name="minus" [size]="15" />
+						</button>
+
+						<input type="number" class="amount-input numeric"
+							[value]="betAmount()"
+							(input)="setBet($any($event.target).value)"
+							[min]="betMin()" [max]="betMax()"
+							aria-label="Bet amount"
+							data-cy="raise-input" />
+
+						<button type="button" class="amount-step" (click)="nudgeBet(1)"
+							[disabled]="betAmount() >= betMax()" aria-label="Increase amount">
+							<app-icon name="plus" [size]="15" />
+						</button>
+					</div>
+
+					<input type="range" class="sizing-slider"
+						[value]="betAmount()"
+						(input)="setBet($any($event.target).value)"
+						[min]="betMin()" [max]="betMax()"
+						[step]="game()?.bigBlind || 1"
+						aria-label="Bet size"
+						data-cy="raise-slider" />
+				</div>
+
+				<div class="action-buttons" data-cy="action-buttons">
+					<button class="act act-fold" (click)="fold()" data-cy="fold-btn" type="button">
+						Fold
+					</button>
+
+					<button *ngIf="canCheck()" class="act act-passive" (click)="check()" data-cy="check-btn" type="button">
+						Check
+					</button>
+
+					<button *ngIf="!canCheck() && canCall()" class="act act-passive" (click)="call()"
+						data-cy="call-btn" type="button">
+						Call <span class="act-sub numeric">{{ callAmount() | number }}</span>
+					</button>
+
+					<button *ngIf="betMax() > betMin()" class="act act-raise" (click)="confirmBet()"
+						data-cy="raise-btn" type="button">
+						<ng-container *ngIf="betIsAllIn(); else raiseLabel">All-In</ng-container>
+						<ng-template #raiseLabel>{{ betIsRaise() ? 'Raise to' : 'Bet' }}</ng-template>
+						<span class="act-sub numeric">{{ betAmount() | number }}</span>
+					</button>
+
+					<!-- With no room to size, all-in is the only aggressive action left. -->
+					<button *ngIf="betMax() <= betMin() && humanPlayer() && humanPlayer()!.chips > 0"
+						class="act act-raise" (click)="allIn()" data-cy="all-in-btn" type="button">
+						All-In <span class="act-sub numeric">{{ humanPlayer()?.chips || 0 | number }}</span>
+					</button>
+				</div>
+			</ng-container>
+
+			<ng-template #notYourTurn>
+				<div class="waiting-message" *ngIf="!isFolded()" data-cy="waiting-message">
+					<span class="spinner spinner-sm"></span>
+					Waiting for {{ currentPlayer()?.name || 'opponent' }}…
+				</div>
+				<div class="folded-message" *ngIf="isFolded()" data-cy="folded-message">
+					You folded this hand.
+				</div>
+			</ng-template>
+		</div>
 	</div>
 
-	<!-- Nothing to act on: the table has nobody to play against, or is about to deal. -->
-	<div class="action-bar" *ngIf="!handInProgress() && !isGameFinished()" data-cy="table-idle-bar">
-		<div class="waiting-message" *ngIf="waitingForPlayers()" data-cy="waiting-for-players-message">
-			Waiting for another player to join…
+	<!-- Leaving mid-hand forfeits whatever is already committed, so it is confirmed. -->
+	<div class="modal-backdrop" *ngIf="leaveConfirmOpen()" role="dialog" aria-modal="true"
+		aria-labelledby="leave-title" data-cy="leave-confirm">
+		<div class="modal-panel">
+			<div class="modal-header">
+				<h2 class="modal-title" id="leave-title">Leave this hand?</h2>
+			</div>
+			<div class="modal-body">
+				<p>
+					You are still in a hand. Leaving folds it, and anything you have already put in
+					the pot stays there.
+				</p>
+				<div class="at-risk" *ngIf="atRiskIfLeaving() > 0">
+					<span>Committed this round</span>
+					<strong class="numeric">{{ atRiskIfLeaving() | number }}</strong>
+				</div>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn-secondary" (click)="cancelLeave()" data-cy="stay-btn">
+					Stay at the table
+				</button>
+				<button type="button" class="btn-danger" (click)="leaveTable()" data-cy="confirm-leave-btn">
+					Fold &amp; leave
+				</button>
+			</div>
 		</div>
-		<div class="waiting-message" *ngIf="aboutToDeal()" data-cy="about-to-deal-message">
-			<span class="spinner-small"></span>
-			Dealing the first hand…
-		</div>
-	</div>
-
-	<!-- Action bar -->
-	<div class="action-bar" *ngIf="handInProgress() && !isGameFinished() && phase() !== 'SHOWDOWN'" data-cy="actions-section"
-		role="toolbar" aria-label="Player actions">
-
-		<ng-container *ngIf="canPlayerAct(); else notYourTurn">
-			<div class="bet-sizing" data-cy="bet-sizing">
-				<app-raise-input
-					[game]="game()"
-					(actionTaken)="handleRaiseAction($event)"
-					data-cy="raise-input-component">
-				</app-raise-input>
-			</div>
-
-			<div class="action-buttons" data-cy="action-buttons">
-				<button class="act act-fold" (click)="fold()" data-cy="fold-btn" type="button">Fold</button>
-
-				<button *ngIf="canCheck()" class="act act-check" (click)="check()" data-cy="check-btn" type="button">
-					Check
-				</button>
-
-				<button *ngIf="!canCheck() && canCall()" class="act act-check" (click)="call()" data-cy="call-btn" type="button">
-					Call <span class="act-sub">{{ callAmount() | number }}</span>
-				</button>
-
-				<button class="act act-raise" (click)="allIn()"
-					*ngIf="humanPlayer() && humanPlayer()!.chips > 0"
-					data-cy="all-in-btn" type="button">
-					All-In <span class="act-sub">{{ humanPlayer()?.chips || 0 | number }}</span>
-				</button>
-			</div>
-		</ng-container>
-
-		<ng-template #notYourTurn>
-			<div class="waiting-message" *ngIf="!isFolded()" data-cy="waiting-message">
-				<span class="spinner-small"></span>
-				Waiting for {{ currentPlayer()?.name || 'opponent' }}…
-			</div>
-			<div class="folded-message" *ngIf="isFolded()" data-cy="folded-message">
-				You folded this hand.
-			</div>
-		</ng-template>
 	</div>
 
 </div>

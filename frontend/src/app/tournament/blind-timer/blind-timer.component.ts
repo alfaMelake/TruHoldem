@@ -82,7 +82,7 @@ import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../m
       <!-- Break Indicator -->
       @if (isOnBreak()) {
         <div class="break-indicator" data-cy="break-indicator">
-          ☕ Break Time!
+          Break Time!
         </div>
       }
     </div>
@@ -125,7 +125,7 @@ import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../m
     .level-badge {
       padding: 0.25rem 0.75rem;
       background: rgba(59, 130, 246, 0.3);
-      color: #60a5fa;
+      color: var(--info);
       border-radius: 9999px;
       font-size: 0.75rem;
       font-weight: 600;
@@ -142,7 +142,7 @@ import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../m
 
     .blinds-label {
       font-size: 0.75rem;
-      color: #94a3b8;
+      color: var(--text-secondary);
       text-transform: uppercase;
     }
 
@@ -154,7 +154,7 @@ import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../m
 
     .ante-value {
       font-size: 0.875rem;
-      color: #fbbf24;
+      color: var(--warning);
     }
 
     .timer-display {
@@ -177,7 +177,7 @@ import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../m
 
     .timer-ring-progress {
       fill: none;
-      stroke: #3b82f6;
+      stroke: var(--info);
       stroke-width: 6;
       stroke-linecap: round;
       transition: stroke-dashoffset 1s linear;
@@ -188,7 +188,7 @@ import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../m
     }
 
     .blind-timer.critical .timer-ring-progress {
-      stroke: #ef4444;
+      stroke: var(--danger);
     }
 
     .timer-text {
@@ -210,7 +210,7 @@ import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../m
 
     .timer-label {
       font-size: 0.625rem;
-      color: #94a3b8;
+      color: var(--text-secondary);
       text-transform: uppercase;
     }
 
@@ -225,23 +225,23 @@ import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../m
     }
 
     .next-label {
-      color: #94a3b8;
+      color: var(--text-secondary);
     }
 
     .next-value {
-      color: #e2e8f0;
+      color: var(--text-primary);
       font-weight: 600;
     }
 
     .next-ante {
-      color: #fbbf24;
+      color: var(--warning);
       font-size: 0.75rem;
     }
 
     .break-indicator {
       padding: 0.5rem 1rem;
       background: rgba(34, 197, 94, 0.2);
-      color: #34d399;
+      color: var(--success);
       border-radius: 0.5rem;
       font-weight: 600;
       animation: pulse-break 2s ease-in-out infinite;

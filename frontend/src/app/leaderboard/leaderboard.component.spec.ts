@@ -229,23 +229,36 @@ describe('LeaderboardComponent', () => {
     });
   });
 
-  describe('Rank Emoji', () => {
-    it('should return gold medal for first place', () => {
-      expect(component.getRankEmoji(0)).toBe('🥇');
-    });
+  // Placings used to come from a getRankEmoji() helper returning medal emoji.
+  // They are now rendered directly as a numbered disc, so this checks what the
+  // table actually puts on screen.
+  describe('Placings', () => {
+    it('marks the top three rows with a numbered rank badge', fakeAsync(() => {
+      fixture.detectChanges();
+      tick();
+      fixture.detectChanges();
 
-    it('should return silver medal for second place', () => {
-      expect(component.getRankEmoji(1)).toBe('🥈');
-    });
+      const badges: HTMLElement[] = Array.from(
+        fixture.nativeElement.querySelectorAll('[data-cy=rank-badge]')
+      );
 
-    it('should return bronze medal for third place', () => {
-      expect(component.getRankEmoji(2)).toBe('🥉');
-    });
+      expect(badges.length).toBe(3);
+      expect(badges.map((b) => b.textContent?.trim())).toEqual(['1', '2', '3']);
+    }));
 
-    it('should return empty string for other positions', () => {
-      expect(component.getRankEmoji(3)).toBe('');
-      expect(component.getRankEmoji(10)).toBe('');
-    });
+    it('gives each placing its own medal class', fakeAsync(() => {
+      fixture.detectChanges();
+      tick();
+      fixture.detectChanges();
+
+      const badges: HTMLElement[] = Array.from(
+        fixture.nativeElement.querySelectorAll('[data-cy=rank-badge]')
+      );
+
+      expect(badges[0].className).toContain('rank-1');
+      expect(badges[1].className).toContain('rank-2');
+      expect(badges[2].className).toContain('rank-3');
+    }));
   });
 
   describe('Player Search', () => {
