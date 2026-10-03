@@ -2,6 +2,7 @@ import { Component, OnInit, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { IconComponent } from '../shared/icon/icon.component';
+import { CARD_BACKS } from '../shared/playing-card/playing-card.component';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { SoundService, SoundEffect } from '../services/sound.service';
@@ -107,13 +108,12 @@ import {
             <button
               *ngFor="let back of cardBacks"
               class="card-back-btn"
-              [style.background]="back.color"
+              [style.backgroundImage]="'url(' + back.image + ')'"
               [class.selected]="gameSettings.cardBackColor === back.color"
               (click)="setCardBack(back.color)"
               [title]="back.name"
               [attr.data-cy]="'card-back-' + back.name.toLowerCase()"
               type="button">
-              {{ back.pattern }}
             </button>
           </div>
         </div>
@@ -391,13 +391,12 @@ import {
       display: grid;
       place-items: center;
       width: 36px;
-      height: 50px;
-      min-height: 50px;
+      height: 56px;
+      min-height: 56px;
       padding: 0;
       border: 2px solid transparent;
       border-radius: var(--radius-sm);
-      color: rgb(255 255 255 / 85%);
-      font-size: var(--text-md);
+      background: #fff center / cover no-repeat;
       cursor: pointer;
       transition: transform var(--duration-fast) var(--ease-out),
                   border-color var(--duration-fast) var(--ease-out);
@@ -442,13 +441,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     { name: 'Dark Gray', value: '#2d3436' }
   ];
 
-  cardBacks = [
-    { name: 'Blue', color: '#1e3a5f', pattern: '♠' },
-    { name: 'Red', color: '#7f1d1d', pattern: '♥' },
-    { name: 'Green', color: '#14532d', pattern: '♣' },
-    { name: 'Purple', color: '#581c87', pattern: '♦' },
-    { name: 'Gold', color: '#78350f', pattern: '★' }
-  ];
+  cardBacks = CARD_BACKS;
 
   ngOnInit(): void {
     

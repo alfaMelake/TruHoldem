@@ -24,6 +24,7 @@ import { WebSocketService } from '../services/websocket.service';
 import { PlayingCardComponent } from '../shared/playing-card/playing-card.component';
 import { ConnectionStatus, GameStore, GameViewModel } from '../store/game.store';
 import { IconComponent } from '../shared/icon/icon.component';
+import { BRAND } from '../shared/brand';
 
 /**
  * How often an open table tells the server it is still being watched.
@@ -195,6 +196,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   /** Card back chosen on the Settings page. */
   readonly cardBackColor = this.gameSettings.cardBackColor;
+
+  /** Printed into the felt the way a card room prints its name on the cloth. */
+  readonly brandName = BRAND.name;
 
   /**
    * The seat whose clock is running, or null when no clock should be running at all.

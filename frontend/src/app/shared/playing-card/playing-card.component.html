@@ -3,33 +3,11 @@
 	     back is what you see until faceUp() turns the shell over. -->
 	<div class="card-shell">
 		<div class="card-face card-front">
-			<span class="corner corner-tl">
-				<span class="corner-rank">{{ rank() }}</span>
-				<span class="corner-suit">{{ suitGlyph() }}</span>
-			</span>
-
-			<span class="pip-field" *ngIf="!isCourt()">
-				<span *ngFor="let pip of pips()"
-					class="pip"
-					[class.pip-flipped]="pip.flip"
-					[style.left.%]="pip.x * 100"
-					[style.top.%]="pip.y * 100">{{ suitGlyph() }}</span>
-			</span>
-
-			<span class="court" *ngIf="isCourt()">
-				<span class="court-rank">{{ rank() }}</span>
-				<span class="court-suit">{{ suitGlyph() }}</span>
-			</span>
-
-			<span class="corner corner-br">
-				<span class="corner-rank">{{ rank() }}</span>
-				<span class="corner-suit">{{ suitGlyph() }}</span>
-			</span>
+			<img *ngIf="faceSrc() as src" class="card-art" [src]="src" alt="" draggable="false" />
 		</div>
 
-		<div class="card-face card-back" [style.backgroundColor]="backColor()">
-			<span class="back-pattern"></span>
-			<span class="back-emblem">♠</span>
+		<div class="card-face card-back">
+			<img class="card-art" [src]="backSrc()" alt="" draggable="false" />
 		</div>
 	</div>
 </ng-container>

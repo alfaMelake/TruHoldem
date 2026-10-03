@@ -23,27 +23,23 @@ describe('PlayingCardComponent', () => {
   };
 
   describe('face', () => {
-    it('renders the rank and suit of a numbered card', () => {
+    it('maps a numbered card to its deck image', () => {
       render({ card: { suit: 'HEARTS', value: 'TEN' } });
 
       expect(component.rank()).toBe('10');
-      expect(component.suitGlyph()).toBe('♥');
       expect(component.isRed()).toBe(true);
-      expect(component.isCourt()).toBe(false);
+      expect(component.faceSrc()).toBe('assets/cards/H-10.png');
     });
 
-    it('renders court cards without a pip grid', () => {
+    it('numbers court cards 11-13 and the ace 1', () => {
       render({ card: { suit: 'SPADES', value: 'QUEEN' } });
+      expect(component.faceSrc()).toBe('assets/cards/S-12.png');
 
-      expect(component.rank()).toBe('Q');
-      expect(component.isRed()).toBe(false);
-      expect(component.isCourt()).toBe(true);
-      expect(component.pips().length).toBe(0);
-    });
+      render({ card: { suit: 'CLUBS', value: 'KING' } });
+      expect(component.faceSrc()).toBe('assets/cards/C-13.png');
 
-    it('lays out one pip per rank', () => {
-      render({ card: { suit: 'CLUBS', value: 'SEVEN' } });
-      expect(component.pips().length).toBe(7);
+      render({ card: { suit: 'CLUBS', value: 'ACE' } });
+      expect(component.faceSrc()).toBe('assets/cards/C-1.png');
     });
 
     it('accepts lower-case suits and values', () => {
@@ -51,6 +47,19 @@ describe('PlayingCardComponent', () => {
 
       expect(component.rank()).toBe('A');
       expect(component.isRed()).toBe(true);
+      expect(component.faceSrc()).toBe('assets/cards/D-1.png');
+    });
+  });
+
+  describe('back', () => {
+    it('draws the back that matches the Settings colour', () => {
+      render({ card: null, faceUp: false, backColor: '#7f1d1d' });
+      expect(component.backSrc()).toBe('assets/cards/Back-R.png');
+    });
+
+    it('falls back to the blue back for an unknown colour', () => {
+      render({ card: null, faceUp: false, backColor: '#14532d' });
+      expect(component.backSrc()).toBe('assets/cards/Back-B.png');
     });
   });
 

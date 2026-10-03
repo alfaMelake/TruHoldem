@@ -20,6 +20,8 @@ import { RaiseInputComponent } from '../../raise-input/raise-input.component';
 import { Player } from '../../model/player';
 import { UiStateService } from '../../services/ui-state.service';
 import { SoundService } from '../../services/sound.service';
+import { GameSettingsService } from '../../services/game-settings.service';
+import { cardBackSrc, cardImageSrc } from '../../shared/playing-card/playing-card.component';
 
 @Component({
   selector: 'app-tournament-table',
@@ -645,6 +647,7 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly uiState = inject(UiStateService);
   private readonly soundService = inject(SoundService);
+  private readonly gameSettings = inject(GameSettingsService);
 
   private readonly destroy$ = new Subject<void>();
 
@@ -829,21 +832,10 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
 
   
   getCardImage(card: { suit: string; value: string }): string {
-    const suitName = card.suit.toLowerCase();
-    const valueName = this.getCardValueName(card.value);
-    return `assets/cards/${valueName}_of_${suitName}.png`;
+    return cardImageSrc(card) ?? cardBackSrc(null);
   }
 
   getCardBackImage(): string {
-    return 'assets/cards/back.png';
-  }
-
-  private getCardValueName(value: string): string {
-    const valueNames: Record<string, string> = {
-      'TWO': '2', 'THREE': '3', 'FOUR': '4', 'FIVE': '5',
-      'SIX': '6', 'SEVEN': '7', 'EIGHT': '8', 'NINE': '9', 'TEN': '10',
-      'JACK': 'jack', 'QUEEN': 'queen', 'KING': 'king', 'ACE': 'ace'
-    };
-    return valueNames[value] || value.toLowerCase();
+    return cardBackSrc(this.gameSettings.cardBackColor());
   }
 }

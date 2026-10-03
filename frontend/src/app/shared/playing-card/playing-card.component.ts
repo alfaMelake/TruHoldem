@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { NgFor, NgIf } from '@angular/common';
+import { NgIf } from '@angular/common';
 
 export type CardSuit = 'HEARTS' | 'DIAMONDS' | 'CLUBS' | 'SPADES' | string;
 
@@ -12,16 +12,17 @@ export interface CardLike {
 export type CardSize = 'board' | 'hero' | 'opponent';
 
 interface SuitSpec {
-  glyph: string;
+  /** Prefix used by the deck's file names: `S-1.png` is the ace of spades. */
+  file: string;
   red: boolean;
   label: string;
 }
 
 const SUITS: Record<string, SuitSpec> = {
-  HEARTS: { glyph: '♥', red: true, label: 'hearts' },
-  DIAMONDS: { glyph: '♦', red: true, label: 'diamonds' },
-  CLUBS: { glyph: '♣', red: false, label: 'clubs' },
-  SPADES: { glyph: '♠', red: false, label: 'spades' },
+  HEARTS: { file: 'H', red: true, label: 'hearts' },
+  DIAMONDS: { file: 'D', red: true, label: 'diamonds' },
+  CLUBS: { file: 'C', red: false, label: 'clubs' },
+  SPADES: { file: 'S', red: false, label: 'spades' },
 };
 
 const RANKS: Record<string, string> = {
@@ -29,73 +30,46 @@ const RANKS: Record<string, string> = {
   EIGHT: '8', NINE: '9', TEN: '10', JACK: 'J', QUEEN: 'Q', KING: 'K', ACE: 'A',
 };
 
-/**
- * Pip layout for each rank, as fractional (x, y) positions on the card face.
- *
- * These are the standard positions a real deck uses: two columns at x=0.28/0.72 with a
- * centre column at 0.5, and rows spaced so that 10 reads differently from 9. A pip with
- * `flip` is drawn upside-down, which is what makes the bottom half of a real card mirror
- * the top half.
- */
-interface Pip {
-  x: number;
-  y: number;
-  flip?: boolean;
-}
-
-const PIPS: Record<string, Pip[]> = {
-  '2': [{ x: 0.5, y: 0.18 }, { x: 0.5, y: 0.82, flip: true }],
-  '3': [{ x: 0.5, y: 0.18 }, { x: 0.5, y: 0.5 }, { x: 0.5, y: 0.82, flip: true }],
-  '4': [
-    { x: 0.28, y: 0.18 }, { x: 0.72, y: 0.18 },
-    { x: 0.28, y: 0.82, flip: true }, { x: 0.72, y: 0.82, flip: true },
-  ],
-  '5': [
-    { x: 0.28, y: 0.18 }, { x: 0.72, y: 0.18 }, { x: 0.5, y: 0.5 },
-    { x: 0.28, y: 0.82, flip: true }, { x: 0.72, y: 0.82, flip: true },
-  ],
-  '6': [
-    { x: 0.28, y: 0.18 }, { x: 0.72, y: 0.18 },
-    { x: 0.28, y: 0.5 }, { x: 0.72, y: 0.5 },
-    { x: 0.28, y: 0.82, flip: true }, { x: 0.72, y: 0.82, flip: true },
-  ],
-  '7': [
-    { x: 0.28, y: 0.18 }, { x: 0.72, y: 0.18 }, { x: 0.5, y: 0.34 },
-    { x: 0.28, y: 0.5 }, { x: 0.72, y: 0.5 },
-    { x: 0.28, y: 0.82, flip: true }, { x: 0.72, y: 0.82, flip: true },
-  ],
-  '8': [
-    { x: 0.28, y: 0.18 }, { x: 0.72, y: 0.18 }, { x: 0.5, y: 0.34 },
-    { x: 0.28, y: 0.5 }, { x: 0.72, y: 0.5 }, { x: 0.5, y: 0.66, flip: true },
-    { x: 0.28, y: 0.82, flip: true }, { x: 0.72, y: 0.82, flip: true },
-  ],
-  '9': [
-    { x: 0.28, y: 0.16 }, { x: 0.72, y: 0.16 },
-    { x: 0.28, y: 0.38 }, { x: 0.72, y: 0.38 }, { x: 0.5, y: 0.5 },
-    { x: 0.28, y: 0.62, flip: true }, { x: 0.72, y: 0.62, flip: true },
-    { x: 0.28, y: 0.84, flip: true }, { x: 0.72, y: 0.84, flip: true },
-  ],
-  '10': [
-    { x: 0.28, y: 0.16 }, { x: 0.72, y: 0.16 }, { x: 0.5, y: 0.27 },
-    { x: 0.28, y: 0.38 }, { x: 0.72, y: 0.38 },
-    { x: 0.28, y: 0.62, flip: true }, { x: 0.72, y: 0.62, flip: true },
-    { x: 0.5, y: 0.73, flip: true },
-    { x: 0.28, y: 0.84, flip: true }, { x: 0.72, y: 0.84, flip: true },
-  ],
+/** The deck numbers its files 1-13, ace low. */
+const RANK_FILE_NUMBER: Record<string, number> = {
+  A: 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7,
+  '8': 8, '9': 9, '10': 10, J: 11, Q: 12, K: 13,
 };
 
+const CARD_ASSETS = 'assets/cards';
+
+/** Card backs the deck ships with, keyed by the colour stored in Settings. */
+export const CARD_BACKS = [
+  { name: 'Blue', color: '#1e3a5f', image: `${CARD_ASSETS}/Back-B.png` },
+  { name: 'Red', color: '#7f1d1d', image: `${CARD_ASSETS}/Back-R.png` },
+] as const;
+
+/** Image for a card face, or null when the card is not one the deck has. */
+export function cardImageSrc(card: CardLike | null | undefined): string | null {
+  if (!card) return null;
+  const suit = SUITS[String(card.suit).toUpperCase()];
+  const rank = RANKS[String(card.value).toUpperCase()] ?? String(card.value).toUpperCase();
+  const number = RANK_FILE_NUMBER[rank];
+  return suit && number ? `${CARD_ASSETS}/${suit.file}-${number}.png` : null;
+}
+
+/** Back image for a Settings colour; anything unrecognised gets the blue back. */
+export function cardBackSrc(color: string | null | undefined): string {
+  const match = CARD_BACKS.find(back => back.color.toLowerCase() === String(color ?? '').toLowerCase());
+  return (match ?? CARD_BACKS[0]).image;
+}
+
 /**
- * A single playing card, drawn rather than loaded as an image.
+ * A single playing card.
  *
- * The table previously used one `<img>` per card, which had two problems: the raster art
- * went soft whenever a card was scaled up, and a one-sided image cannot be flipped. This
- * renders both faces as real DOM inside a 3D-transformed shell, so
- * {@link faceUp} animates a genuine flip and the card stays sharp at any size.
+ * Both faces are images from the deck in `assets/cards`, mounted back to back inside a
+ * 3D-transformed shell, so {@link faceUp} animates a genuine flip rather than swapping
+ * one picture for another.
  */
 @Component({
   selector: 'app-playing-card',
   standalone: true,
-  imports: [NgFor, NgIf],
+  imports: [NgIf],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './playing-card.component.html',
   styleUrls: ['./playing-card.component.scss'],
@@ -120,7 +94,7 @@ export class PlayingCardComponent {
 
   readonly size = input<CardSize>('board');
 
-  /** Back colour, so the choice made in Settings is honoured. */
+  /** Back colour chosen in Settings; picks which back image is drawn. */
   readonly backColor = input<string>('#1e3a5f');
 
   /** Adds the winner highlight. */
@@ -140,14 +114,11 @@ export class PlayingCardComponent {
     return RANKS[String(value).toUpperCase()] ?? String(value).toUpperCase();
   });
 
-  readonly suitGlyph = computed(() => this.suitSpec()?.glyph ?? '');
-
   readonly isRed = computed(() => this.suitSpec()?.red ?? false);
 
-  /** Face cards and aces get one large centre glyph instead of a pip grid. */
-  readonly isCourt = computed(() => ['J', 'Q', 'K', 'A'].includes(this.rank()));
+  readonly faceSrc = computed(() => cardImageSrc(this.card()));
 
-  readonly pips = computed<Pip[]>(() => PIPS[this.rank()] ?? []);
+  readonly backSrc = computed(() => cardBackSrc(this.backColor()));
 
   readonly hostClasses = computed(() => {
     const classes = ['playing-card', `size-${this.size()}`];
