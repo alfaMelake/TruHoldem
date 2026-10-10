@@ -69,6 +69,26 @@ public class Player implements Persistable<UUID> {
     private int seatPosition;
 
     /**
+     * What this seat held when the current hand was dealt.
+     *
+     * <p>Tournaments rank players busted in the same hand by it: the one who started the
+     * hand with more chips finishes higher.
+     */
+    @Column(name = "hand_start_chips", columnDefinition = "integer not null default 0")
+    private int handStartChips;
+
+    /**
+     * How many turns in a row the table clock has had to act for this seat.
+     *
+     * <p>Reset by any action the player makes themselves. A tournament player who has
+     * gone away keeps being dealt in -- tournament chips are never taken off the table --
+     * so after repeated timeouts their clock is shortened rather than holding up every
+     * hand for the full turn.
+     */
+    @Column(name = "consecutive_timeouts", columnDefinition = "integer not null default 0")
+    private int consecutiveTimeouts;
+
+    /**
      * Link to the authenticated user who owns this player.
      *
      * <p>Every seat belongs to a signed-in account -- that ownership is what decides
@@ -257,6 +277,22 @@ public class Player implements Persistable<UUID> {
 
     public void setSeatPosition(int seatPosition) {
         this.seatPosition = seatPosition;
+    }
+
+    public int getHandStartChips() {
+        return handStartChips;
+    }
+
+    public void setHandStartChips(int handStartChips) {
+        this.handStartChips = handStartChips;
+    }
+
+    public int getConsecutiveTimeouts() {
+        return consecutiveTimeouts;
+    }
+
+    public void setConsecutiveTimeouts(int consecutiveTimeouts) {
+        this.consecutiveTimeouts = consecutiveTimeouts;
     }
 
     public UUID getUserId() {

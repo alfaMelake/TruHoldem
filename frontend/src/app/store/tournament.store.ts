@@ -1,579 +1,206 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentStore } from '@ngrx/component-store';
 import { tapResponse } from '@ngrx/operators';
-import { EMPTY, timer, of } from 'rxjs';
+import { EMPTY, Observable, forkJoin, merge, timer } from 'rxjs';
+import { catchError, debounceTime, exhaustMap, filter, switchMap, takeUntil, tap } from 'rxjs/operators';
+
 import {
-  switchMap,
-  tap,
-  withLatestFrom,
-  catchError,
-  takeUntil,
-  map,
-  distinctUntilChanged,
-  shareReplay
-} from 'rxjs/operators';
-import { environment } from '../../environments/environment';
-import {
-  Tournament,
-  TournamentListItem,
-  TournamentTable,
-  TournamentPlayer,
-  TournamentUpdate,
-  BlindLevel,
-  calculateTimeRemaining,
-  formatTimeRemaining,
-  getNextBlindLevel
+  MyTournamentStatus,
+  TournamentDetail,
+  TournamentMessage,
+  TournamentSummary,
+  isInProgress,
+  isOver,
 } from '../model/tournament';
-import { AuthService } from '../services/auth.service';
+import { TournamentService } from '../services/tournament.service';
 import { WebSocketService } from '../services/websocket.service';
 
-
-
-
+/** How often an open tournament is re-read when no live event has prompted it. */
+const POLL_MS = 10_000;
 
 export interface TournamentStoreState {
-  tournaments: TournamentListItem[];
-  activeTournament: Tournament | null;
-  myTable: TournamentTable | null;
-  myPlayer: TournamentPlayer | null;
-
+  tournaments: TournamentSummary[];
+  detail: TournamentDetail | null;
+  me: MyTournamentStatus | null;
+  /** When `detail` arrived, which its "seconds left" figures count down from. */
+  receivedAt: number;
   isLoading: boolean;
-  isRegistering: boolean;
+  /** An action (register, start, rebuy...) is on its way to the server. */
+  busy: boolean;
   error: string | null;
-
-  connectionStatus: 'connected' | 'disconnected' | 'reconnecting';
-  lastUpdate: TournamentUpdate | null;
+  lastEvent: TournamentMessage | null;
 }
-
-
-
-
-
-export interface TournamentListViewModel {
-  tournaments: TournamentListItem[];
-  openTournaments: TournamentListItem[];
-  runningTournaments: TournamentListItem[];
-  isLoading: boolean;
-  error: string | null;
-}
-
-export interface TournamentLobbyViewModel {
-  tournament: Tournament | null;
-  registeredPlayers: TournamentPlayer[];
-  canRegister: boolean;
-  isRegistered: boolean;
-  isLoading: boolean;
-  error: string | null;
-  spotsRemaining: number;
-  prizePool: number;
-}
-
-export interface TournamentTableViewModel {
-  tournament: Tournament | null;
-  table: TournamentTable | null;
-  myPlayer: TournamentPlayer | null;
-
-
-  currentBlinds: BlindLevel | null;
-  nextBlinds: BlindLevel | null;
-  timeToNextLevel: number;
-  formattedTimeRemaining: string;
-
-
-  remainingPlayers: number;
-  averageStack: number;
-  myRank: number | null;
-  totalPlayers: number;
-
-
-  isOnBreak: boolean;
-  isFinalTable: boolean;
-  isEliminated: boolean;
-
-  isLoading: boolean;
-  error: string | null;
-}
-
-
-
-
 
 const initialState: TournamentStoreState = {
   tournaments: [],
-  activeTournament: null,
-  myTable: null,
-  myPlayer: null,
-
+  detail: null,
+  me: null,
+  receivedAt: 0,
   isLoading: false,
-  isRegistering: false,
+  busy: false,
   error: null,
-
-  connectionStatus: 'disconnected',
-  lastUpdate: null
+  lastEvent: null,
 };
 
-
-
-
-
+/**
+ * One tournament page's view of the tournament (or of the tournament list).
+ *
+ * The server is the only source of truth: every action is sent, and the tournament is
+ * then read back rather than patched locally. Live events over the socket trigger that
+ * re-read straight away; a slow poll covers a socket that is down.
+ */
 @Injectable()
 export class TournamentStore extends ComponentStore<TournamentStoreState> {
-  private readonly http = inject(HttpClient);
-  private readonly wsService = inject(WebSocketService);
-  private readonly auth = inject(AuthService);
+  private readonly api = inject(TournamentService);
+  private readonly ws = inject(WebSocketService);
 
-  private readonly apiUrl = `${environment.apiUrl}/tournament`;
+  /** The feed this store asked the socket for, so it only ever stops its own. */
+  private followed: string | 'lobby' | null = null;
 
   constructor() {
     super(initialState);
   }
 
+  // ---------------------------------------------------------------- selectors --
 
+  readonly tournaments$ = this.select(s => s.tournaments);
+  readonly detail$ = this.select(s => s.detail);
+  readonly me$ = this.select(s => s.me);
+  readonly receivedAt$ = this.select(s => s.receivedAt);
+  readonly isLoading$ = this.select(s => s.isLoading);
+  readonly busy$ = this.select(s => s.busy);
+  readonly error$ = this.select(s => s.error);
+  readonly lastEvent$ = this.select(s => s.lastEvent);
 
+  readonly openTournaments$ = this.select(this.tournaments$, list =>
+    list.filter(t => t.status === 'REGISTERING' || t.lateRegistrationOpen));
 
+  readonly runningTournaments$ = this.select(this.tournaments$, list =>
+    list.filter(t => isInProgress(t.status) && !t.lateRegistrationOpen));
 
-  readonly tournaments$ = this.select(state => state.tournaments);
-  readonly activeTournament$ = this.select(state => state.activeTournament);
-  readonly myTable$ = this.select(state => state.myTable);
-  readonly myPlayer$ = this.select(state => state.myPlayer);
-  readonly isLoading$ = this.select(state => state.isLoading);
-  readonly isRegistering$ = this.select(state => state.isRegistering);
-  readonly error$ = this.select(state => state.error);
-  readonly connectionStatus$ = this.select(state => state.connectionStatus);
-  readonly lastUpdate$ = this.select(state => state.lastUpdate);
+  readonly finishedTournaments$ = this.select(this.tournaments$, list =>
+    list.filter(t => isOver(t.status)));
 
+  // ------------------------------------------------------------------ updaters --
 
+  readonly setError = this.updater((state, error: string | null) => ({ ...state, error, busy: false }));
+  readonly clearError = this.updater(state => ({ ...state, error: null }));
 
-
-
-  readonly openTournaments$ = this.select(
-    this.tournaments$,
-    tournaments => tournaments.filter(t => t.status === 'REGISTERING')
-  );
-
-  readonly runningTournaments$ = this.select(
-    this.tournaments$,
-    tournaments => tournaments.filter(t =>
-      t.status === 'RUNNING' || t.status === 'FINAL_TABLE'
-    )
-  );
-
-  readonly currentBlinds$ = this.select(
-    this.activeTournament$,
-    tournament => tournament?.currentBlinds ?? null
-  );
-
-  readonly nextBlinds$ = this.select(
-    this.activeTournament$,
-    tournament => {
-      if (!tournament) return null;
-      return getNextBlindLevel(tournament.currentLevel, tournament.config.blindLevels);
-    }
-  );
-
-  readonly remainingPlayers$ = this.select(
-    this.activeTournament$,
-    tournament => tournament?.remainingPlayers ?? 0
-  );
-
-  readonly averageStack$ = this.select(
-    this.activeTournament$,
-    tournament => tournament?.averageStack ?? 0
-  );
-
-  readonly prizePool$ = this.select(
-    this.activeTournament$,
-    tournament => tournament?.prizePool ?? 0
-  );
-
-  readonly isOnBreak$ = this.select(
-    this.activeTournament$,
-    tournament => tournament?.status === 'PAUSED'
-  );
-
-  readonly isFinalTable$ = this.select(
-    this.activeTournament$,
-    tournament => tournament?.status === 'FINAL_TABLE'
-  );
-
-  readonly isEliminated$ = this.select(
-    this.myPlayer$,
-    player => player?.isEliminated ?? false
-  );
-
-  readonly myRank$ = this.select(
-    this.activeTournament$,
-    this.myPlayer$,
-    (tournament, player) => {
-      if (!tournament || !player) return null;
-
-      const sortedPlayers = [...tournament.registeredPlayers]
-        .filter(p => !p.isEliminated)
-        .sort((a, b) => (b.chips ?? 0) - (a.chips ?? 0));
-
-      const index = sortedPlayers.findIndex(p => p.id === player.id);
-      return index >= 0 ? index + 1 : null;
-    }
-  );
-
-
-
-
-
-  readonly tournamentListVm$ = this.select(
-    this.tournaments$,
-    this.openTournaments$,
-    this.runningTournaments$,
-    this.isLoading$,
-    this.error$,
-    (tournaments, openTournaments, runningTournaments, isLoading, error): TournamentListViewModel => ({
-      tournaments,
-      openTournaments,
-      runningTournaments,
-      isLoading,
-      error
-    })
-  );
-
-  readonly tournamentLobbyVm$ = this.select(
-    this.activeTournament$,
-    this.myPlayer$,
-    this.isLoading$,
-    this.isRegistering$,
-    this.error$,
-    (tournament, myPlayer, isLoading, isRegistering, error): TournamentLobbyViewModel => ({
-      tournament,
-      registeredPlayers: tournament?.registeredPlayers ?? [],
-      canRegister: tournament?.status === 'REGISTERING' &&
-                   (tournament.registeredPlayers.length < tournament.config.maxPlayers),
-      isRegistered: myPlayer !== null && !myPlayer.isEliminated,
-      isLoading: isLoading || isRegistering,
-      error,
-      spotsRemaining: tournament
-        ? tournament.config.maxPlayers - tournament.registeredPlayers.length
-        : 0,
-      prizePool: tournament?.prizePool ?? 0
-    })
-  );
-
-  readonly tournamentTableVm$ = this.select(
-    this.activeTournament$,
-    this.myTable$,
-    this.myPlayer$,
-    this.currentBlinds$,
-    this.nextBlinds$,
-    this.remainingPlayers$,
-    this.averageStack$,
-    this.myRank$,
-    this.isOnBreak$,
-    this.isFinalTable$,
-    this.isEliminated$,
-    this.isLoading$,
-    this.error$,
-    (
-      tournament, table, myPlayer, currentBlinds, nextBlinds,
-      remainingPlayers, averageStack, myRank, isOnBreak, isFinalTable,
-      isEliminated, isLoading, error
-    ): TournamentTableViewModel => {
-      const timeToNextLevel = tournament
-        ? calculateTimeRemaining(tournament.levelEndTime)
-        : 0;
-
-      return {
-        tournament,
-        table,
-        myPlayer,
-        currentBlinds,
-        nextBlinds,
-        timeToNextLevel,
-        formattedTimeRemaining: formatTimeRemaining(timeToNextLevel),
-        remainingPlayers,
-        averageStack,
-        myRank,
-        totalPlayers: tournament?.totalPlayers ?? 0,
-        isOnBreak,
-        isFinalTable,
-        isEliminated,
-        isLoading,
-        error
-      };
-    }
-  );
-
-
-
-
-
-
-  readonly timeRemaining$ = this.activeTournament$.pipe(
-    switchMap(tournament => {
-      if (!tournament) return of(0);
-
-      return timer(0, 1000).pipe(
-        map(() => calculateTimeRemaining(tournament.levelEndTime)),
-        takeUntil(this.destroy$)
-      );
-    }),
-    distinctUntilChanged(),
-    shareReplay(1)
-  );
-
-  readonly formattedTimeRemaining$ = this.timeRemaining$.pipe(
-    map(time => formatTimeRemaining(time))
-  );
-
-
-
-
-
-  readonly setLoading = this.updater((state, isLoading: boolean) => ({
+  private readonly setLoaded = this.updater((state, loaded: { detail: TournamentDetail; me: MyTournamentStatus }) => ({
     ...state,
-    isLoading
-  }));
-
-  readonly setRegistering = this.updater((state, isRegistering: boolean) => ({
-    ...state,
-    isRegistering
-  }));
-
-  readonly setError = this.updater((state, error: string | null) => ({
-    ...state,
-    error,
+    detail: loaded.detail,
+    me: loaded.me,
+    receivedAt: Date.now(),
     isLoading: false,
-    isRegistering: false
   }));
 
-  readonly clearError = this.updater(state => ({
-    ...state,
-    error: null
-  }));
+  // ------------------------------------------------------------------ the list --
 
-  readonly setTournaments = this.updater((state, tournaments: TournamentListItem[]) => ({
-    ...state,
-    tournaments,
-    isLoading: false
-  }));
+  readonly loadTournaments = this.effect<void>(trigger$ => trigger$.pipe(
+    tap(() => this.patchState({ isLoading: true })),
+    switchMap(() => this.api.list('all').pipe(
+      tapResponse(
+        tournaments => this.patchState({ tournaments, isLoading: false, error: null }),
+        (error: HttpErrorResponse) => this.fail(error),
+      ),
+    )),
+  ));
 
-  readonly setActiveTournament = this.updater((state, tournament: Tournament | null) => ({
-    ...state,
-    activeTournament: tournament,
-    isLoading: false
-  }));
-
-  readonly setMyTable = this.updater((state, table: TournamentTable | null) => ({
-    ...state,
-    myTable: table
-  }));
-
-  readonly setMyPlayer = this.updater((state, player: TournamentPlayer | null) => ({
-    ...state,
-    myPlayer: player
-  }));
-
-  readonly setConnectionStatus = this.updater((state, status: 'connected' | 'disconnected' | 'reconnecting') => ({
-    ...state,
-    connectionStatus: status
-  }));
-
-  readonly setLastUpdate = this.updater((state, update: TournamentUpdate) => ({
-    ...state,
-    lastUpdate: update
-  }));
-
-  readonly updateTournamentState = this.updater((state, partialTournament: Partial<Tournament>) => ({
-    ...state,
-    activeTournament: state.activeTournament
-      ? { ...state.activeTournament, ...partialTournament }
-      : null
-  }));
-
-  readonly reset = this.updater(() => initialState);
-
-
-
-
-
-
-  readonly loadTournaments = this.effect<void>(trigger$ =>
-    trigger$.pipe(
-      tap(() => this.setLoading(true)),
-      switchMap(() =>
-        this.http.get<TournamentListItem[]>(`${this.apiUrl}/list`).pipe(
-          tapResponse(
-            tournaments => this.setTournaments(tournaments),
-            (error: HttpErrorResponse) => this.handleError(error)
-          )
-        )
-      )
-    )
-  );
-
-
-  readonly loadTournament = this.effect<string>(tournamentId$ =>
-    tournamentId$.pipe(
-      tap(() => this.setLoading(true)),
-      switchMap(tournamentId =>
-        this.http.get<Tournament>(`${this.apiUrl}/${tournamentId}`).pipe(
-          tapResponse(
-            tournament => {
-              this.setActiveTournament(tournament);
-
-              // Which registrant is us. Every entrant is a real person now, so this has
-              // to be decided by identity: the seat we already knew was ours, or the one
-              // registered under our account name. Taking whoever happens to be first in
-              // the list would adopt a stranger as "me" -- including right after we
-              // unregistered, when none of them is us at all.
-              const knownId = this.get(state => state.myPlayer)?.id;
-              const username = this.auth.getCurrentUserValue()?.username;
-              const myPlayer = tournament.registeredPlayers.find(p =>
-                (knownId !== undefined && p.id === knownId) ||
-                (username !== undefined && p.name === username)
-              ) ?? null;
-
-              this.setMyPlayer(myPlayer);
-              this.setMyTable(
-                myPlayer
-                  ? tournament.tables.find(t => t.players.some(p => p.id === myPlayer.id)) ?? null
-                  : null
-              );
-            },
-            (error: HttpErrorResponse) => this.handleError(error)
-          )
-        )
-      )
-    )
-  );
-
-
-  readonly registerForTournament = this.effect<{ tournamentId: string; playerName: string }>(
-    params$ => params$.pipe(
-      tap(() => this.setRegistering(true)),
-      switchMap(({ tournamentId, playerName }) =>
-        this.http.post<TournamentPlayer>(
-          `${this.apiUrl}/${tournamentId}/register`,
-          { playerName }
-        ).pipe(
-          tapResponse(
-            player => {
-              this.setMyPlayer(player);
-              this.setRegistering(false);
-
-              this.loadTournament(tournamentId);
-            },
-            (error: HttpErrorResponse) => {
-              this.handleError(error);
-              this.setRegistering(false);
-            }
-          )
-        )
-      )
-    )
-  );
-
-
-  readonly unregisterFromTournament = this.effect<string>(tournamentId$ =>
-    tournamentId$.pipe(
-      tap(() => this.setLoading(true)),
-      withLatestFrom(this.myPlayer$),
-      switchMap(([tournamentId, myPlayer]) => {
-        if (!myPlayer) {
-          this.setLoading(false);
-          return EMPTY;
-        }
-
-        return this.http.post(
-          `${this.apiUrl}/${tournamentId}/unregister`,
-          { playerId: myPlayer.id },
-          { responseType: 'text' }
-        ).pipe(
-          tapResponse(
-            () => {
-              this.setMyPlayer(null);
-              this.setMyTable(null);
-              this.loadTournament(tournamentId);
-            },
-            (error: HttpErrorResponse) => this.handleError(error)
-          )
-        );
-      })
-    )
-  );
-
-
-  readonly subscribeTournamentUpdates = this.effect<string>(tournamentId$ =>
-    tournamentId$.pipe(
-      tap(tournamentId => {
-        this.setConnectionStatus('reconnecting');
-
-
-
-
-        this.startPolling(tournamentId);
-      })
-    )
-  );
-
-
-  private startPolling(tournamentId: string): void {
-    timer(0, 5000).pipe(
+  /** Keeps the list current: lobby events reload it, as does a slow poll. */
+  readonly followLobby = this.effect<void>(trigger$ => trigger$.pipe(
+    tap(() => {
+      this.followed = 'lobby';
+      this.ws.subscribeToTournament('lobby');
+    }),
+    switchMap(() => merge(
+      this.ws.tournamentUpdates$.pipe(debounceTime(500)),
+      timer(30_000, 30_000),
+    ).pipe(
+      switchMap(() => this.api.list('all').pipe(catchError(() => EMPTY))),
+      tap(tournaments => this.patchState({ tournaments })),
       takeUntil(this.destroy$),
-      switchMap(() =>
-        this.http.get<Tournament>(`${this.apiUrl}/${tournamentId}`).pipe(
-          catchError(() => EMPTY)
-        )
-      )
-    ).subscribe(tournament => {
-      this.setActiveTournament(tournament);
-      this.setConnectionStatus('connected');
+    )),
+  ));
 
+  // ---------------------------------------------------------- one tournament --
 
-      const myPlayer = this.get().myPlayer;
-      if (myPlayer) {
-        const updatedPlayer = tournament.registeredPlayers.find(p => p.id === myPlayer.id);
-        if (updatedPlayer) {
-          this.setMyPlayer(updatedPlayer);
-        }
+  readonly loadTournament = this.effect<string>(id$ => id$.pipe(
+    tap(() => this.patchState({ isLoading: this.get().detail === null })),
+    switchMap(id => this.read(id).pipe(
+      tapResponse(
+        loaded => this.setLoaded(loaded),
+        (error: HttpErrorResponse) => this.fail(error),
+      ),
+    )),
+  ));
 
-        const myTable = tournament.tables.find(t =>
-          t.players.some(p => p.id === myPlayer.id)
-        );
-        this.setMyTable(myTable ?? null);
-      }
+  /**
+   * Follows a tournament live until the page goes away: every event on its feed prompts
+   * a fresh read, and a slow poll catches anything a dropped socket missed.
+   */
+  readonly follow = this.effect<string>(id$ => id$.pipe(
+    tap(id => {
+      this.followed = id;
+      this.ws.subscribeToTournament(id);
+    }),
+    switchMap(id => merge(
+      this.ws.tournamentUpdates$.pipe(
+        filter(message => message.tournamentId === id),
+        tap(message => this.patchState({ lastEvent: message })),
+        debounceTime(250),
+      ),
+      timer(POLL_MS, POLL_MS),
+    ).pipe(
+      exhaustMap(() => this.read(id).pipe(catchError(() => EMPTY))),
+      tap(loaded => this.setLoaded(loaded)),
+      takeUntil(this.destroy$),
+    )),
+  ));
+
+  stopFollowing(): void {
+    if (this.followed !== null) {
+      this.ws.unsubscribeFromTournament(this.followed);
+      this.followed = null;
+    }
+  }
+
+  // ------------------------------------------------------------------ actions --
+
+  register(id: string): void { this.act(id, this.api.register(id)); }
+  unregister(id: string): void { this.act(id, this.api.unregister(id)); }
+  start(id: string): void { this.act(id, this.api.start(id)); }
+  pause(id: string): void { this.act(id, this.api.pause(id)); }
+  resume(id: string): void { this.act(id, this.api.resume(id)); }
+  cancel(id: string): void { this.act(id, this.api.cancel(id)); }
+  rebuy(id: string): void { this.act(id, this.api.rebuy(id)); }
+  addOn(id: string): void { this.act(id, this.api.addOn(id)); }
+
+  // ------------------------------------------------------------------ helpers --
+
+  private read(id: string): Observable<{ detail: TournamentDetail; me: MyTournamentStatus }> {
+    return forkJoin({ detail: this.api.get(id), me: this.api.me(id) });
+  }
+
+  /** Sends an action, then reads the tournament back so the page shows what the server did. */
+  private act(id: string, request: Observable<unknown>): void {
+    this.patchState({ busy: true, error: null });
+    request.pipe(
+      switchMap(() => this.read(id)),
+      takeUntil(this.destroy$),
+    ).subscribe({
+      next: loaded => {
+        this.setLoaded(loaded);
+        this.patchState({ busy: false });
+      },
+      error: (error: HttpErrorResponse) => this.fail(error),
     });
   }
 
-
-
-
-
-  private handleError(error: HttpErrorResponse): void {
-    const errorMessage = error.error instanceof ErrorEvent
-      ? `Error: ${error.error.message}`
-      : error.error?.message || `Error Code: ${error.status}, Message: ${error.message}`;
-
-    this.setError(errorMessage);
-    this.logDebug('API Error', { error, errorMessage });
-  }
-
-  private logDebug(message: string, data?: unknown): void {
-    if (environment.logApiCalls) {
-      console.log(`[TournamentStore] ${message}`, data);
-    }
-  }
-
-
-  getMyPlayer(): TournamentPlayer | null {
-    return this.get().myPlayer;
-  }
-
-
-  getCurrentTournamentId(): string | null {
-    return this.get().activeTournament?.id ?? null;
-  }
-
-
-  isPlayerRegistered(): boolean {
-    return this.get().myPlayer !== null;
+  private fail(error: HttpErrorResponse): void {
+    const message = error?.error?.message
+      || (error?.status === 0 ? 'The server could not be reached.' : error?.message)
+      || 'Something went wrong.';
+    this.patchState({ error: message, isLoading: false, busy: false });
   }
 }

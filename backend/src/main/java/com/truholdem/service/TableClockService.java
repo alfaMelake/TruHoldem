@@ -67,8 +67,18 @@ public class TableClockService {
 
     @Scheduled(fixedDelayString = "${app.table.tick-ms:1000}")
     public void tick() {
-        for (Game table : pokerGameService.listTables()) {
+        for (Game table : pokerGameService.listLiveTables()) {
             try {
+                // A tournament table is dealt by the tournament director, and its seats are
+                // never freed for absence: a tournament player who walks away stays in and
+                // is blinded off (TDA rule 30). Only the turn clock applies to it.
+                if (table.isTournamentTable()) {
+                    if (table.getTableStatus() == TableStatus.RUNNING) {
+                        enforceTurnClock(table);
+                    }
+                    continue;
+                }
+
                 // Freeing a seat changes whose turn it is and how many players are left,
                 // and the copy of the table held here is now stale. Pick it up fresh on
                 // the next tick rather than reasoning about it from out-of-date state.
@@ -173,6 +183,6 @@ public class TableClockService {
         logger.info("Turn clock expired for {} at table {}: auto-{}",
                 current.getName(), table.getId(), action);
 
-        pokerGameService.playerAct(table.getId(), current.getId(), action, 0);
+        pokerGameService.playerActOnTimeout(table.getId(), current.getId(), action);
     }
 }

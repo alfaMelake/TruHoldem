@@ -17,4 +17,7 @@ public interface GameRepository extends JpaRepository<Game, UUID> {
      * tables a player can sit down at.
      */
     List<Game> findByTableStatusInOrderByCreatedAtDesc(Collection<TableStatus> statuses);
+
+    /** Cash tables only: tournament tables are seated by their tournament, not the lobby. */
+    List<Game> findByTableStatusInAndTournamentIdIsNullOrderByCreatedAtDesc(Collection<TableStatus> statuses);
 }

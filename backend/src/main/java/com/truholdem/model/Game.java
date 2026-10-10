@@ -165,6 +165,24 @@ public class Game {
      */
     private Instant turnEndsAt;
 
+    /**
+     * The tournament this table is part of, or null for a cash table.
+     *
+     * <p>A tournament table is dealt by the tournament director rather than by the cash
+     * table clock, never appears in the cash lobby, and cannot be joined or left through
+     * the cash table endpoints: in a tournament your seat is assigned, and your chips
+     * stay in play until you are eliminated.
+     */
+    @Column(name = "tournament_id")
+    private UUID tournamentId;
+
+    /**
+     * The ante for the current level, paid by the big blind for the whole table (the
+     * big blind ante the TDA recommends). Zero at cash tables and in early levels.
+     */
+    @Column(columnDefinition = "integer not null default 0")
+    private int ante;
+
     @OneToMany(mappedBy = "game", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     private List<SidePot> sidePots = new ArrayList<>();
 
@@ -504,51 +522,42 @@ public class Game {
     }
 
     /**
-     * Advances the button position according to official poker dead button rules.
-     * The button moves to the next clockwise seat position that has an active player.
-     * If a player was eliminated in the button position, the button is "dead" for that round.
+     * Moves the button to the next seat, clockwise, held by a player with chips.
+     *
+     * <p>{@link #buttonSeatPosition} is the seat the button is on; {@link #dealerPosition}
+     * is that player's index in the seat list. The button used to step one seat
+     * <em>number</em> at a time and fall back to the next player when the seat was empty --
+     * which, at any table with a gap in it, handed the same player the button two hands in
+     * a row and stopped the blinds going round. Moving it player to player means each
+     * hand's big blind is the next player along, which is what both the blinds and
+     * tournament balancing (who is big blind next) rely on.
      */
     private void advanceButtonPosition() {
-        if (players.isEmpty()) {
+        List<Player> live = players.stream()
+                .filter(p -> p.getChips() > 0)
+                .sorted(java.util.Comparator.comparingInt(Player::getSeatPosition))
+                .toList();
+        if (live.isEmpty()) {
             return;
         }
 
-        // Move button seat position to next seat (clockwise)
-        int maxSeatPosition = players.stream()
-                .mapToInt(Player::getSeatPosition)
-                .max()
-                .orElse(0);
-
-        int nextButtonSeat = (buttonSeatPosition + 1) % (maxSeatPosition + 1);
-
-        // Find if there's a player at this seat position
-        Player playerAtButton = players.stream()
-                .filter(p -> p.getSeatPosition() == nextButtonSeat && p.getChips() > 0)
+        Player next = live.stream()
+                .filter(p -> p.getSeatPosition() > buttonSeatPosition)
                 .findFirst()
-                .orElse(null);
+                .orElse(live.get(0));
 
-        if (playerAtButton != null) {
-            // Normal case: player exists at button position
-            buttonSeatPosition = nextButtonSeat;
-            dealerPosition = players.indexOf(playerAtButton);
-            deadButton = false;
-        } else {
-            // Dead button: no player at this seat, button stays here but we use next active player
-            buttonSeatPosition = nextButtonSeat;
-            deadButton = true;
+        buttonSeatPosition = next.getSeatPosition();
+        dealerPosition = players.indexOf(next);
+        deadButton = false;
+    }
 
-            // Find next active player clockwise for actual dealer duties
-            for (int i = 1; i <= maxSeatPosition + 1; i++) {
-                int checkSeat = (nextButtonSeat + i) % (maxSeatPosition + 1);
-                Player nextPlayer = players.stream()
-                        .filter(p -> p.getSeatPosition() == checkSeat && p.getChips() > 0)
-                        .findFirst()
-                        .orElse(null);
-                if (nextPlayer != null) {
-                    dealerPosition = players.indexOf(nextPlayer);
-                    break;
-                }
-            }
+    /**
+     * Records where the button is for the very first hand at a table, which is dealt
+     * without moving it: on whoever sits first in the seat list.
+     */
+    public void placeFirstButton() {
+        if (dealerPosition >= 0 && dealerPosition < players.size()) {
+            buttonSeatPosition = players.get(dealerPosition).getSeatPosition();
         }
     }
 
@@ -609,6 +618,28 @@ public class Game {
                 .filter(p -> p.getId().equals(lastAggressorId))
                 .findFirst()
                 .orElse(null);
+    }
+
+    public UUID getTournamentId() {
+        return tournamentId;
+    }
+
+    public void setTournamentId(UUID tournamentId) {
+        this.tournamentId = tournamentId;
+    }
+
+    /** Whether this table is being dealt as part of a tournament. */
+    @JsonIgnore
+    public boolean isTournamentTable() {
+        return tournamentId != null;
+    }
+
+    public int getAnte() {
+        return ante;
+    }
+
+    public void setAnte(int ante) {
+        this.ante = ante;
     }
 
     public Long getVersion() {

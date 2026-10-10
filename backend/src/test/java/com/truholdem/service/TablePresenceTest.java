@@ -87,7 +87,7 @@ class TablePresenceTest {
             presence.watch("session-alice", table.getId(), "alice");
             presence.watch("session-bob", table.getId(), "bob");
 
-            when(pokerGameService.listTables()).thenReturn(List.of(table));
+            when(pokerGameService.listLiveTables()).thenReturn(List.of(table));
             clock.tick();
 
             verify(pokerGameService, never()).leaveTable(any(), any());
@@ -118,7 +118,7 @@ class TablePresenceTest {
             // alice closes the tab; bob is still sitting there.
             presence.stopWatching("session-alice");
 
-            when(pokerGameService.listTables()).thenReturn(List.of(table));
+            when(pokerGameService.listLiveTables()).thenReturn(List.of(table));
             clock.tick();
 
             verify(pokerGameService).leaveTable(table.getId(), alice.getId());
@@ -132,7 +132,7 @@ class TablePresenceTest {
             // not run out yet.
             TableClockService patientClock = new TableClockService(pokerGameService, presence, 5, 3600);
 
-            when(pokerGameService.listTables()).thenReturn(List.of(table));
+            when(pokerGameService.listLiveTables()).thenReturn(List.of(table));
             patientClock.tick();
 
             verify(pokerGameService, never()).leaveTable(any(), any());

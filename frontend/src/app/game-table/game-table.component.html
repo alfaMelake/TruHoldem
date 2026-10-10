@@ -21,7 +21,7 @@
 
 		<div class="bar-identity">
 			<span class="bar-name">{{ tableName() }}</span>
-			<span class="bar-stakes numeric">{{ blinds() }}</span>
+			<span class="bar-stakes numeric">{{ blinds() }}<ng-container *ngIf="ante() > 0"> · ante {{ ante() | number }}</ng-container></span>
 		</div>
 
 		<div class="bar-meta">
@@ -31,7 +31,7 @@
 			<span class="bar-chip" *ngIf="hasDealtAHand() && game()?.handNumber" data-cy="hand-number">
 				Hand #{{ game()?.handNumber }}
 			</span>
-			<span class="bar-chip is-waiting" *ngIf="waitingForPlayers()" data-cy="waiting-for-players">
+			<span class="bar-chip is-waiting" *ngIf="waitingForPlayers() && !tournamentMode()" data-cy="waiting-for-players">
 				Waiting for players
 			</span>
 			<span class="bar-chip is-next" *ngIf="isGameFinished() && readyPlayerCount() >= 2 && nextHandIn() !== null"
@@ -58,8 +58,8 @@
 				<app-icon [name]="soundEnabled() ? 'volume' : 'volume-off'" [size]="16" />
 			</button>
 
-			<button type="button" class="btn-icon leave-btn" (click)="askToLeave()" aria-label="Leave table"
-				data-cy="leave-table-btn">
+			<button type="button" class="btn-icon leave-btn" *ngIf="!tournamentMode()" (click)="askToLeave()"
+				aria-label="Leave table" data-cy="leave-table-btn">
 				<app-icon name="logout" [size]="16" />
 			</button>
 		</div>
@@ -90,11 +90,17 @@
 				<!-- An empty table says so rather than drawing a board for a hand that has
 				     not been dealt and cannot be until somebody else sits down. -->
 				<div class="table-empty" *ngIf="!hasDealtAHand()" data-cy="table-empty">
-					<span class="table-empty-title" *ngIf="waitingForPlayers()">Waiting for players</span>
-					<span class="table-empty-title" *ngIf="aboutToDeal()">Starting…</span>
-					<span class="table-empty-note" *ngIf="waitingForPlayers()">
-						A hand is dealt as soon as a second player sits down.
-					</span>
+					<ng-container *ngIf="!tournamentMode(); else tournamentIdle">
+						<span class="table-empty-title" *ngIf="waitingForPlayers()">Waiting for players</span>
+						<span class="table-empty-title" *ngIf="aboutToDeal()">Starting…</span>
+						<span class="table-empty-note" *ngIf="waitingForPlayers()">
+							A hand is dealt as soon as a second player sits down.
+						</span>
+					</ng-container>
+					<ng-template #tournamentIdle>
+						<span class="table-empty-title">Waiting for the first hand</span>
+						<span class="table-empty-note">The tournament deals every table itself.</span>
+					</ng-template>
 				</div>
 
 				<div class="board" *ngIf="hasDealtAHand()" data-cy="community-cards" role="region"
@@ -233,8 +239,11 @@
 
 		<!-- Nothing to act on: no opponent yet, or the table is about to deal. -->
 		<div class="action-bar is-idle" *ngIf="!handInProgress() && !isGameFinished()" data-cy="table-idle-bar">
-			<div class="waiting-message" *ngIf="waitingForPlayers()" data-cy="waiting-for-players-message">
+			<div class="waiting-message" *ngIf="waitingForPlayers() && !tournamentMode()" data-cy="waiting-for-players-message">
 				Waiting for another player to join…
+			</div>
+			<div class="waiting-message" *ngIf="waitingForPlayers() && tournamentMode()" data-cy="tournament-waiting-message">
+				Waiting for the tournament to seat more players…
 			</div>
 			<div class="waiting-message" *ngIf="aboutToDeal()" data-cy="about-to-deal-message">
 				<span class="spinner spinner-sm"></span>

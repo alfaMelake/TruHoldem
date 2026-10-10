@@ -71,6 +71,21 @@ public class TournamentRegistration {
     private Instant startedPlayingAt;
     private Instant eliminatedAt;
 
+    /** While awaiting a rebuy after busting: when the offer runs out. */
+    @Column(name = "rebuy_deadline")
+    private Instant rebuyDeadline;
+
+    /**
+     * Chips bought (rebuy or add-on) while the player's table was mid-hand. Chips can only
+     * be added between hands, so they wait here and go on the table before the next deal.
+     */
+    @Column(name = "pending_chips", columnDefinition = "integer not null default 0")
+    private int pendingChips;
+
+    /** The stack this player started the last settled hand with. */
+    @Column(name = "hand_start_chips", columnDefinition = "integer not null default 0")
+    private int handStartChips;
+
     
     protected TournamentRegistration() {
         this.registeredAt = Instant.now();
@@ -96,43 +111,110 @@ public class TournamentRegistration {
         if (status.isTerminal()) {
             throw new IllegalStateException("Cannot update chips for eliminated/finished player");
         }
-        
         this.currentChips = Math.max(0, newChips);
-        
-        if (this.currentChips == 0 && !canRebuy()) {
-            
-        }
     }
-    
-    
+
+    /**
+     * Buys a rebuy: a fresh starting stack for the rebuy price.
+     *
+     * <p>A player waiting at the rail after busting is back in at once. A player still
+     * seated gets the chips before their table's next hand -- they may not miss a hand
+     * for it (TDA rule 27), and chips cannot be added in the middle of one.
+     */
     public void rebuy(int chips) {
         if (!canRebuy()) {
             throw new IllegalStateException("Player cannot rebuy");
         }
-        this.currentChips += chips;
         this.rebuysUsed++;
-    }
-    
-    
-    public void addOn(int chips) {
-        if (status.isTerminal()) {
-            throw new IllegalStateException("Cannot add-on for eliminated player");
+        if (status == RegistrationStatus.AWAITING_REBUY) {
+            this.currentChips = chips;
+            this.status = RegistrationStatus.PLAYING;
+            this.rebuyDeadline = null;
+        } else {
+            this.pendingChips += chips;
         }
-        this.currentChips += chips;
+    }
+
+    /** Buys the add-on. The chips go on the table before the player's next hand. */
+    public void addOn(int chips) {
+        if (!canAddOn()) {
+            throw new IllegalStateException("Add-on is not available");
+        }
+        this.pendingChips += chips;
         this.addOnsUsed++;
     }
-    
-    
+
+    /**
+     * Whether a rebuy is on offer: a rebuy tournament, inside the rebuy period, rebuys
+     * left, and a stack no bigger than the starting stack.
+     */
     public boolean canRebuy() {
-        if (tournament.getTournamentType() != TournamentType.REBUY) {
+        if (tournament.getTournamentType() != TournamentType.REBUY || tournament.getRebuyAmount() <= 0) {
             return false;
         }
+        if (status.isTerminal() || !tournament.getStatus().isInProgress()) {
+            return false;
+        }
+        return tournament.getCurrentLevel() <= tournament.getRebuyDeadlineLevel()
+               && rebuysUsed < tournament.getMaxRebuys()
+               && currentChips + pendingChips <= tournament.getStartingChips();
+    }
+
+    /** Whether this player can still take the add-on, which is offered once, at one break. */
+    public boolean canAddOn() {
+        return tournament.isAddOnWindowOpen()
+               && addOnsUsed == 0
+               && (status == RegistrationStatus.PLAYING || status == RegistrationStatus.REGISTERED);
+    }
+
+    /** Holds a busted player out of the game while they decide whether to rebuy. */
+    public void awaitRebuy(Instant deadline) {
         if (status.isTerminal()) {
-            return false;
+            throw new IllegalStateException("Player already eliminated/finished");
         }
-        
-        return tournament.getCurrentLevel() <= tournament.getRebuyDeadlineLevel() 
-               && rebuysUsed < tournament.getMaxRebuys();
+        this.status = RegistrationStatus.AWAITING_REBUY;
+        this.currentChips = 0;
+        this.rebuyDeadline = deadline;
+    }
+
+    /** Hands over the chips bought since the last hand, so they can go on the table. */
+    public int takePendingChips() {
+        int chips = pendingChips;
+        pendingChips = 0;
+        currentChips += chips;
+        return chips;
+    }
+
+    /**
+     * Chips this player has that are not on a table yet. Counted in their stack for the
+     * standings, but kept apart so they are only put in play between hands.
+     */
+    public int getPendingChips() {
+        return pendingChips;
+    }
+
+    public void setHandStartChips(int handStartChips) {
+        this.handStartChips = handStartChips;
+    }
+
+    public int getHandStartChips() {
+        return handStartChips;
+    }
+
+    public Instant getRebuyDeadline() {
+        return rebuyDeadline;
+    }
+
+    /** Standings order: players still in by chips, then everybody out by finishing place. */
+    public static java.util.Comparator<TournamentRegistration> standingsOrder() {
+        return java.util.Comparator
+                .comparing((TournamentRegistration r) -> !r.isActive())
+                .thenComparing(r -> r.isActive() ? -(r.getCurrentChips() + r.getPendingChips()) : 0)
+                .thenComparing(r -> r.getFinishPosition() == null ? Integer.MAX_VALUE : r.getFinishPosition());
+    }
+
+    public boolean isAwaitingRebuy() {
+        return status == RegistrationStatus.AWAITING_REBUY;
     }
     
     
@@ -158,6 +240,12 @@ public class TournamentRegistration {
         this.status = RegistrationStatus.PLAYING;
         this.startedPlayingAt = Instant.now();
     }
+
+    /** Starts playing with a given stack -- at the start, or on late registration. */
+    public void startPlaying(int chips) {
+        startPlaying();
+        this.currentChips = chips;
+    }
     
     
     public void eliminate(int position, int prize) {
@@ -169,6 +257,8 @@ public class TournamentRegistration {
         this.finishPosition = position;
         this.prizeWon += prize;
         this.currentChips = 0;
+        this.pendingChips = 0;
+        this.rebuyDeadline = null;
         this.eliminatedAt = Instant.now();
     }
     
@@ -203,8 +293,9 @@ public class TournamentRegistration {
     }
     
     
+    /** Still in the tournament: not eliminated, finished or withdrawn. */
     public boolean isActive() {
-        return !status.isTerminal() && currentChips > 0;
+        return !status.isTerminal();
     }
     
     

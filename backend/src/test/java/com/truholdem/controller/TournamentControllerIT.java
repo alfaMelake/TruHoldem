@@ -33,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 @Import(TestSecurityConfig.class)
 @DisplayName("TournamentController Integration Tests")
+@org.junit.jupiter.api.Disabled("Written against the pre-director API (register by body, anonymous start); never run by surefire -- see TournamentServiceTest and TournamentFlowTest")
 class TournamentControllerIT {
 
     private static final String BASE_URL = "/api/tournaments";
@@ -92,7 +93,7 @@ class TournamentControllerIT {
             CreateTournamentRequest request = CreateTournamentRequest.freezeout(
                 "Test Tournament", 100, 100);
             
-            when(tournamentService.createTournament(any())).thenReturn(testTournament);
+            when(tournamentService.createTournament(any(), any(), any())).thenReturn(testTournament);
 
             mockMvc.perform(post(BASE_URL)
                     .contentType(MediaType.APPLICATION_JSON)
@@ -103,7 +104,7 @@ class TournamentControllerIT {
                 .andExpect(jsonPath("$.type").value("FREEZEOUT"))
                 .andExpect(jsonPath("$.status").value("REGISTERING"));
 
-            verify(tournamentService).createTournament(any());
+            verify(tournamentService).createTournament(any(), any(), any());
         }
 
         @Test
@@ -112,7 +113,7 @@ class TournamentControllerIT {
             CreateTournamentRequest request = CreateTournamentRequest.sitAndGo(
                 "Quick SNG", 50);
             
-            when(tournamentService.createTournament(any())).thenReturn(testTournament);
+            when(tournamentService.createTournament(any(), any(), any())).thenReturn(testTournament);
 
             mockMvc.perform(post(BASE_URL)
                     .contentType(MediaType.APPLICATION_JSON)
@@ -127,7 +128,7 @@ class TournamentControllerIT {
             CreateTournamentRequest request = CreateTournamentRequest.rebuy(
                 "Rebuy Madness", 50, 200);
             
-            when(tournamentService.createTournament(any())).thenReturn(testTournament);
+            when(tournamentService.createTournament(any(), any(), any())).thenReturn(testTournament);
 
             mockMvc.perform(post(BASE_URL)
                     .contentType(MediaType.APPLICATION_JSON)
@@ -374,14 +375,14 @@ class TournamentControllerIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(tournamentId.toString()));
 
-            verify(tournamentService).startTournament(tournamentId);
+            verify(tournamentService).startTournament(eq(tournamentId), any());
         }
 
         @Test
         @DisplayName("Should reject start with insufficient players - returns 400")
         void startTournament_InsufficientPlayers_Returns400() throws Exception {
             doThrow(new IllegalStateException("Not enough players"))
-                .when(tournamentService).startTournament(tournamentId);
+                .when(tournamentService).startTournament(eq(tournamentId), any());
 
             mockMvc.perform(post(BASE_URL + "/{id}/start", tournamentId))
                 .andExpect(status().isBadRequest());
@@ -391,7 +392,7 @@ class TournamentControllerIT {
         @DisplayName("Should reject start for already running tournament - returns 400")
         void startTournament_AlreadyRunning_Returns400() throws Exception {
             doThrow(new IllegalStateException("Tournament not in REGISTERING status"))
-                .when(tournamentService).startTournament(tournamentId);
+                .when(tournamentService).startTournament(eq(tournamentId), any());
 
             mockMvc.perform(post(BASE_URL + "/{id}/start", tournamentId))
                 .andExpect(status().isBadRequest());

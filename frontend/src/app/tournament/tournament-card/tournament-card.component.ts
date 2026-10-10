@@ -1,351 +1,184 @@
-import {
-  Component,
-  Output,
-  EventEmitter,
-  ChangeDetectionStrategy,
-  computed,
-  input
-} from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { TournamentListItem, TournamentStatus } from '../../model/tournament';
+import { Component, ChangeDetectionStrategy, computed, input, output } from '@angular/core';
+import { DatePipe, DecimalPipe } from '@angular/common';
+
+import { TournamentSummary, isInProgress, statusLabel, typeLabel } from '../../model/tournament';
 
 @Component({
   selector: 'app-tournament-card',
   standalone: true,
-  imports: [CommonModule],
+  imports: [DecimalPipe, DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
       class="tournament-card"
-      [class.registering]="status() === 'REGISTERING'"
-      [class.running]="status() === 'RUNNING' || status() === 'FINAL_TABLE'"
-      [class.finished]="status() === 'FINISHED'"
+      [class.registering]="canRegister()"
+      [class.running]="inProgress()"
+      [class.finished]="finished()"
       [attr.data-cy]="'tournament-card-' + tournament().id"
-      role="article"
       [attr.aria-label]="'Tournament: ' + tournament().name"
     >
-      <!-- Status Badge -->
-      <div class="status-badge" [class]="statusClass()">
-        {{ statusIcon() }} {{ statusText() }}
+      <div class="status-badge" [class]="'status-badge ' + statusClass()" data-cy="status-badge">
+        {{ statusText() }}
       </div>
 
-      <!-- Tournament Name -->
       <header class="card-header">
         <h3 class="tournament-name">{{ tournament().name }}</h3>
+        <span class="type-label">{{ typeText() }}</span>
       </header>
 
-      <!-- Tournament Info Grid -->
       <div class="info-grid">
         <div class="info-item">
-          <span class="info-label">Buy-In</span>
-          <span class="info-value buy-in">{{ tournament().buyIn | number }}</span>
+          <span class="info-label">Buy-in</span>
+          <span class="info-value buy-in numeric">{{ tournament().buyIn | number }}</span>
         </div>
-
         <div class="info-item">
-          <span class="info-label">Starting Stack</span>
-          <span class="info-value">{{ tournament().startingChips | number }}</span>
+          <span class="info-label">Stack</span>
+          <span class="info-value numeric">{{ tournament().startingChips | number }}</span>
         </div>
-
         <div class="info-item">
-          <span class="info-label">Players</span>
-          <span class="info-value">
-            {{ tournament().registeredCount }}/{{ tournament().maxPlayers }}
+          <span class="info-label">{{ inProgress() ? 'Players left' : 'Players' }}</span>
+          <span class="info-value numeric" data-cy="player-count">
+            @if (inProgress()) {
+              {{ tournament().playersRemaining }}/{{ tournament().registeredPlayers }}
+            } @else {
+              {{ tournament().registeredPlayers }}/{{ tournament().maxPlayers }}
+            }
           </span>
         </div>
-
         <div class="info-item">
-          <span class="info-label">Prize Pool</span>
+          <span class="info-label">Prize pool</span>
           <span class="info-value prize numeric">{{ tournament().prizePool | number }}</span>
         </div>
       </div>
 
-      <!-- Blinds Info (for running tournaments) -->
-      @if (isRunning()) {
+      @if (inProgress()) {
         <div class="blinds-info">
-          <span class="blinds-label">Current Blinds:</span>
-          <span class="blinds-value">
+          <span class="level-badge">Level {{ tournament().currentLevel }}</span>
+          <span class="blinds-value numeric">
             {{ tournament().smallBlind | number }}/{{ tournament().bigBlind | number }}
           </span>
-          <span class="level-badge">Level {{ tournament().currentLevel }}</span>
         </div>
+      } @else if (tournament().scheduledStartTime && tournament().status === 'REGISTERING') {
+        <div class="blinds-info">
+          <span class="muted">Starts</span>
+          <span class="blinds-value">{{ tournament().scheduledStartTime | date:'EEE d MMM, HH:mm' }}</span>
+        </div>
+      } @else if (tournament().type === 'SIT_AND_GO' && tournament().status === 'REGISTERING') {
+        <div class="blinds-info"><span class="muted">Starts when full</span></div>
       }
 
-      <!-- Action Buttons -->
       <footer class="card-footer">
         @if (showJoin() && canRegister()) {
-          <button 
-            class="btn-register"
-            (click)="onRegister($event)"
-            data-cy="register-btn"
-          >
+          <button type="button" class="btn btn-primary btn-sm" (click)="onRegister($event)" data-cy="register-btn">
             Register
           </button>
         }
-        
-        <button 
-          class="btn-details"
-          (click)="onViewDetails($event)"
-          data-cy="details-btn"
-        >
-          View Details
+        <button type="button" class="btn btn-secondary btn-sm" (click)="onViewDetails($event)" data-cy="details-btn">
+          {{ inProgress() ? 'Watch' : 'Details' }}
         </button>
       </footer>
 
-      <!-- Fill indicator -->
-      @if (status() === 'REGISTERING') {
-        <div class="fill-bar">
-          <div 
-            class="fill-progress" 
-            [style.width.%]="fillPercentage()"
-            [class.almost-full]="fillPercentage() >= 80"
-          ></div>
+      @if (tournament().status === 'REGISTERING') {
+        <div class="fill-bar" aria-hidden="true">
+          <div class="fill-progress" [style.width.%]="fillPercentage()" [class.almost-full]="fillPercentage() >= 80"></div>
         </div>
       }
     </article>
   `,
   styles: [`
     .tournament-card {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 1rem;
-      padding: 1.5rem;
       position: relative;
       overflow: hidden;
-      transition: all 0.3s ease;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      padding: var(--space-4);
+      background: var(--bg-raised);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      transition: border-color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
     }
-
-    .tournament-card:hover {
-      transform: translateY(-4px);
-      border-color: rgba(255, 215, 0, 0.3);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
-    }
-
-    .tournament-card.registering {
-      border-color: rgba(16, 185, 129, 0.3);
-    }
-
-    .tournament-card.running {
-      border-color: rgba(59, 130, 246, 0.3);
-    }
-
-    .tournament-card.finished {
-      opacity: 0.7;
-    }
+    .tournament-card:hover { border-color: var(--border-accent); transform: translateY(-2px); }
+    .tournament-card.finished { opacity: 0.7; }
 
     .status-badge {
       position: absolute;
-      top: 1rem;
-      right: 1rem;
-      padding: 0.25rem 0.75rem;
-      border-radius: 9999px;
-      font-size: 0.75rem;
-      font-weight: 600;
+      top: var(--space-3);
+      right: var(--space-3);
+      padding: 2px var(--space-2);
+      border-radius: var(--radius-pill);
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold);
       text-transform: uppercase;
-    }
-
-    .status-badge.registering {
-      background: rgba(16, 185, 129, 0.2);
-      color: var(--success);
-    }
-
-    .status-badge.running {
-      background: rgba(59, 130, 246, 0.2);
-      color: var(--info);
-    }
-
-    .status-badge.final-table {
-      background: rgba(245, 158, 11, 0.2);
-      color: var(--warning);
-    }
-
-    .status-badge.finished {
-      background: rgba(107, 114, 128, 0.2);
-      color: #9ca3af;
-    }
-
-    .card-header {
-      margin-bottom: 1rem;
-      padding-right: 6rem; /* Space for badge */
-    }
-
-    .tournament-name {
-      font-size: 1.25rem;
-      font-weight: 600;
-      margin: 0;
-      color: #fff;
-    }
-
-    .info-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0.75rem;
-      margin-bottom: 1rem;
-    }
-
-    .info-item {
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-    }
-
-    .info-label {
-      font-size: 0.75rem;
+      background: var(--fill-muted);
       color: var(--text-secondary);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
     }
+    .status-badge.open { background: var(--success-dim); color: var(--success); }
+    .status-badge.live { background: var(--info-dim); color: var(--info); }
+    .status-badge.hot { background: var(--warning-dim); color: var(--warning); }
 
-    .info-value {
-      font-size: 1rem;
-      color: var(--text-primary);
-    }
+    .card-header { padding-right: 6.5rem; display: flex; flex-direction: column; gap: 2px; }
+    .tournament-name { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--text-primary); }
+    .type-label { font-size: var(--text-xs); color: var(--text-muted); }
 
-    .info-value.buy-in {
-      color: var(--warning);
-    }
-
-    .info-value.prize {
-      color: var(--success);
-      font-weight: 600;
-    }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+    .info-item { display: flex; flex-direction: column; gap: 2px; }
+    .info-label { font-size: var(--text-2xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .info-value { font-size: var(--text-base); color: var(--text-primary); }
+    .info-value.buy-in { color: var(--accent); }
+    .info-value.prize { color: var(--success); font-weight: var(--weight-semibold); }
 
     .blinds-info {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
-      padding: 0.75rem;
-      background: rgba(0, 0, 0, 0.2);
-      border-radius: 0.5rem;
-      margin-bottom: 1rem;
+      gap: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+      background: var(--bg-inset);
+      border-radius: var(--radius-md);
+      font-size: var(--text-sm);
     }
+    .blinds-value { color: var(--text-primary); font-weight: var(--weight-semibold); }
+    .level-badge { color: var(--info); font-size: var(--text-xs); }
+    .muted { color: var(--text-muted); }
 
-    .blinds-label {
-      color: var(--text-secondary);
-      font-size: 0.875rem;
-    }
+    .card-footer { display: flex; gap: var(--space-2); margin-top: auto; }
+    .card-footer .btn { flex: 1; }
 
-    .blinds-value {
-      color: #fff;
-      font-weight: 600;
-    }
-
-    .level-badge {
-      margin-left: auto;
-      padding: 0.25rem 0.5rem;
-      background: rgba(59, 130, 246, 0.2);
-      color: var(--info);
-      border-radius: 0.25rem;
-      font-size: 0.75rem;
-    }
-
-    .card-footer {
-      display: flex;
-      gap: 0.75rem;
-    }
-
-    .btn-register, .btn-details {
-      flex: 1;
-      padding: 0.75rem 1rem;
-      border: none;
-      border-radius: 0.5rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-
-    .btn-register {
-      background: linear-gradient(135deg, var(--success) 0%, #059669 100%);
-      color: #fff;
-    }
-
-    .btn-register:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4);
-    }
-
-    .btn-details {
-      background: rgba(255, 255, 255, 0.1);
-      color: var(--text-primary);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-    }
-
-    .btn-details:hover {
-      background: rgba(255, 255, 255, 0.15);
-    }
-
-    .fill-bar {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      height: 4px;
-      background: rgba(255, 255, 255, 0.1);
-    }
-
-    .fill-progress {
-      height: 100%;
-      background: linear-gradient(90deg, var(--success) 0%, #059669 100%);
-      transition: width 0.3s ease;
-    }
-
-    .fill-progress.almost-full {
-      background: linear-gradient(90deg, #f59e0b 0%, #d97706 100%);
-    }
+    .fill-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--fill-subtle); }
+    .fill-progress { height: 100%; background: var(--success); transition: width var(--duration-base) var(--ease-out); }
+    .fill-progress.almost-full { background: var(--warning); }
   `]
 })
 export class TournamentCardComponent {
-  readonly tournament = input.required<TournamentListItem>();
+  readonly tournament = input.required<TournamentSummary>();
   readonly showJoin = input(true);
 
-  @Output() register = new EventEmitter<TournamentListItem>();
-  @Output() viewDetails = new EventEmitter<TournamentListItem>();
+  readonly register = output<TournamentSummary>();
+  readonly viewDetails = output<TournamentSummary>();
 
-  readonly status = computed(() => this.tournament()?.status);
+  readonly status = computed(() => this.tournament().status);
+  readonly inProgress = computed(() => isInProgress(this.status()));
+  readonly finished = computed(() => this.status() === 'COMPLETED' || this.status() === 'CANCELLED');
+  readonly statusText = computed(() => statusLabel(this.status()));
+  readonly typeText = computed(() => typeLabel(this.tournament().type));
 
   readonly statusClass = computed(() => {
     const status = this.status();
-    if (status === 'FINAL_TABLE') return 'final-table';
-    return status?.toLowerCase() ?? '';
-  });
-
-  readonly statusIcon = computed(() => {
-    const icons: Record<TournamentStatus, string> = {
-      'REGISTERING': '📝',
-      'STARTING': '⏳',
-      'RUNNING': '▶️',
-      'PAUSED': '⏸️',
-      'FINAL_TABLE': '🔥',
-      'FINISHED': '🏁'
-    };
-    return icons[this.status() as TournamentStatus] ?? '';
-  });
-
-  readonly statusText = computed(() => {
-    const texts: Record<TournamentStatus, string> = {
-      'REGISTERING': 'Open',
-      'STARTING': 'Starting',
-      'RUNNING': 'Running',
-      'PAUSED': 'Break',
-      'FINAL_TABLE': 'Final Table',
-      'FINISHED': 'Finished'
-    };
-    return texts[this.status() as TournamentStatus] ?? this.status();
+    if (status === 'REGISTERING' || status === 'LATE_REGISTRATION') return 'open';
+    if (status === 'FINAL_TABLE' || status === 'HEADS_UP') return 'hot';
+    if (this.inProgress()) return 'live';
+    return '';
   });
 
   readonly fillPercentage = computed(() => {
     const t = this.tournament();
-    if (!t) return 0;
-    return (t.registeredCount / t.maxPlayers) * 100;
-  });
-
-  readonly isRunning = computed(() => {
-    const status = this.status();
-    return status === 'RUNNING' || status === 'FINAL_TABLE';
+    return t.maxPlayers > 0 ? (t.registeredPlayers / t.maxPlayers) * 100 : 0;
   });
 
   readonly canRegister = computed(() => {
     const t = this.tournament();
-    return this.status() === 'REGISTERING' && t?.registeredCount < t?.maxPlayers;
+    const open = t.status === 'REGISTERING' || t.lateRegistrationOpen;
+    return open && t.registeredPlayers < t.maxPlayers;
   });
 
   onRegister(event: Event): void {

@@ -1,5 +1,6 @@
 import { Injectable, inject, signal, computed } from '@angular/core';
 import { BehaviorSubject, Subject } from 'rxjs';
+import { TournamentMessage } from '../model/tournament';
 import { AuthService } from './auth.service';
 import { Game } from '../model/game';
 import { environment } from '../../environments/environment';
@@ -96,6 +97,13 @@ export class WebSocketService {
   private userQueueSubscription: StompSubscription | null = null;
   private stateRecoverySubscription: StompSubscription | null = null;
 
+  /**
+   * The tournament feed this client follows, if any: a destination rather than a live
+   * subscription, so it can be re-attached every time the socket comes back.
+   */
+  private tournamentTopic: string | null = null;
+  private tournamentSubscription: StompSubscription | null = null;
+
   
   
   
@@ -139,6 +147,10 @@ export class WebSocketService {
   
   private errorSubject = new Subject<string>();
   public errors$ = this.errorSubject.asObservable();
+
+  /** Tournament events: levels, breaks, eliminations, table moves, results. */
+  private tournamentUpdatesSubject = new Subject<TournamentMessage>();
+  public tournamentUpdates$ = this.tournamentUpdatesSubject.asObservable();
 
   
   
@@ -230,6 +242,7 @@ export class WebSocketService {
       try {
         
         this.cleanupSubscriptions();
+        this.detachTournamentSubscription();
         
         if (this.stompClient.connected) {
           void this.stompClient.deactivate();
@@ -266,6 +279,7 @@ export class WebSocketService {
     this.connectionState.set(ConnectionState.CONNECTED);
     this.connectionStatusSubject.next(true);
     this.resetReconnectState();
+    this.attachTournamentSubscription();
 
     
     const gameId = this.currentGameId();
@@ -393,6 +407,62 @@ export class WebSocketService {
   }
 
   
+  /**
+   * Follows one tournament's events, or the lobby's (`'lobby'`), until told otherwise.
+   *
+   * Safe to call before the socket is up: the feed is attached as soon as it connects,
+   * and again after every reconnect -- including the one a table page causes when it
+   * tears its own connection down.
+   */
+  subscribeToTournament(tournamentId: string | 'lobby'): void {
+    this.tournamentTopic = this.topicFor(tournamentId);
+    this.attachTournamentSubscription();
+    if (this.connectionState() === ConnectionState.DISCONNECTED || this.connectionState() === ConnectionState.ERROR) {
+      this.connect();
+    }
+  }
+
+  /**
+   * Stops following a tournament feed. Given an id, only stops if that is still the feed
+   * being followed -- a page tearing down must not cancel the feed the next page has
+   * just asked for.
+   */
+  unsubscribeFromTournament(tournamentId?: string | 'lobby'): void {
+    if (tournamentId !== undefined && this.tournamentTopic !== this.topicFor(tournamentId)) {
+      return;
+    }
+    this.tournamentTopic = null;
+    this.detachTournamentSubscription();
+  }
+
+  private topicFor(tournamentId: string | 'lobby'): string {
+    return tournamentId === 'lobby' ? '/topic/tournaments/lobby' : `/topic/tournament/${tournamentId}`;
+  }
+
+  private attachTournamentSubscription(): void {
+    this.detachTournamentSubscription();
+    if (!this.tournamentTopic || !this.stompClient || this.connectionState() !== ConnectionState.CONNECTED) {
+      return;
+    }
+    this.tournamentSubscription = this.stompClient.subscribe(
+      this.tournamentTopic,
+      (message: { body: string }) => {
+        try {
+          this.tournamentUpdatesSubject.next(JSON.parse(message.body) as TournamentMessage);
+        } catch (error) {
+          console.error('[WebSocket] Failed to parse tournament update:', error);
+        }
+      }
+    );
+  }
+
+  private detachTournamentSubscription(): void {
+    if (this.tournamentSubscription) {
+      try { this.tournamentSubscription.unsubscribe(); } catch { /* ignore unsubscribe errors */ }
+      this.tournamentSubscription = null;
+    }
+  }
+
   unsubscribeFromGame(): void {
     this.cleanupSubscriptions();
     this.currentGameId.set(null);

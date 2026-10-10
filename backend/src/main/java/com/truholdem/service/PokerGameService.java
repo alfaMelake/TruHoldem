@@ -42,6 +42,12 @@ public class PokerGameService {
     private static final int MIN_SEATS_PER_TABLE = 2;
     private static final int MAX_SEATS_PER_TABLE = 10;
 
+    /** Timeouts in a row after which a tournament seat is treated as away. */
+    static final int ABSENT_AFTER_TIMEOUTS = 2;
+
+    /** The clock an away tournament seat gets. */
+    static final int ABSENT_TURN_SECONDS = 5;
+
     private final GameRepository gameRepository;
     private final HandEvaluator handEvaluator;
     private final HandHistoryService handHistoryService;
@@ -74,12 +80,30 @@ public class PokerGameService {
 
     @CacheEvict(value = "games", key = "#gameId")
     public Game playerAct(UUID gameId, UUID playerId, PlayerAction action, int amount) {
+        return act(gameId, playerId, action, amount, false);
+    }
+
+    /**
+     * Acts for a seat whose turn clock ran out.
+     *
+     * <p>Separate from {@link #playerAct} so the table can tell a player who acted from one
+     * the clock acted for: the second is counted, and a seat that keeps timing out gets a
+     * shorter clock at a tournament table rather than stalling every hand.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game playerActOnTimeout(UUID gameId, UUID playerId, PlayerAction action) {
+        return act(gameId, playerId, action, 0, true);
+    }
+
+    private Game act(UUID gameId, UUID playerId, PlayerAction action, int amount, boolean timedOut) {
         return metricsService.timeActionProcessing(() -> {
             Game game = findGameById(gameId);
             Player player = findPlayerInGame(game, playerId);
 
             validatePlayerTurn(game, playerId);
             validatePlayerCanAct(player);
+
+            player.setConsecutiveTimeouts(timedOut ? player.getConsecutiveTimeouts() + 1 : 0);
 
             logger.debug("Player {} performing action {} with amount {}", player.getName(), action, amount);
 
@@ -147,6 +171,7 @@ public class PokerGameService {
         Deck deck = new Deck();
         deck.shuffle();
 
+        snapshotHandStartChips(game);
         dealHoleCards(game, deck);
         game.setDeck(deck.getCards());
         postBlinds(game);
@@ -175,7 +200,23 @@ public class PokerGameService {
      */
     private void giveTurnTo(Game game, int playerIndex) {
         game.setCurrentPlayerIndex(playerIndex);
-        game.setTurnEndsAt(Instant.now().plusSeconds(game.getTurnSeconds()));
+        game.setTurnEndsAt(Instant.now().plusSeconds(turnSecondsFor(game, game.getPlayers().get(playerIndex))));
+    }
+
+    /**
+     * How long this seat gets for this turn.
+     *
+     * <p>The table's full clock, except for a tournament player the clock has already had
+     * to act for twice running. Tournament chips are never taken off the table, so an
+     * absent player keeps being dealt in and blinded off (TDA rule 30) -- and without this
+     * every hand at their table would sit through their full turn clock waiting for
+     * somebody who is not coming back. Acting for themselves gives them the full clock again.
+     */
+    private int turnSecondsFor(Game game, Player player) {
+        if (game.isTournamentTable() && player.getConsecutiveTimeouts() >= ABSENT_AFTER_TIMEOUTS) {
+            return Math.min(game.getTurnSeconds(), ABSENT_TURN_SECONDS);
+        }
+        return game.getTurnSeconds();
     }
 
     /**
@@ -232,6 +273,17 @@ public class PokerGameService {
     /** Tables the lobby should show: open for seating or already running. */
     @Transactional(readOnly = true)
     public List<Game> listTables() {
+        return gameRepository.findByTableStatusInAndTournamentIdIsNullOrderByCreatedAtDesc(
+                List.of(TableStatus.WAITING, TableStatus.RUNNING));
+    }
+
+    /**
+     * Every table that is open or dealing, tournament tables included. The table clock
+     * uses this: a tournament seat that runs out of time is acted for exactly as a cash
+     * seat is.
+     */
+    @Transactional(readOnly = true)
+    public List<Game> listLiveTables() {
         return gameRepository.findByTableStatusInOrderByCreatedAtDesc(
                 List.of(TableStatus.WAITING, TableStatus.RUNNING));
     }
@@ -248,6 +300,7 @@ public class PokerGameService {
     public Game joinTable(UUID gameId, String playerName, int startingChips, UUID userId) {
         Game game = findGameById(gameId);
 
+        rejectTournamentTable(game, "Tournament seats are assigned by the tournament");
         if (game.getTableStatus() == TableStatus.CLOSED) {
             throw new IllegalStateException("This table is closed");
         }
@@ -330,6 +383,7 @@ public class PokerGameService {
     @CacheEvict(value = "games", key = "#gameId")
     public void deleteTable(UUID gameId) {
         Game game = findGameById(gameId);
+        rejectTournamentTable(game, "A tournament table is closed by its tournament");
 
         // Said while the table still exists, so pages showing it are sent to the lobby
         // rather than left polling for a table the server can no longer describe.
@@ -360,6 +414,8 @@ public class PokerGameService {
     @CacheEvict(value = "games", key = "#gameId")
     public Game leaveTable(UUID gameId, UUID playerId) {
         Game game = findGameById(gameId);
+        rejectTournamentTable(game,
+                "You cannot leave a tournament table -- your chips stay in play until you are eliminated");
         Player player = findPlayerInGame(game, playerId);
 
         presenceService.forget(gameId, playerId);
@@ -502,7 +558,12 @@ public class PokerGameService {
      */
     @CacheEvict(value = "games", key = "#gameId")
     public Game startTableHand(UUID gameId) {
-        Game game = findGameById(gameId);
+        return dealNextHand(findGameById(gameId));
+    }
+
+    /** Deals a hand at a table that is between hands. Shared by cash and tournament tables. */
+    private Game dealNextHand(Game game) {
+        UUID gameId = game.getId();
 
         if (game.getTableStatus() == TableStatus.RUNNING) {
             throw new IllegalStateException("A hand is already in progress at this table");
@@ -530,10 +591,12 @@ public class PokerGameService {
                 p.setFolded(false);
                 p.setSittingOut(false);
             });
+            game.placeFirstButton();
         }
 
         Deck deck = new Deck();
         deck.shuffle();
+        snapshotHandStartChips(game);
         dealHoleCards(game, deck);
         game.setDeck(deck.getCards());
         postBlinds(game);
@@ -542,6 +605,19 @@ public class PokerGameService {
 
         Game saved = gameRepository.save(game);
         handHistoryService.startRecording(saved);
+
+        // The blinds can leave nobody with a decision to make -- everyone all in, or the
+        // one player who is not already matching the bet. Waiting for an action that
+        // cannot come would freeze the table, since the clock never acts for an all-in
+        // seat; the board is run out instead.
+        if (nobodyLeftToAct(saved)) {
+            clearTurnClock(saved);
+            while (saved.getPhase() != GamePhase.SHOWDOWN) {
+                autoAdvancePhase(saved);
+            }
+            saved = gameRepository.save(saved);
+        }
+
         notificationService.broadcastGameUpdate(saved);
         metricsService.incrementGamesCreated();
         metricsService.setActivePlayers(saved.getPlayers().size());
@@ -632,6 +708,19 @@ public class PokerGameService {
                     bbPlayer.getName(), bbAmount, game.getBigBlind());
         }
 
+        // Big blind ante: the big blind pays one ante for the whole table, after the blind
+        // itself (TDA: big-blind-first, so a short big blind covers the blind before the
+        // ante). It is dead money -- in the pot, but no part of anybody's bet -- which is
+        // why it is not added to the big blind's bet amount.
+        int anteAmount = Math.min(game.getAnte(), bbPlayer.getChips());
+        if (anteAmount > 0) {
+            bbPlayer.setChips(bbPlayer.getChips() - anteAmount);
+            game.setCurrentPot(game.getCurrentPot() + anteAmount);
+            if (bbPlayer.getChips() == 0) {
+                bbPlayer.setAllIn(true);
+            }
+        }
+
         // Current bet should be the actual amount the BB posted (for short stack scenarios)
         // But minimum call should still be big blind for players who can afford it
         int actualCurrentBet = Math.max(sbPlayer.getBetAmount(), bbPlayer.getBetAmount());
@@ -644,7 +733,12 @@ public class PokerGameService {
             firstToActPos = sbPos;
         }
 
+        // A blind can put a short stack all in, and an all-in player has nothing to decide:
+        // the action starts with the first player after them who can still act.
         Player firstToAct = activePlayers.get(firstToActPos);
+        for (int i = 0; i < activePlayers.size() && !firstToAct.canAct(); i++) {
+            firstToAct = activePlayers.get((firstToActPos + i + 1) % activePlayers.size());
+        }
         giveTurnTo(game, game.getPlayers().indexOf(firstToAct));
 
         logger.debug("Blinds posted: {} (SB: {}), {} (BB: {})",
@@ -1054,7 +1148,7 @@ public class PokerGameService {
                 continue;
 
             Map<Player, HandRanking> rankings = evaluateHands(eligiblePlayers, game.getCommunityCards());
-            List<Player> potWinners = findBestHands(rankings);
+            List<Player> potWinners = orderFromLeftOfButton(game, findBestHands(rankings));
 
             if (potWinners.isEmpty()) {
                 logger.warn("No winners found for pot - skipping distribution");
@@ -1064,9 +1158,10 @@ public class PokerGameService {
             int winAmount = pot.amount / potWinners.size();
             int remainder = pot.amount % potWinners.size();
 
+            // Odd chips go one each to the winners nearest the button's left (TDA rule 20).
             for (int i = 0; i < potWinners.size(); i++) {
                 Player winner = potWinners.get(i);
-                int amount = winAmount + (i == 0 ? remainder : 0);
+                int amount = winAmount + (i < remainder ? 1 : 0);
                 winner.addWinnings(amount);
 
                 HandRanking ranking = rankings.get(winner);
@@ -1223,66 +1318,86 @@ public class PokerGameService {
         logger.info("Player {} wins {} - all opponents folded", winner.getName(), potAmount);
     }
 
+    /**
+     * Splits the pot into a main pot and side pots.
+     *
+     * <p>Every seat's contribution counts -- a player who folded after putting chips in
+     * left those chips in the pot -- but only players still in the hand can win any of it.
+     * Money that belongs to nobody's bet (antes and dead blinds) goes into the main pot,
+     * which everybody still in the hand is eligible for. However the levels fall, the pots
+     * always add up to the whole of {@code currentPot}, so a hand can never make chips
+     * appear or disappear -- which a tournament, where chips are the score, relies on.
+     */
     private List<PotInfo> calculatePots(Game game) {
         List<Player> playersInHand = game.getPlayersStillInHand();
+        List<UUID> inHandIds = playersInHand.stream().map(Player::getId).toList();
 
-        List<Integer> allInAmounts = playersInHand.stream()
+        // Levels at which a pot closes: each all-in amount among players still in, then
+        // the largest contribution anybody made.
+        List<Integer> levels = new ArrayList<>(playersInHand.stream()
                 .filter(Player::isAllIn)
                 .map(Player::getTotalBetInRound)
                 .distinct()
                 .sorted()
-                .toList();
-
-        if (allInAmounts.isEmpty()) {
-
-            List<UUID> eligibleIds = playersInHand.stream()
-                    .map(Player::getId)
-                    .toList();
-            return List.of(new PotInfo(game.getCurrentPot(), eligibleIds));
+                .toList());
+        int maxContribution = game.getPlayers().stream()
+                .mapToInt(Player::getTotalBetInRound)
+                .max()
+                .orElse(0);
+        if (levels.isEmpty() || levels.get(levels.size() - 1) < maxContribution) {
+            levels.add(maxContribution);
         }
 
         List<PotInfo> pots = new ArrayList<>();
         int previousLevel = 0;
-
-        for (int level : allInAmounts) {
-            int potAmount = 0;
-            List<UUID> eligibleIds = new ArrayList<>();
-
-            for (Player p : playersInHand) {
-                int contribution = Math.min(p.getTotalBetInRound(), level) - previousLevel;
-                if (contribution > 0) {
-                    potAmount += contribution;
-                }
-                if (p.getTotalBetInRound() >= level) {
-                    eligibleIds.add(p.getId());
-                }
+        for (int level : levels) {
+            int amount = 0;
+            for (Player p : game.getPlayers()) {
+                amount += Math.max(0, Math.min(p.getTotalBetInRound(), level) - previousLevel);
             }
+            final int floor = level;
+            List<UUID> eligible = playersInHand.stream()
+                    .filter(p -> p.getTotalBetInRound() >= floor)
+                    .map(Player::getId)
+                    .toList();
 
-            if (potAmount > 0) {
-                pots.add(new PotInfo(potAmount, eligibleIds));
+            if (amount > 0) {
+                if (eligible.isEmpty() && !pots.isEmpty()) {
+                    // Only folded players reached this high; those chips belong to the
+                    // last pot anybody can still win.
+                    PotInfo last = pots.remove(pots.size() - 1);
+                    pots.add(new PotInfo(last.amount() + amount, last.eligiblePlayerIds()));
+                } else {
+                    pots.add(new PotInfo(amount, eligible.isEmpty() ? inHandIds : eligible));
+                }
             }
             previousLevel = level;
         }
 
-        int maxAllIn = allInAmounts.get(allInAmounts.size() - 1);
-        int mainPotAmount = 0;
-        List<UUID> mainPotEligible = new ArrayList<>();
-
-        for (Player p : playersInHand) {
-            int extraContribution = p.getTotalBetInRound() - maxAllIn;
-            if (extraContribution > 0) {
-                mainPotAmount += extraContribution;
-                mainPotEligible.add(p.getId());
-            } else if (p.getTotalBetInRound() >= maxAllIn) {
-                mainPotEligible.add(p.getId());
-            }
+        int deadMoney = game.getCurrentPot() - pots.stream().mapToInt(PotInfo::amount).sum();
+        if (pots.isEmpty()) {
+            pots.add(new PotInfo(Math.max(0, game.getCurrentPot()), inHandIds));
+        } else if (deadMoney != 0) {
+            PotInfo main = pots.remove(0);
+            pots.add(0, new PotInfo(main.amount() + deadMoney, main.eligiblePlayerIds()));
         }
-
-        if (mainPotAmount > 0 && !mainPotEligible.isEmpty()) {
-            pots.add(new PotInfo(mainPotAmount, mainPotEligible));
-        }
-
         return pots;
+    }
+
+    /**
+     * A pot's winners in seat order starting from the first seat left of the button --
+     * the order odd chips are handed out in.
+     */
+    private List<Player> orderFromLeftOfButton(Game game, List<Player> winners) {
+        if (winners.size() <= 1) {
+            return winners;
+        }
+        List<Player> seats = game.getPlayers();
+        int dealer = game.getDealerPosition();
+        int size = Math.max(1, seats.size());
+        return winners.stream()
+                .sorted(Comparator.comparingInt(p -> Math.floorMod(seats.indexOf(p) - dealer - 1, size)))
+                .toList();
     }
 
     private Map<Player, HandRanking> evaluateHands(List<Player> players, List<Card> communityCards) {
@@ -1331,6 +1446,175 @@ public class PokerGameService {
     }
 
     private record PotInfo(int amount, List<UUID> eligiblePlayerIds) {
+    }
+
+    /** True when no player in the hand has a decision to make before the showdown. */
+    private boolean nobodyLeftToAct(Game game) {
+        List<Player> canAct = game.getPlayers().stream().filter(Player::canAct).toList();
+        if (canAct.isEmpty()) {
+            return true;
+        }
+        return canAct.size() == 1
+                && canAct.get(0).getBetAmount() >= game.getCurrentBet()
+                && game.getPlayersStillInHand().size() > 1;
+    }
+
+    /** Records what every seat holds as a hand is dealt. */
+    private void snapshotHandStartChips(Game game) {
+        game.getPlayers().forEach(p -> p.setHandStartChips(p.getChips()));
+    }
+
+    private void rejectTournamentTable(Game game, String reason) {
+        if (game.isTournamentTable()) {
+            throw new IllegalStateException(reason);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Tournament tables
+    //
+    // A tournament table is an ordinary table that the tournament director, rather than
+    // the players or the cash table clock, seats and deals. Everything here is only ever
+    // called between hands: moving a player or changing a stack mid-hand would shift the
+    // indices the live hand is keeping.
+    // ------------------------------------------------------------------
+
+    /** Creates an empty table for a tournament, playing the given level. */
+    public Game createTournamentTable(UUID tournamentId, String name, int seats,
+                                      int smallBlind, int bigBlind, int ante) {
+        Game game = new Game();
+        game.setName(name);
+        game.setTournamentId(tournamentId);
+        game.setMaxSeats(Math.max(MIN_SEATS_PER_TABLE, Math.min(MAX_SEATS_PER_TABLE, seats)));
+        game.setSmallBlind(smallBlind);
+        game.setBigBlind(bigBlind);
+        game.setAnte(ante);
+        game.setMinRaiseAmount(bigBlind);
+        game.setTurnSeconds(turnSeconds);
+        game.setTableStatus(TableStatus.WAITING);
+        return gameRepository.save(game);
+    }
+
+    /**
+     * Seats a tournament player with the stack they bring.
+     *
+     * <p>A player moved to a table that is mid-hand sits out the rest of it and is dealt in
+     * from the next one, as a player arriving at a cash table is. Their seat is appended
+     * rather than sorted in, so nothing the live hand points at by index moves.
+     *
+     * @param seat the seat to take, or a negative number (or a taken seat) for the lowest free one
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game seatTournamentPlayer(UUID gameId, UUID userId, String name, int chips, int seat) {
+        Game game = findGameById(gameId);
+        boolean midHand = game.getTableStatus() == TableStatus.RUNNING && !game.isFinished();
+
+        if (game.getPlayers().stream().anyMatch(p -> userId.equals(p.getUserId()))) {
+            throw new IllegalStateException(name + " is already seated at this table");
+        }
+        boolean seatFree = seat >= 0 && seat < game.getMaxSeats()
+                && game.getPlayers().stream().noneMatch(p -> p.getSeatPosition() == seat);
+        int seatToTake = seatFree
+                ? seat
+                : game.findFreeSeat().orElseThrow(() -> new IllegalStateException("This table is full"));
+
+        Player player = new Player(name, chips);
+        player.setUserId(userId);
+        player.setSeatPosition(seatToTake);
+        game.addPlayer(player);
+
+        if (midHand) {
+            player.setFolded(true);
+            player.setSittingOut(true);
+        } else {
+            // Between hands the list can be put back in seat order, which is the order the
+            // blinds and the action go round in.
+            game.getPlayers().sort(Comparator.comparingInt(Player::getSeatPosition));
+        }
+
+        Game saved = gameRepository.save(game);
+        presenceService.touch(gameId, player.getId());
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
+    }
+
+    /**
+     * Takes a tournament player off a table -- to move them, or because they are out.
+     *
+     * @return the chips they were sitting with
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public int unseatTournamentPlayer(UUID gameId, UUID userId) {
+        Game game = findGameById(gameId);
+        requireBetweenHands(game);
+
+        Optional<Player> seat = game.getPlayers().stream()
+                .filter(p -> userId.equals(p.getUserId()))
+                .findFirst();
+        if (seat.isEmpty()) {
+            return 0;
+        }
+        int chips = seat.get().getChips();
+        releaseSeat(game, seat.get());
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return chips;
+    }
+
+    /** Adds chips to a tournament seat: a rebuy or an add-on. Between hands only. */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game addTournamentChips(UUID gameId, UUID userId, int chips) {
+        Game game = findGameById(gameId);
+        requireBetweenHands(game);
+
+        Player seat = game.getPlayers().stream()
+                .filter(p -> userId.equals(p.getUserId()))
+                .findFirst()
+                .orElseThrow(() -> new NoSuchElementException("Player is not seated at this table"));
+        seat.setChips(seat.getChips() + chips);
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
+    }
+
+    /**
+     * Deals the next hand at a tournament table, at the level the tournament is on now.
+     *
+     * <p>The level is applied here, as the hand is dealt, because a new level takes effect
+     * from the next hand rather than in the middle of one (TDA rule 23).
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game startTournamentHand(UUID gameId, int smallBlind, int bigBlind, int ante) {
+        Game game = findGameById(gameId);
+        if (!game.isTournamentTable()) {
+            throw new IllegalStateException("Not a tournament table");
+        }
+        game.setSmallBlind(smallBlind);
+        game.setBigBlind(bigBlind);
+        game.setAnte(ante);
+        game.setMinRaiseAmount(bigBlind);
+        return dealNextHand(game);
+    }
+
+    /** Closes a tournament table for good: it was broken up, or the tournament is over. */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game closeTournamentTable(UUID gameId) {
+        Game game = findGameById(gameId);
+        game.setTableStatus(TableStatus.CLOSED);
+        clearTurnClock(game);
+        game.getPlayers().forEach(p -> presenceService.forget(gameId, p.getId()));
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
+    }
+
+    private void requireBetweenHands(Game game) {
+        if (game.getTableStatus() == TableStatus.RUNNING && !game.isFinished()) {
+            throw new IllegalStateException("A hand is in progress at this table");
+        }
     }
 
     private Game findGameById(UUID gameId) {

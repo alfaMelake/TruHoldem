@@ -1,185 +1,294 @@
-import { Player } from './player';
+/**
+ * Tournament types, mirroring the backend DTOs field for field.
+ *
+ * Clock values arrive as "seconds remaining" rather than as timestamps, for the same
+ * reason the table's turn clock does: the browser's clock is not the server's, so a
+ * countdown is anchored to when the figure arrived (see {@link secondsLeftSince}).
+ */
 
+export type TournamentStatus =
+  | 'REGISTERING'
+  | 'LATE_REGISTRATION'
+  | 'RUNNING'
+  | 'PAUSED'
+  | 'ON_BREAK'
+  | 'FINAL_TABLE'
+  | 'HEADS_UP'
+  | 'COMPLETED'
+  | 'CANCELLED';
 
-export type TournamentStatus = 
-  | 'REGISTERING'  
-  | 'STARTING'     
-  | 'RUNNING'      
-  | 'PAUSED'       
-  | 'FINAL_TABLE'  
-  | 'FINISHED';    
+export type TournamentType = 'FREEZEOUT' | 'REBUY' | 'BOUNTY' | 'SIT_AND_GO' | 'MULTI_TABLE';
 
+export type RegistrationStatus =
+  | 'REGISTERED'
+  | 'PLAYING'
+  | 'AWAITING_REBUY'
+  | 'ELIMINATED'
+  | 'FINISHED'
+  | 'WITHDRAWN';
+
+export type BlindStructureType = 'TURBO' | 'STANDARD' | 'DEEP';
 
 export interface BlindLevel {
   level: number;
   smallBlind: number;
   bigBlind: number;
   ante: number;
-  durationMinutes: number;
 }
 
-
-export interface TournamentTable {
-  id: string;
-  tableNumber: number;
-  players: TournamentPlayer[];
-  currentHandNumber: number;
-  dealerPosition: number;
-  isActive: boolean;
-}
-
-
-export interface TournamentPlayer extends Player {
-  rank?: number;
-  finishPosition?: number;
-  prizeMoney?: number;
-  tablesPlayed: number;
-  handsWon: number;
-  biggestPot: number;
-  knockouts: number;
-  isEliminated: boolean;
-  eliminatedBy?: string;
-  eliminatedAtLevel?: number;
-}
-
-
-export interface PrizeStructure {
+export interface PayoutInfo {
   position: number;
   percentage: number;
-  amount?: number;
+  amount: number;
 }
 
-
-export interface TournamentConfig {
-  name: string;
-  buyIn: number;
-  startingChips: number;
-  maxPlayers: number;
-  minPlayers: number;
-  blindLevels: BlindLevel[];
-  levelDurationMinutes: number;
-  breakAfterLevels: number;
-  breakDurationMinutes: number;
-  prizeStructure: PrizeStructure[];
-  lateRegistrationLevels: number;
-  rebuyAllowed: boolean;
-  rebuyLevels: number;
-  addOnAllowed: boolean;
+/** One of the tournament's tables. `gameId` is the poker table to open to watch or play. */
+export interface TournamentTable {
+  id: string;
+  gameId: string;
+  tableNumber: number;
+  playerCount: number;
+  isFinalTable: boolean;
+  playerIds: string[];
 }
 
+/** A row of the standings. */
+export interface TournamentStanding {
+  rank: number;
+  playerId: string;
+  playerName: string;
+  chips: number;
+  status: RegistrationStatus;
+  finishPosition: number | null;
+  prizeWon: number | null;
+  rebuysUsed: number;
+  addOnsUsed: number;
+  bountiesCollected: number;
+  bountyValue: number;
+  tableId: string | null;
+  tableNumber: number | null;
+}
 
-export interface Tournament {
+/** The lobby list's view of a tournament. */
+export interface TournamentSummary {
   id: string;
   name: string;
+  type: TournamentType;
   status: TournamentStatus;
-  config: TournamentConfig;
-  
-  
-  currentLevel: number;
-  currentBlinds: BlindLevel;
-  levelStartTime: number;        
-  levelEndTime: number;          
-  nextBreakAtLevel: number;
-  
-  
-  registeredPlayers: TournamentPlayer[];
-  remainingPlayers: number;
-  totalPlayers: number;
-  
-  
-  tables: TournamentTable[];
-  
-  
-  averageStack: number;
-  largestStack: number;
-  smallestStack: number;
-  totalChipsInPlay: number;
-  handsPlayed: number;
-  
-  
-  prizePool: number;
-  
-  
-  startTime?: number;
-  endTime?: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-
-export interface TournamentListItem {
-  id: string;
-  name: string;
-  status: TournamentStatus;
+  registeredPlayers: number;
+  playersRemaining: number;
+  maxPlayers: number;
   buyIn: number;
   startingChips: number;
-  currentLevel: number;
-  registeredCount: number;
-  maxPlayers: number;
   prizePool: number;
-  startTime?: number;
+  currentLevel: number;
   smallBlind: number;
   bigBlind: number;
+  levelDurationMinutes: number;
+  lateRegistrationOpen: boolean;
+  createdByName: string | null;
+  scheduledStartTime: string | null;
+  createdAt: string;
+  startTime: string | null;
 }
 
+/** Everything about one tournament. */
+export interface TournamentDetail {
+  id: string;
+  name: string;
+  type: TournamentType;
+  status: TournamentStatus;
+  createdByUserId: string | null;
+  createdByName: string | null;
 
-export interface TournamentRegistrationRequest {
+  registeredPlayers: number;
+  playersRemaining: number;
+  minPlayers: number;
+  maxPlayers: number;
+  seatsPerTable: number;
+
+  currentLevel: number;
+  currentBlinds: BlindLevel;
+  nextBlinds: BlindLevel;
+  secondsToNextLevel: number;
+  levelDurationMinutes: number;
+  blindLevels: BlindLevel[];
+
+  breakEveryLevels: number;
+  breakDurationMinutes: number;
+  secondsLeftInBreak: number;
+  onBreak: boolean;
+  handForHand: boolean;
+
+  scheduledStartTime: string | null;
+  lateRegistrationLevels: number;
+  lateRegistrationOpen: boolean;
+
+  startingChips: number;
+  averageStack: number;
+  chipLeaderStack: number;
+  chipLeaderName: string | null;
+
+  buyIn: number;
+  prizePool: number;
+  payoutStructure: number[];
+  payouts: PayoutInfo[];
+  paidPositions: number;
+
+  rebuyAmount: number;
+  rebuyDeadlineLevel: number;
+  maxRebuys: number;
+  rebuyPeriodOpen: boolean;
+  addOnAmount: number;
+  addOnChips: number;
+  addOnWindowOpen: boolean;
+  bountyAmount: number;
+  totalRebuys: number;
+  totalAddOns: number;
+
+  tableCount: number;
+  tables: TournamentTable[];
+  players: TournamentStanding[];
+
+  createdAt: string;
+  startTime: string | null;
+  endTime: string | null;
+  duration: string | null;
+}
+
+/** The tournament as it concerns the signed-in player. */
+export interface MyTournamentStatus {
+  registered: boolean;
+  organiser: boolean;
+  playerId: string | null;
+  status: RegistrationStatus | null;
+  chips: number;
+  pendingChips: number;
+  tableId: string | null;
+  tableNumber: number | null;
+  gameId: string | null;
+  canRebuy: boolean;
+  rebuysUsed: number;
+  canAddOn: boolean;
+  awaitingRebuy: boolean;
+  rebuySecondsLeft: number;
+  finishPosition: number | null;
+  prizeWon: number;
+  bountiesCollected: number;
+  canRegister: boolean;
+  canUnregister: boolean;
+}
+
+export interface CreateTournamentRequest {
+  name: string;
+  type: TournamentType;
+  startingChips: number;
+  minPlayers: number;
+  maxPlayers: number;
+  buyIn: number;
+  blindStructureType: BlindStructureType;
+  levelDurationMinutes?: number | null;
+  rebuyAmount?: number | null;
+  rebuyDeadlineLevel?: number | null;
+  maxRebuys?: number | null;
+  addOnAmount?: number | null;
+  bountyAmount?: number | null;
+  payoutStructure?: number[] | null;
+  seatsPerTable?: number | null;
+  scheduledStartTime?: string | null;
+  lateRegistrationLevels?: number | null;
+  breakEveryLevels?: number | null;
+  breakDurationMinutes?: number | null;
+  addOnChips?: number | null;
+}
+
+/** A message on /topic/tournament/{id} (and mirrored to /topic/tournaments/lobby). */
+export interface TournamentMessage {
+  type: string;
   tournamentId: string;
-  playerName: string;
-  buyIn?: number;
+  data: Record<string, unknown>;
+  timestamp?: string;
 }
 
+// ------------------------------------------------------------------- helpers --
 
-export interface TournamentUpdate {
-  type: 'LEVEL_CHANGE' | 'PLAYER_ELIMINATED' | 'TABLE_BREAK' | 'BREAK_START' | 'BREAK_END' | 'TOURNAMENT_END';
-  tournamentId: string;
-  data: Partial<Tournament>;
-  message: string;
-  timestamp: number;
+const PLAYING_STATUSES: TournamentStatus[] = ['LATE_REGISTRATION', 'RUNNING', 'FINAL_TABLE', 'HEADS_UP'];
+
+/** Hands are being dealt. */
+export function isPlaying(status: TournamentStatus | undefined | null): boolean {
+  return !!status && PLAYING_STATUSES.includes(status);
 }
 
-
-export const DEFAULT_BLIND_LEVELS: BlindLevel[] = [
-  { level: 1, smallBlind: 25, bigBlind: 50, ante: 0, durationMinutes: 15 },
-  { level: 2, smallBlind: 50, bigBlind: 100, ante: 0, durationMinutes: 15 },
-  { level: 3, smallBlind: 75, bigBlind: 150, ante: 0, durationMinutes: 15 },
-  { level: 4, smallBlind: 100, bigBlind: 200, ante: 25, durationMinutes: 15 },
-  { level: 5, smallBlind: 150, bigBlind: 300, ante: 25, durationMinutes: 15 },
-  { level: 6, smallBlind: 200, bigBlind: 400, ante: 50, durationMinutes: 15 },
-  { level: 7, smallBlind: 300, bigBlind: 600, ante: 75, durationMinutes: 15 },
-  { level: 8, smallBlind: 400, bigBlind: 800, ante: 100, durationMinutes: 15 },
-  { level: 9, smallBlind: 500, bigBlind: 1000, ante: 100, durationMinutes: 15 },
-  { level: 10, smallBlind: 600, bigBlind: 1200, ante: 150, durationMinutes: 15 },
-  { level: 11, smallBlind: 800, bigBlind: 1600, ante: 200, durationMinutes: 15 },
-  { level: 12, smallBlind: 1000, bigBlind: 2000, ante: 250, durationMinutes: 15 },
-];
-
-
-export const DEFAULT_PRIZE_STRUCTURE: PrizeStructure[] = [
-  { position: 1, percentage: 50 },
-  { position: 2, percentage: 30 },
-  { position: 3, percentage: 20 },
-];
-
-
-export function calculateTimeRemaining(levelEndTime: number): number {
-  const now = Date.now();
-  return Math.max(0, levelEndTime - now);
+/** Started and not over: playing, paused or on a break. */
+export function isInProgress(status: TournamentStatus | undefined | null): boolean {
+  return isPlaying(status) || status === 'PAUSED' || status === 'ON_BREAK';
 }
 
-
-export function formatTimeRemaining(milliseconds: number): string {
-  const totalSeconds = Math.floor(milliseconds / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+export function isOver(status: TournamentStatus | undefined | null): boolean {
+  return status === 'COMPLETED' || status === 'CANCELLED';
 }
 
+export function statusLabel(status: TournamentStatus | undefined | null): string {
+  switch (status) {
+    case 'REGISTERING': return 'Registering';
+    case 'LATE_REGISTRATION': return 'Late registration';
+    case 'RUNNING': return 'Running';
+    case 'PAUSED': return 'Paused';
+    case 'ON_BREAK': return 'On break';
+    case 'FINAL_TABLE': return 'Final table';
+    case 'HEADS_UP': return 'Heads-up';
+    case 'COMPLETED': return 'Finished';
+    case 'CANCELLED': return 'Cancelled';
+    default: return status ?? '';
+  }
+}
 
-export function getNextBlindLevel(
-  currentLevel: number, 
-  blindLevels: BlindLevel[]
-): BlindLevel | null {
-  const nextIndex = blindLevels.findIndex(bl => bl.level === currentLevel + 1);
-  return nextIndex >= 0 ? blindLevels[nextIndex] : null;
+export function typeLabel(type: TournamentType | undefined | null): string {
+  switch (type) {
+    case 'FREEZEOUT': return 'Freezeout';
+    case 'REBUY': return 'Rebuy';
+    case 'BOUNTY': return 'Knockout';
+    case 'SIT_AND_GO': return 'Sit & Go';
+    case 'MULTI_TABLE': return 'Multi-table';
+    default: return type ?? '';
+  }
+}
+
+/** 1st, 2nd, 3rd, 4th... */
+export function ordinal(n: number | null | undefined): string {
+  if (n == null) return '';
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1: return `${n}st`;
+    case 2: return `${n}nd`;
+    case 3: return `${n}rd`;
+    default: return `${n}th`;
+  }
+}
+
+/**
+ * Seconds left of a countdown the server reported as `secondsAtReceipt` when it was
+ * received at `receivedAt` (ms since epoch), as of `now`.
+ */
+export function secondsLeftSince(secondsAtReceipt: number, receivedAt: number, now: number = Date.now()): number {
+  return Math.max(0, secondsAtReceipt - (now - receivedAt) / 1000);
+}
+
+/** mm:ss, or h:mm:ss past an hour. */
+export function formatClock(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(s / 3600);
+  const minutes = Math.floor((s % 3600) / 60);
+  const seconds = s % 60;
+  const mm = minutes.toString().padStart(2, '0');
+  const ss = seconds.toString().padStart(2, '0');
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/** Whether the level after this one is followed by a break, the way the server decides it. */
+export function breakAfterLevel(detail: Pick<TournamentDetail,
+  'breakEveryLevels' | 'type' | 'addOnAmount' | 'rebuyDeadlineLevel'>, level: number): boolean {
+  if (detail.breakEveryLevels > 0 && level % detail.breakEveryLevels === 0) return true;
+  return detail.type === 'REBUY' && detail.addOnAmount > 0 && level === detail.rebuyDeadlineLevel;
 }

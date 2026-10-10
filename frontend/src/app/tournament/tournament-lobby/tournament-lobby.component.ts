@@ -1,707 +1,471 @@
-import {
-  Component,
-  inject,
-  OnInit,
-  OnDestroy,
-  ChangeDetectionStrategy,
-  computed
-} from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { IconComponent } from '../../shared/icon/icon.component';
-import { Router, ActivatedRoute } from '@angular/router';
+import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy, computed, signal } from '@angular/core';
+import { DatePipe, DecimalPipe } from '@angular/common';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Subject } from 'rxjs';
+import { interval, map } from 'rxjs';
 
+import { IconComponent } from '../../shared/icon/icon.component';
 import { TournamentStore } from '../../store/tournament.store';
-import { PrizeStructure } from '../../model/tournament';
-import { AuthService } from '../../services/auth.service';
+import { BlindTimerComponent } from '../blind-timer/blind-timer.component';
+import { TournamentLeaderboardComponent } from '../tournament-leaderboard/tournament-leaderboard.component';
+import {
+  MyTournamentStatus,
+  TournamentDetail,
+  breakAfterLevel,
+  formatClock,
+  isInProgress,
+  isOver,
+  isPlaying,
+  ordinal,
+  secondsLeftSince,
+  statusLabel,
+  typeLabel,
+} from '../../model/tournament';
 
 @Component({
   selector: 'app-tournament-lobby',
   standalone: true,
-  imports: [CommonModule, IconComponent],
+  imports: [DecimalPipe, DatePipe, RouterLink, IconComponent, BlindTimerComponent, TournamentLeaderboardComponent],
   providers: [TournamentStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tournament-lobby" data-cy="tournament-lobby">
-      @if (isLoading()) {
-        <div class="loading-state" data-cy="loading">
-          <div class="spinner"></div>
-          <p>Loading tournament...</p>
-        </div>
+      @if (isLoading() && !t()) {
+        <div class="state" data-cy="loading"><div class="spinner"></div><p>Loading tournament…</p></div>
       }
 
-      @if (error()) {
-        <div class="error-state" role="alert" data-cy="error-message">
+      @if (!t() && !isLoading() && error()) {
+        <div class="state" role="alert" data-cy="error-message">
           <app-icon name="warning" [size]="20" />
           <p>{{ error() }}</p>
-          <button class="btn-back" (click)="goBack()">← Back to Tournaments</button>
+          <a class="btn btn-secondary btn-sm" routerLink="/tournaments">Back to tournaments</a>
         </div>
       }
 
-      @if (!tournament() && !isLoading() && !error()) {
-        <div class="not-found-state" data-cy="not-found">
-          <app-icon name="search" [size]="20" />
-          <p>Tournament not found</p>
-          <button class="btn-back" (click)="goBack()">← Back to Tournaments</button>
-        </div>
-      }
-
-      @if (tournament() && !isLoading()) {
+      @if (t(); as t) {
         <header class="lobby-header">
-          <button class="btn-back-link" (click)="goBack()" data-cy="back-btn">← Back</button>
-          <h1 data-cy="tournament-name">{{ tournament()!.name }}</h1>
-          <div class="status-badge" [class]="tournament()!.status.toLowerCase()" data-cy="status-badge">
-            @if (tournament()!.status === 'REGISTERING') {
-              Registration Open
-            } @else if (tournament()!.status === 'RUNNING') {
-              In Progress
-            } @else if (tournament()!.status === 'FINISHED') {
-              Finished
-            } @else {
-              {{ tournament()!.status }}
-            }
+          <a class="back-link" routerLink="/tournaments" data-cy="back-btn">← Tournaments</a>
+          <div class="title-row">
+            <h1 data-cy="tournament-name">{{ t.name }}</h1>
+            <span class="status-badge" [class]="'status-badge ' + statusClass()" data-cy="status-badge">
+              {{ statusText() }}
+            </span>
           </div>
+          <p class="subtitle">
+            {{ typeText() }} · {{ t.seatsPerTable }}-handed
+            @if (t.createdByName) { · organised by {{ t.createdByName }} }
+          </p>
         </header>
 
-        <div class="lobby-content">
-          <!-- Tournament Info Panel -->
-          <section class="info-panel" data-cy="info-panel">
-            <h2>Tournament Info</h2>
-            
-            <div class="info-grid">
-              <div class="info-item">
-                <span class="label">Buy-In</span>
-                <span class="value gold" data-cy="buy-in">{{ tournament()!.config.buyIn | number }}</span>
-              </div>
+        @if (error()) {
+          <div class="banner danger" role="alert" data-cy="action-error">
+            {{ error() }} <button type="button" class="btn-link" (click)="store.clearError()">Dismiss</button>
+          </div>
+        }
 
-              <div class="info-item">
-                <span class="label">Starting Stack</span>
-                <span class="value" data-cy="starting-chips">{{ tournament()!.config.startingChips | number }}</span>
-              </div>
-
-              <div class="info-item">
-                <span class="label">Prize Pool</span>
-                <span class="value green numeric" data-cy="prize-pool">{{ tournament()!.prizePool | number }}</span>
-              </div>
-
-              <div class="info-item">
-                <span class="label">Players</span>
-                <span class="value" data-cy="player-count">
-                  {{ tournament()!.registeredPlayers.length }}/{{ tournament()!.config.maxPlayers }}
+        <!-- What the viewer can do right now. -->
+        <section class="action-bar panel" data-cy="action-bar">
+          @if (t.status === 'COMPLETED') {
+            <div class="result">
+              <app-icon name="tournament" [size]="20" />
+              <span>Won by <strong>{{ winnerName() }}</strong> · {{ t.duration }}</span>
+              @if (me()?.registered && me()?.finishPosition) {
+                <span class="muted">You finished {{ ordinal(me()!.finishPosition) }}
+                  @if ((me()?.prizeWon ?? 0) > 0) { and won <strong class="money">{{ me()!.prizeWon | number }}</strong> }
                 </span>
-              </div>
-
-              <div class="info-item">
-                <span class="label">Level Duration</span>
-                <span class="value" data-cy="level-duration">⏱️ {{ tournament()!.config.levelDurationMinutes }} min</span>
-              </div>
-
-              <div class="info-item">
-                <span class="label">Starting Blinds</span>
-                <span class="value">
-                  {{ tournament()!.config.blindLevels[0].smallBlind }}/{{ tournament()!.config.blindLevels[0].bigBlind }}
-                </span>
-              </div>
-
-              @if (spotsRemaining() > 0) {
-                <div class="info-item">
-                  <span class="label">Spots Remaining</span>
-                  <span class="value" data-cy="spots-remaining">{{ spotsRemaining() }}</span>
-                </div>
               }
             </div>
-
-            <!-- Prize Structure -->
-            <div class="prize-structure" data-cy="prize-structure">
-              <h3>Prize Structure</h3>
-              <div class="prize-list">
-                @for (prize of tournament()!.config.prizeStructure; track prize.position) {
-                  <div class="prize-item">
-                    <span class="position">{{ prize.position }}{{ getOrdinalSuffix(prize.position) }}</span>
-                    <span class="percentage">{{ prize.percentage }}%</span>
-                    <span class="amount" [attr.data-cy]="'prize-' + prize.position + getOrdinalSuffix(prize.position)">{{ calculatePrize(prize) | number }}</span>
-                  </div>
+          } @else if (t.status === 'CANCELLED') {
+            <span class="muted">This tournament was cancelled.</span>
+          } @else {
+            <div class="my-status">
+              @if (me()?.registered) {
+                @switch (me()!.status) {
+                  @case ('REGISTERED') { <span class="ok">You are registered.</span> }
+                  @case ('PLAYING') {
+                    <span class="ok">You are in — {{ me()!.chips | number }} chips
+                      @if (me()!.tableNumber) { at table {{ me()!.tableNumber }} }
+                      @if (me()!.pendingChips > 0) { (+{{ me()!.pendingChips | number }} next hand) }
+                    </span>
+                  }
+                  @case ('AWAITING_REBUY') {
+                    <span class="warn" data-cy="rebuy-offer">You are out of chips — rebuy within {{ rebuyCountdown() }}s to stay in.</span>
+                  }
+                  @default {
+                    <span class="muted">You finished {{ ordinal(me()!.finishPosition) }}
+                      @if ((me()!.prizeWon) > 0) { — won <strong class="money">{{ me()!.prizeWon | number }}</strong> }
+                    </span>
+                  }
                 }
-              </div>
-            </div>
-          </section>
-
-          <!-- Players List Panel -->
-          <section class="players-panel" data-cy="players-panel">
-            <h2>
-              Registered Players 
-              <span class="count">({{ tournament()!.registeredPlayers.length }})</span>
-            </h2>
-            
-            <div class="players-list">
-              @for (player of registeredPlayers(); track player.id; let i = $index) {
-                <div
-                  class="player-row player-item"
-                  [class.me]="player.id === myPlayer()?.id"
-                  [attr.data-cy]="'player-' + i"
-                >
-                  <span class="player-index">{{ i + 1 }}</span>
-                  <span class="player-icon"></span>
-                  <span class="player-name">{{ player.name }}</span>
-                  @if (player.id === myPlayer()?.id) {
-                    <span class="you-badge" data-cy="you-badge">You</span>
-                  }
-                </div>
-              } @empty {
-                <div class="empty-players" data-cy="no-players">
-                  <p>No players registered yet. Be the first!</p>
-                </div>
+              } @else if (canRegister()) {
+                <span class="muted">{{ spotsLeft() }} of {{ t.maxPlayers }} seats left.</span>
+              } @else if (isInProgress(t.status)) {
+                <span class="muted">Registration is closed. You can watch any table.</span>
               }
             </div>
 
-            <!-- Registration Action -->
-            <div class="registration-action">
-              @if (!isRegistered() && canRegister()) {
-                <button 
-                  class="btn-register"
-                  (click)="register()"
-                  [disabled]="isRegistering()"
-                  data-cy="register-btn"
-                >
-                  @if (isRegistering()) {
-                    <span class="spinner-small"></span> Registering...
-                  } @else {
-                    Register ({{ tournament()!.config.buyIn | number }})
-                  }
+            <div class="actions">
+              @if (!me()?.registered && canRegister()) {
+                <button type="button" class="btn btn-primary" (click)="store.register(t.id)" [disabled]="busy()" data-cy="register-btn">
+                  Register · {{ t.buyIn | number }}
                 </button>
               }
+              @if (me()?.canUnregister) {
+                <button type="button" class="btn btn-secondary" (click)="store.unregister(t.id)" [disabled]="busy()" data-cy="unregister-btn">
+                  Unregister
+                </button>
+              }
+              @if (me()?.canRebuy) {
+                <button type="button" class="btn btn-success" (click)="store.rebuy(t.id)" [disabled]="busy()" data-cy="rebuy-btn">
+                  Rebuy · {{ t.rebuyAmount | number }} for {{ t.startingChips | number }}
+                </button>
+              }
+              @if (me()?.canAddOn) {
+                <button type="button" class="btn btn-success" (click)="store.addOn(t.id)" [disabled]="busy()" data-cy="addon-btn">
+                  Add-on · {{ t.addOnAmount | number }} for {{ t.addOnChips | number }}
+                </button>
+              }
+              @if (me()?.gameId) {
+                <a class="btn btn-primary" [routerLink]="['/tournaments', t.id, 'play']" data-cy="go-to-table-btn">
+                  Go to my table
+                </a>
+              }
 
-              @if (isRegistered() && canUnregister()) {
-                <div class="registered-info">
-                  <span class="registered-badge">You are registered!</span>
-                  <button 
-                    class="btn-unregister"
-                    (click)="unregister()"
-                    data-cy="unregister-btn"
-                  >
-                    Unregister
+              @if (me()?.organiser) {
+                @if (t.status === 'REGISTERING') {
+                  <button type="button" class="btn btn-secondary" (click)="store.start(t.id)"
+                    [disabled]="busy() || t.registeredPlayers < t.minPlayers" data-cy="start-btn"
+                    [title]="t.registeredPlayers < t.minPlayers ? 'Needs ' + t.minPlayers + ' players' : 'Start now'">
+                    Start now
                   </button>
-                </div>
-              }
-
-              @if (isRegistered() && tournament()!.status === 'RUNNING') {
-                <button
-                  class="btn-play"
-                  (click)="goToTable()"
-                  data-cy="go-to-table-btn"
-                >
-                  Go to Table
+                }
+                @if (isPlaying(t.status) || t.status === 'ON_BREAK') {
+                  <button type="button" class="btn btn-secondary" (click)="store.pause(t.id)" [disabled]="busy()" data-cy="pause-btn">Pause</button>
+                }
+                @if (t.status === 'PAUSED') {
+                  <button type="button" class="btn btn-secondary" (click)="store.resume(t.id)" [disabled]="busy()" data-cy="resume-btn">Resume</button>
+                }
+                <button type="button" class="btn btn-quiet" (click)="confirmingCancel.set(true)" [disabled]="busy()" data-cy="cancel-btn">
+                  Cancel tournament
                 </button>
               }
+            </div>
+          }
+        </section>
 
-              @if (tournament()!.status === 'FINISHED') {
-                <div class="tournament-finished">
-                  <p>This tournament has ended</p>
-                </div>
+        @if (t.handForHand) {
+          <div class="banner warning" data-cy="hand-for-hand">
+            On the bubble: hand-for-hand. Every table plays one hand at a time until someone busts.
+          </div>
+        }
+
+        <div class="lobby-grid">
+          <!-- The clock -->
+          @if (isInProgress(t.status)) {
+            <section class="panel clock-panel" data-cy="clock-panel">
+              <app-blind-timer
+                [currentBlinds]="t.currentBlinds"
+                [nextBlinds]="t.nextBlinds"
+                [secondsLeft]="clockSeconds()"
+                [totalSeconds]="clockTotal()"
+                [onBreak]="t.onBreak"
+                [paused]="t.status === 'PAUSED'" />
+              <dl class="stats">
+                <div><dt>Players left</dt><dd class="numeric">{{ t.playersRemaining }}/{{ t.registeredPlayers }}</dd></div>
+                <div><dt>Average stack</dt><dd class="numeric">{{ t.averageStack | number }}</dd></div>
+                <div><dt>Chip leader</dt><dd>{{ t.chipLeaderName }} <span class="numeric muted">{{ t.chipLeaderStack | number }}</span></dd></div>
+                <div><dt>Tables</dt><dd class="numeric">{{ t.tableCount }}</dd></div>
+                <div><dt>Running for</dt><dd class="numeric">{{ t.duration }}</dd></div>
+              </dl>
+            </section>
+          }
+
+          <!-- The rules -->
+          <section class="panel" data-cy="info-panel">
+            <h2>Details</h2>
+            <dl class="info-grid">
+              <div><dt>Buy-in</dt><dd class="numeric gold" data-cy="buy-in">{{ t.buyIn | number }}</dd></div>
+              <div><dt>Starting stack</dt><dd class="numeric" data-cy="starting-chips">{{ t.startingChips | number }}</dd></div>
+              <div><dt>Prize pool</dt><dd class="numeric money" data-cy="prize-pool">{{ t.prizePool | number }}</dd></div>
+              <div><dt>Players</dt><dd class="numeric" data-cy="player-count">{{ t.registeredPlayers }}/{{ t.maxPlayers }} (min {{ t.minPlayers }})</dd></div>
+              <div><dt>Levels</dt><dd data-cy="level-duration">{{ t.levelDurationMinutes }} min</dd></div>
+              <div><dt>Breaks</dt><dd>
+                @if (t.breakEveryLevels > 0) { {{ t.breakDurationMinutes }} min every {{ t.breakEveryLevels }} levels } @else { None }
+              </dd></div>
+              @if (t.status === 'REGISTERING') {
+                <div><dt>Starts</dt><dd>
+                  @if (t.scheduledStartTime) {
+                    {{ t.scheduledStartTime | date:'EEE d MMM, HH:mm' }}
+                    <span class="muted">(in {{ startsIn() }})</span>
+                  } @else if (t.type === 'SIT_AND_GO') { When full } @else { When the organiser starts it }
+                </dd></div>
               }
+              <div><dt>Late registration</dt><dd>
+                @if (t.lateRegistrationLevels > 0) { Until the end of level {{ t.lateRegistrationLevels }} } @else { None }
+              </dd></div>
+              @if (t.type === 'REBUY') {
+                <div><dt>Rebuys</dt><dd>{{ t.rebuyAmount | number }} for {{ t.startingChips | number }}, up to {{ t.maxRebuys }}, until level {{ t.rebuyDeadlineLevel }}
+                  <span class="muted">({{ t.totalRebuys }} so far)</span></dd></div>
+                @if (t.addOnAmount > 0) {
+                  <div><dt>Add-on</dt><dd>{{ t.addOnAmount | number }} for {{ t.addOnChips | number }} at the break after level {{ t.rebuyDeadlineLevel }}
+                    <span class="muted">({{ t.totalAddOns }} so far)</span></dd></div>
+                }
+              }
+              @if (t.type === 'BOUNTY') {
+                <div><dt>Bounty</dt><dd class="numeric">{{ t.bountyAmount | number }} per knockout</dd></div>
+              }
+            </dl>
+          </section>
 
-              @if (!canRegister() && spotsRemaining() === 0 && tournament()!.status === 'REGISTERING') {
-                <div class="tournament-full" data-cy="tournament-full">
-                  <p>Tournament is full</p>
+          <!-- Prizes -->
+          <section class="panel" data-cy="prize-structure">
+            <h2>Prizes <span class="muted small">{{ t.paidPositions }} paid</span></h2>
+            <div class="payouts">
+              @for (payout of t.payouts; track payout.position) {
+                <div class="payout-row" [attr.data-cy]="'prize-' + payout.position">
+                  <span class="position">{{ ordinal(payout.position) }}</span>
+                  <span class="percentage muted">{{ payout.percentage }}%</span>
+                  <span class="amount numeric money">{{ payout.amount | number }}</span>
                 </div>
               }
             </div>
+            @if (t.status === 'REGISTERING' || t.lateRegistrationOpen) {
+              <p class="hint">Grows with every entry{{ t.type === 'REBUY' ? ', rebuy and add-on' : '' }}.</p>
+            }
           </section>
 
-          <!-- Blind Structure Panel -->
-          <section class="blinds-panel" data-cy="blinds-panel">
-            <h2>Blind Structure</h2>
+          <!-- Standings -->
+          <section class="panel standings" data-cy="players-panel">
+            <app-tournament-leaderboard [players]="t.players" [myPlayerId]="me()?.playerId ?? null" />
+          </section>
 
-            <div class="blinds-table" data-cy="blind-structure">
-              <div class="blinds-header">
-                <span>Level</span>
-                <span>Blinds</span>
-                <span>Ante</span>
-                <span>Duration</span>
+          <!-- Tables -->
+          @if (t.tables.length > 0) {
+            <section class="panel" data-cy="tables-panel">
+              <h2>Tables</h2>
+              <div class="tables-list">
+                @for (table of t.tables; track table.id) {
+                  <div class="table-row" [class.mine]="table.id === me()?.tableId">
+                    <span class="table-name">Table {{ table.tableNumber }}
+                      @if (table.isFinalTable) { <span class="final-badge">Final</span> }
+                    </span>
+                    <span class="muted numeric">{{ table.playerCount }} players</span>
+                    <a class="btn btn-ghost btn-sm" [routerLink]="['/tournaments', t.id, 'play']"
+                      [queryParams]="{ table: table.gameId }" [attr.data-cy]="'watch-table-' + table.tableNumber">
+                      {{ table.id === me()?.tableId ? 'Play' : 'Watch' }}
+                    </a>
+                  </div>
+                }
               </div>
+            </section>
+          }
 
-              @for (level of tournament()!.config.blindLevels; track level.level; let i = $index) {
-                <div
-                  class="blinds-row"
-                  [class.current]="tournament()!.currentLevel === level.level"
-                  [class.passed]="tournament()!.currentLevel > level.level"
-                  [attr.data-cy]="'blind-level-' + level.level"
-                >
-                  <span class="level-num">{{ level.level }}</span>
-                  <span class="blinds">{{ level.smallBlind }}/{{ level.bigBlind }}</span>
-                  <span class="ante">{{ level.ante || '-' }}</span>
-                  <span class="duration">{{ level.durationMinutes }}m</span>
+          <!-- Blind structure -->
+          <section class="panel" data-cy="blinds-panel">
+            <h2>Blind structure</h2>
+            <div class="blinds-table" data-cy="blind-structure">
+              <div class="blinds-header"><span>Level</span><span>Blinds</span><span>Ante</span></div>
+              @for (level of t.blindLevels; track level.level) {
+                <div class="blinds-row"
+                  [class.current]="isInProgress(t.status) && t.currentLevel === level.level"
+                  [class.passed]="isInProgress(t.status) && t.currentLevel > level.level"
+                  [attr.data-cy]="'blind-level-' + level.level">
+                  <span class="numeric">{{ level.level }}</span>
+                  <span class="numeric">{{ level.smallBlind | number }}/{{ level.bigBlind | number }}</span>
+                  <span class="numeric">{{ level.ante ? (level.ante | number) : '–' }}</span>
                 </div>
-
-                <!-- Break indicator -->
-                @if (shouldShowBreak(level.level)) {
+                @if (breakAfterLevel(t, level.level)) {
                   <div class="break-row" data-cy="break-indicator">
-                    Break ({{ tournament()!.config.breakDurationMinutes }} min)
+                    Break · {{ t.breakDurationMinutes }} min
+                    @if (t.type === 'REBUY' && t.addOnAmount > 0 && level.level === t.rebuyDeadlineLevel) { · add-on }
                   </div>
                 }
               }
+              <p class="hint">The last level repeats if play goes beyond it.</p>
             </div>
           </section>
         </div>
+
+        @if (confirmingCancel()) {
+          <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
+            <div class="modal-panel">
+              <div class="modal-header"><h2 class="modal-title" id="cancel-title">Cancel this tournament?</h2></div>
+              <div class="modal-body"><p>Its tables close straight away and nobody is paid. This cannot be undone.</p></div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" (click)="confirmingCancel.set(false)">Keep it</button>
+                <button type="button" class="btn btn-danger" (click)="cancel()" data-cy="confirm-cancel-btn">Cancel tournament</button>
+              </div>
+            </div>
+          </div>
+        }
       }
     </div>
   `,
   styles: [`
-    .tournament-lobby {
-      max-width: 1400px;
-      margin: 0 auto;
-      padding: var(--space-6) var(--space-5) var(--space-10);
-    }
+    .tournament-lobby { max-width: 1280px; margin: 0 auto; padding: var(--space-6) var(--space-5) var(--space-10); }
+    .state { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-12); color: var(--text-muted); }
 
-    .loading-state, .error-state, .not-found-state {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 50vh;
-      text-align: center;
-    }
+    .lobby-header { margin-bottom: var(--space-4); }
+    .back-link { color: var(--text-muted); font-size: var(--text-sm); text-decoration: none; }
+    .back-link:hover { color: var(--text-primary); }
+    .title-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-2); }
+    .title-row h1 { margin: 0; font-size: var(--text-xl); color: var(--text-primary); }
+    .subtitle { margin: var(--space-1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
 
-    .spinner {
-      width: 48px;
-      height: 48px;
-      border: 4px solid rgba(255, 255, 255, 0.1);
-      border-top-color: var(--accent);
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
-    }
+    .status-badge { padding: 2px var(--space-3); border-radius: var(--radius-pill); font-size: var(--text-xs);
+      font-weight: var(--weight-semibold); text-transform: uppercase; background: var(--fill-muted); color: var(--text-secondary); }
+    .status-badge.open { background: var(--success-dim); color: var(--success); }
+    .status-badge.live { background: var(--info-dim); color: var(--info); }
+    .status-badge.hot { background: var(--warning-dim); color: var(--warning); }
 
-    .spinner-small {
-      display: inline-block;
-      width: 16px;
-      height: 16px;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-top-color: #fff;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
+    .panel { padding: var(--space-4); }
+    .panel h2 { margin: 0 0 var(--space-3); font-size: var(--text-md); color: var(--text-primary); display: flex; align-items: baseline; gap: var(--space-2); }
+    .small { font-size: var(--text-xs); font-weight: var(--weight-normal); }
 
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
+    .action-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); }
+    .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+    .result { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; color: var(--text-primary); }
+    .ok { color: var(--success); }
+    .warn { color: var(--warning); font-weight: var(--weight-semibold); }
+    .muted { color: var(--text-muted); }
+    .money { color: var(--success); }
+    .gold { color: var(--accent); }
 
-    .lobby-header {
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-      margin-bottom: 2rem;
-      max-width: 1200px;
-      margin-left: auto;
-      margin-right: auto;
-    }
+    .banner { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); margin-bottom: var(--space-4); font-size: var(--text-sm); }
+    .banner.warning { background: var(--warning-dim); color: var(--warning); }
+    .banner.danger { background: var(--danger-dim); color: var(--danger); }
 
-    .btn-back-link {
-      background: none;
-      border: none;
-      color: var(--text-secondary);
-      cursor: pointer;
-      font-size: 1rem;
-      padding: 0;
-    }
+    .lobby-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-4); align-items: start; }
+    .standings { grid-row: span 2; }
 
-    .btn-back-link:hover {
-      color: #fff;
-    }
+    .clock-panel { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; }
+    .stats { display: grid; gap: var(--space-2); margin: 0; flex: 1; min-width: 160px; }
+    .stats div, .info-grid div { display: flex; flex-direction: column; gap: 2px; }
+    dt { font-size: var(--text-2xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    dd { margin: 0; color: var(--text-primary); font-size: var(--text-sm); }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin: 0; }
 
-    .lobby-header h1 {
-      flex: 1;
-      font-size: var(--text-lg);
-      margin: 0;
-      color: var(--text-primary);
-    }
+    .payouts { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
+    .payout-row { display: grid; grid-template-columns: 3.5rem 3rem 1fr; padding: 6px var(--space-2); border-radius: var(--radius-sm);
+      background: var(--fill-subtle); font-size: var(--text-sm); }
+    .payout-row .amount { text-align: right; font-weight: var(--weight-semibold); }
+    .hint { margin: var(--space-2) 0 0; color: var(--text-faint); font-size: var(--text-xs); }
 
-    .status-badge {
-      padding: 0.5rem 1rem;
-      border-radius: 9999px;
-      font-size: 0.875rem;
-      font-weight: 600;
-      text-transform: uppercase;
-    }
+    .tables-list { display: flex; flex-direction: column; gap: 2px; }
+    .table-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: var(--space-3);
+      padding: 6px var(--space-2); border-radius: var(--radius-sm); background: var(--fill-subtle); font-size: var(--text-sm); }
+    .table-row.mine { outline: 1px solid var(--success); }
+    .table-name { color: var(--text-primary); }
+    .final-badge { margin-left: var(--space-1); padding: 0 6px; border-radius: var(--radius-pill); background: var(--warning-dim); color: var(--warning); font-size: var(--text-2xs); }
 
-    .status-badge.registering { background: rgba(16, 185, 129, 0.2); color: var(--success); }
-    .status-badge.running { background: rgba(59, 130, 246, 0.2); color: var(--info); }
-    .status-badge.finished { background: rgba(107, 114, 128, 0.2); color: #9ca3af; }
+    .blinds-table { display: flex; flex-direction: column; gap: 2px; max-height: 420px; overflow-y: auto; }
+    .blinds-header, .blinds-row { display: grid; grid-template-columns: 3rem 1fr 4rem; gap: var(--space-2); padding: 6px var(--space-2); font-size: var(--text-sm); }
+    .blinds-header { color: var(--text-muted); font-size: var(--text-2xs); text-transform: uppercase; position: sticky; top: 0; background: var(--bg-surface); }
+    .blinds-row { background: var(--fill-subtle); border-radius: var(--radius-sm); color: var(--text-primary); }
+    .blinds-row.current { background: var(--info-dim); outline: 1px solid var(--info); }
+    .blinds-row.passed { opacity: 0.5; }
+    .break-row { text-align: center; padding: 4px; color: var(--success); font-size: var(--text-xs); }
 
-    .lobby-content {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      gap: 1.5rem;
-      max-width: 1200px;
-      margin: 0 auto;
-    }
-
-    @media (max-width: 1024px) {
-      .lobby-content {
-        grid-template-columns: 1fr 1fr;
-      }
-    }
-
-    @media (max-width: 768px) {
-      .lobby-content {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .info-panel, .players-panel, .blinds-panel {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 1rem;
-      padding: 1.5rem;
-    }
-
-    h2 {
-      font-size: 1.25rem;
-      margin: 0 0 1rem;
-      color: var(--accent);
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-
-    h2 .count {
-      color: var(--text-secondary);
-      font-weight: normal;
-    }
-
-    .info-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 1rem;
-      margin-bottom: 1.5rem;
-    }
-
-    .info-item {
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-    }
-
-    .info-item .label {
-      font-size: 0.75rem;
-      color: var(--text-secondary);
-      text-transform: uppercase;
-    }
-
-    .info-item .value {
-      font-size: 1rem;
-      color: #fff;
-    }
-
-    .info-item .value.gold { color: var(--warning); }
-    .info-item .value.green { color: var(--success); }
-
-    .prize-structure h3 {
-      font-size: 1rem;
-      margin: 0 0 0.75rem;
-      color: var(--text-primary);
-    }
-
-    .prize-list {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
-
-    .prize-item {
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-      padding: 0.5rem;
-      background: rgba(0, 0, 0, 0.2);
-      border-radius: 0.25rem;
-    }
-
-    .prize-item .position {
-      font-weight: 600;
-      min-width: 3rem;
-    }
-
-    .prize-item .percentage {
-      color: var(--text-secondary);
-      min-width: 3rem;
-    }
-
-    .prize-item .amount {
-      color: var(--success);
-      font-weight: 600;
-      margin-left: auto;
-    }
-
-    .players-list {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-      max-height: 300px;
-      overflow-y: auto;
-      margin-bottom: 1rem;
-    }
-
-    .player-row {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      padding: 0.5rem 0.75rem;
-      background: rgba(0, 0, 0, 0.2);
-      border-radius: 0.5rem;
-      transition: background 0.2s;
-    }
-
-    .player-row.me {
-      background: rgba(16, 185, 129, 0.2);
-      border: 1px solid rgba(16, 185, 129, 0.3);
-    }
-
-    .player-index {
-      width: 1.5rem;
-      text-align: center;
-      color: var(--text-secondary);
-      font-size: 0.875rem;
-    }
-
-    .player-name {
-      flex: 1;
-    }
-
-    .you-badge {
-      padding: 0.125rem 0.5rem;
-      background: rgba(16, 185, 129, 0.3);
-      color: var(--success);
-      border-radius: 9999px;
-      font-size: 0.75rem;
-    }
-
-    .empty-players {
-      text-align: center;
-      padding: 2rem;
-      color: var(--text-secondary);
-    }
-
-    .registration-action {
-      padding-top: 1rem;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .btn-register, .btn-play {
-      width: 100%;
-      padding: 1rem;
-      font-size: 1.1rem;
-      font-weight: 600;
-      border: none;
-      border-radius: 0.5rem;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .btn-register {
-      background: linear-gradient(135deg, var(--success) 0%, #059669 100%);
-      color: #fff;
-    }
-
-    .btn-register:hover:not(:disabled) {
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4);
-    }
-
-    .btn-register:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    .btn-play {
-      background: linear-gradient(135deg, var(--info) 0%, #2563eb 100%);
-      color: #fff;
-    }
-
-    .btn-play:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
-    }
-
-    .registered-info {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .registered-badge {
-      color: var(--success);
-      font-weight: 600;
-    }
-
-    .btn-unregister {
-      padding: 0.5rem 1rem;
-      background: rgba(239, 68, 68, 0.2);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      border-radius: 0.5rem;
-      color: var(--danger);
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .btn-unregister:hover {
-      background: rgba(239, 68, 68, 0.3);
-    }
-
-    .tournament-finished, .tournament-full {
-      text-align: center;
-      color: var(--text-secondary);
-    }
-
-    .blinds-table {
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-      max-height: 400px;
-      overflow-y: auto;
-    }
-
-    .blinds-header, .blinds-row {
-      display: grid;
-      grid-template-columns: 3rem 1fr 3rem 4rem;
-      gap: 0.5rem;
-      padding: 0.5rem 0.75rem;
-      font-size: 0.875rem;
-    }
-
-    .blinds-header {
-      color: var(--text-secondary);
-      text-transform: uppercase;
-      font-size: 0.75rem;
-      position: sticky;
-      top: 0;
-      background: rgba(22, 33, 62, 0.95);
-    }
-
-    .blinds-row {
-      background: rgba(0, 0, 0, 0.2);
-      border-radius: 0.25rem;
-      transition: all 0.2s;
-    }
-
-    .blinds-row.current {
-      background: rgba(59, 130, 246, 0.3);
-      border: 1px solid rgba(59, 130, 246, 0.5);
-    }
-
-    .blinds-row.passed {
-      opacity: 0.5;
-    }
-
-    .break-row {
-      text-align: center;
-      padding: 0.5rem;
-      background: rgba(245, 158, 11, 0.1);
-      color: var(--warning);
-      border-radius: 0.25rem;
-      font-size: 0.875rem;
+    @media (width <= 640px) {
+      .tournament-lobby { padding: var(--space-4) var(--space-4) var(--space-8); }
+      .info-grid { grid-template-columns: 1fr; }
+      .standings { grid-row: auto; }
     }
   `]
 })
 export class TournamentLobbyComponent implements OnInit, OnDestroy {
   protected readonly store = inject(TournamentStore);
-  private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
-  private readonly authService = inject(AuthService);
-  private readonly destroy$ = new Subject<void>();
 
-  
-  private readonly vm = toSignal(this.store.tournamentLobbyVm$, {
-    initialValue: {
-      tournament: null,
-      registeredPlayers: [],
-      canRegister: false,
-      isRegistered: false,
-      isLoading: true,
-      error: null,
-      spotsRemaining: 0,
-      prizePool: 0
-    }
+  readonly t = toSignal(this.store.detail$, { initialValue: null as TournamentDetail | null });
+  readonly me = toSignal(this.store.me$, { initialValue: null as MyTournamentStatus | null });
+  readonly receivedAt = toSignal(this.store.receivedAt$, { initialValue: 0 });
+  readonly isLoading = toSignal(this.store.isLoading$, { initialValue: true });
+  readonly busy = toSignal(this.store.busy$, { initialValue: false });
+  readonly error = toSignal(this.store.error$, { initialValue: null as string | null });
+
+  /** Ticks once a second, so the countdowns move between server updates. */
+  private readonly now = toSignal(interval(1000).pipe(map(() => Date.now())), { initialValue: Date.now() });
+
+  readonly confirmingCancel = signal(false);
+
+  readonly isInProgress = isInProgress;
+  readonly isPlaying = isPlaying;
+  readonly ordinal = ordinal;
+  readonly breakAfterLevel = breakAfterLevel;
+
+  readonly statusText = computed(() => statusLabel(this.t()?.status));
+  readonly typeText = computed(() => typeLabel(this.t()?.type));
+
+  readonly statusClass = computed(() => {
+    const status = this.t()?.status;
+    if (status === 'REGISTERING' || status === 'LATE_REGISTRATION') return 'open';
+    if (status === 'FINAL_TABLE' || status === 'HEADS_UP') return 'hot';
+    return isInProgress(status) ? 'live' : '';
   });
 
-  readonly tournament = computed(() => this.vm().tournament);
-  readonly registeredPlayers = computed(() => this.vm().registeredPlayers);
-  readonly canRegister = computed(() => this.vm().canRegister);
-  readonly isRegistered = computed(() => this.vm().isRegistered);
-  readonly isLoading = computed(() => this.vm().isLoading);
-  readonly error = computed(() => this.vm().error);
-  readonly spotsRemaining = computed(() => this.vm().spotsRemaining);
+  readonly canRegister = computed(() => {
+    const t = this.t();
+    if (!t) return false;
+    return (t.status === 'REGISTERING' || t.lateRegistrationOpen) && t.registeredPlayers < t.maxPlayers;
+  });
 
-  readonly myPlayer = toSignal(this.store.myPlayer$, { initialValue: null });
-  readonly isRegistering = toSignal(this.store.isRegistering$, { initialValue: false });
+  readonly spotsLeft = computed(() => {
+    const t = this.t();
+    return t ? Math.max(0, t.maxPlayers - t.registeredPlayers) : 0;
+  });
+
+  /** Seconds on the clock: the break while on one, otherwise the level; frozen when paused. */
+  readonly clockSeconds = computed(() => {
+    const t = this.t();
+    if (!t) return 0;
+    const reported = t.onBreak ? t.secondsLeftInBreak : t.secondsToNextLevel;
+    if (t.status === 'PAUSED') return reported;
+    return secondsLeftSince(reported, this.receivedAt(), this.now());
+  });
+
+  readonly clockTotal = computed(() => {
+    const t = this.t();
+    if (!t) return 1;
+    return (t.onBreak ? t.breakDurationMinutes : t.levelDurationMinutes) * 60;
+  });
+
+  readonly rebuyCountdown = computed(() => {
+    const me = this.me();
+    if (!me) return 0;
+    return Math.ceil(secondsLeftSince(me.rebuySecondsLeft, this.receivedAt(), this.now()));
+  });
+
+  readonly startsIn = computed(() => {
+    const start = this.t()?.scheduledStartTime;
+    if (!start) return '';
+    return formatClock((new Date(start).getTime() - this.now()) / 1000);
+  });
+
+  readonly winnerName = computed(() =>
+    this.t()?.players.find(p => p.finishPosition === 1)?.playerName ?? '');
 
   ngOnInit(): void {
-    const tournamentId = this.route.snapshot.paramMap.get('id');
-    if (tournamentId) {
-      this.store.loadTournament(tournamentId);
-      this.store.subscribeTournamentUpdates(tournamentId);
+    const id = this.route.snapshot.paramMap.get('id');
+    if (id) {
+      this.store.loadTournament(id);
+      this.store.follow(id);
     }
   }
 
   ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
+    this.store.stopFollowing();
   }
 
-  register(): void {
-    const tournament = this.tournament();
-    const user = this.authService.getCurrentUserValue();
-    
-    if (tournament && user) {
-      this.store.registerForTournament({
-        tournamentId: tournament.id,
-        playerName: user.username
-      });
+  cancel(): void {
+    const t = this.t();
+    this.confirmingCancel.set(false);
+    if (t) {
+      this.store.cancel(t.id);
     }
   }
 
-  unregister(): void {
-    const tournament = this.tournament();
-    if (tournament) {
-      this.store.unregisterFromTournament(tournament.id);
-    }
-  }
-
-  canUnregister(): boolean {
-    const status = this.tournament()?.status;
-    return status === 'REGISTERING';
-  }
-
-  goToTable(): void {
-    const tournament = this.tournament();
-    if (tournament) {
-      this.router.navigate(['/tournament', tournament.id, 'play']);
-    }
-  }
-
-  goBack(): void {
-    this.router.navigate(['/tournaments']);
-  }
-
-  getOrdinalSuffix(n: number): string {
-    if (n > 3 && n < 21) return 'th';
-    switch (n % 10) {
-      case 1: return 'st';
-      case 2: return 'nd';
-      case 3: return 'rd';
-      default: return 'th';
-    }
-  }
-
-  calculatePrize(prize: PrizeStructure): number {
-    const pool = this.tournament()?.prizePool ?? 0;
-    return Math.floor(pool * (prize.percentage / 100));
-  }
-
-  shouldShowBreak(level: number): boolean {
-    const config = this.tournament()?.config;
-    if (!config || config.breakAfterLevels <= 0) return false;
-    return level % config.breakAfterLevels === 0 && 
-           level < config.blindLevels.length;
+  isOverStatus(): boolean {
+    return isOver(this.t()?.status);
   }
 }

@@ -112,6 +112,11 @@ public class BlindStructure {
     public static BlindStructure custom(List<BlindLevel> levels, int levelDurationMinutes) {
         return new BlindStructure(levels, levelDurationMinutes);
     }
+
+    /** The same levels, each lasting the given number of minutes. */
+    public BlindStructure withLevelDuration(int minutes) {
+        return new BlindStructure(levels, minutes);
+    }
     
     
     public BlindLevel getLevelAt(int levelNumber) {

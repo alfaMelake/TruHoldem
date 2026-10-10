@@ -6,12 +6,14 @@ export const TOURNAMENT_ROUTES: Routes = [
     path: '',
     loadComponent: () => import('./tournament-list/tournament-list.component')
       .then(m => m.TournamentListComponent),
+    canActivate: [authGuard],
     title: 'Tournaments - TruHoldem'
   },
   {
     path: ':id',
     loadComponent: () => import('./tournament-lobby/tournament-lobby.component')
       .then(m => m.TournamentLobbyComponent),
+    canActivate: [authGuard],
     title: 'Tournament Lobby - TruHoldem'
   },
   {

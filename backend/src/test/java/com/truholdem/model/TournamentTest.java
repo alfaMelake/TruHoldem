@@ -187,14 +187,17 @@ class TournamentTest {
         }
 
         @Test
-        @DisplayName("should create tables on start")
-        void shouldCreateTablesOnStart() {
+        @DisplayName("should leave opening tables to the director")
+        void shouldLeaveTablesToTheDirector() {
             registerMinimumPlayers();
             
             tournament.start();
             
-            assertThat(tournament.getTables()).isNotEmpty();
-            assertThat(tournament.getActiveTables()).isNotEmpty();
+            // Tables are dealt at real poker tables, which only the director can open.
+            assertThat(tournament.getTables()).isEmpty();
+            assertThat(tournament.getLevelStartTime()).isNotNull();
+            assertThat(tournament.getSecondsLeftInLevel(java.time.Instant.now()))
+                .isEqualTo(tournament.getLevelDurationSeconds());
         }
 
         @Test
@@ -237,11 +240,12 @@ class TournamentTest {
         void shouldEliminatePlayer() {
             UUID playerId = tournament.getRegistrations().get(0).getPlayerId();
             
-            tournament.eliminatePlayer(playerId);
+            int position = tournament.getPlayersRemaining();
+            tournament.eliminatePlayer(playerId, position, 0);
             
             TournamentRegistration reg = tournament.findRegistration(playerId).orElseThrow();
             assertThat(reg.getStatus()).isEqualTo(RegistrationStatus.ELIMINATED);
-            assertThat(reg.getFinishPosition()).isNotNull();
+            assertThat(reg.getFinishPosition()).isEqualTo(position);
         }
 
         @Test
@@ -250,9 +254,11 @@ class TournamentTest {
             
             List<TournamentRegistration> regs = tournament.getActiveRegistrations();
             for (int i = 0; i < regs.size() - 1; i++) {
-                tournament.eliminatePlayer(regs.get(i).getPlayerId());
+                tournament.eliminatePlayer(regs.get(i).getPlayerId(), tournament.getPlayersRemaining(), 0);
             }
+            TournamentRegistration winner = tournament.completeWithWinner();
             
+            assertThat(winner.getFinishPosition()).isEqualTo(1);
             assertThat(tournament.getStatus()).isEqualTo(TournamentStatus.COMPLETED);
             assertThat(tournament.getEndTime()).isNotNull();
         }
@@ -277,8 +283,9 @@ class TournamentTest {
 
             // Eliminate players until 2 remain (eliminate first 2 of 4)
             for (int i = 0; i < playerIds.size() - 2; i++) {
-                tournament.eliminatePlayer(playerIds.get(i));
+                tournament.eliminatePlayer(playerIds.get(i), tournament.getPlayersRemaining(), 0);
             }
+            tournament.refreshPlayingStatus(1);
 
             assertThat(tournament.getStatus()).isEqualTo(TournamentStatus.HEADS_UP);
         }
@@ -438,14 +445,19 @@ class TournamentTest {
         @DisplayName("should track rebuy usage")
         void shouldTrackRebuyUsage() {
             Tournament rebuyTournament = new Tournament("Rebuy", TournamentType.REBUY);
-            TournamentRegistration reg = new TournamentRegistration(
-                rebuyTournament, UUID.randomUUID(), "Player1");
+            rebuyTournament.registerPlayer(UUID.randomUUID(), "Player0");
+            TournamentRegistration reg = rebuyTournament.registerPlayer(UUID.randomUUID(), "Player1");
+            rebuyTournament.start();
+            reg.updateChips(0);
             
+            // A double rebuy: the first leaves the stack at the starting stack, still eligible.
             reg.rebuy(1500);
             reg.rebuy(1500);
             
             assertThat(reg.getRebuysUsed()).isEqualTo(2);
-            assertThat(reg.getCurrentChips()).isEqualTo(rebuyTournament.getStartingChips() + 3000);
+            assertThat(reg.getPendingChips()).isEqualTo(3000);
+            assertThat(reg.takePendingChips()).isEqualTo(3000);
+            assertThat(reg.getCurrentChips()).isEqualTo(3000);
         }
 
         @Test
@@ -513,9 +525,10 @@ class TournamentTest {
         }
 
         @Test
-        @DisplayName("should create final table")
-        void shouldCreateFinalTable() {
-            TournamentTable finalTable = TournamentTable.createFinalTable(tournament);
+        @DisplayName("should mark the final table")
+        void shouldMarkFinalTable() {
+            TournamentTable finalTable = new TournamentTable(tournament, 1);
+            finalTable.markFinalTable();
             
             assertThat(finalTable.isFinalTable()).isTrue();
             assertThat(finalTable.getTableNumber()).isEqualTo(1);

@@ -13,7 +13,8 @@ public abstract sealed class TournamentEvent permits
         TournamentPlayerEliminated,
         TournamentTableCreated,
         TournamentTablesRebalanced,
-        TournamentCompleted {
+        TournamentCompleted,
+        TournamentNotice {
 
     private final UUID eventId;
     private final Instant occurredAt;

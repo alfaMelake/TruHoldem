@@ -1,841 +1,393 @@
-import {
-  Component,
-  inject,
-  OnInit,
-  OnDestroy,
-  ChangeDetectionStrategy,
-  computed
-} from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { IconComponent } from '../../shared/icon/icon.component';
-import { Router, ActivatedRoute } from '@angular/router';
+import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy, computed, signal } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Subject } from 'rxjs';
+import { interval, map } from 'rxjs';
 
 import { TournamentStore } from '../../store/tournament.store';
-import { GameStore } from '../../store/game.store';
 import { BlindTimerComponent } from '../blind-timer/blind-timer.component';
 import { TournamentLeaderboardComponent } from '../tournament-leaderboard/tournament-leaderboard.component';
-import { RaiseInputComponent } from '../../raise-input/raise-input.component';
-import { Player } from '../../model/player';
-import { UiStateService } from '../../services/ui-state.service';
-import { SoundService } from '../../services/sound.service';
-import { GameSettingsService } from '../../services/game-settings.service';
-import { cardBackSrc, cardImageSrc } from '../../shared/playing-card/playing-card.component';
+import { GameTableComponent } from '../../game-table/game-table.component';
+import {
+  MyTournamentStatus,
+  TournamentDetail,
+  isInProgress,
+  ordinal,
+  secondsLeftSince,
+} from '../../model/tournament';
 
+/**
+ * Playing (or watching) a tournament.
+ *
+ * The cards are played at an ordinary table -- the same table component the cash game
+ * uses -- embedded under the tournament's own bar: the clock, the field, your place in
+ * it, and whatever the tournament needs from you (a rebuy, the add-on). When the
+ * tournament moves you to another table, the page follows you there by itself.
+ *
+ * `?table=<gameId>` watches a particular table instead of your own.
+ */
 @Component({
   selector: 'app-tournament-table',
   standalone: true,
-  imports: [CommonModule, 
-    BlindTimerComponent, 
-    TournamentLeaderboardComponent,
-    RaiseInputComponent, IconComponent],
-  providers: [TournamentStore, GameStore],
+  imports: [DecimalPipe, RouterLink, BlindTimerComponent, TournamentLeaderboardComponent, GameTableComponent],
+  providers: [TournamentStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="tournament-table-container" data-cy="tournament-table">
-      <!-- Tournament Header Bar -->
-      <header class="tournament-header">
-        <div class="header-left">
-          <button class="btn-back" (click)="exitTournament()" data-cy="exit-btn">
-            ← Exit
-          </button>
-          <h1 class="tournament-name">{{ tournamentName() }}</h1>
-        </div>
-        
-        <div class="header-center">
-          <app-blind-timer
-            [currentBlinds]="currentBlinds()"
-            [nextBlinds]="nextBlinds()"
-            [levelEndTime]="levelEndTime()"
-            [levelDurationMinutes]="levelDurationMinutes()"
-            [isOnBreak]="isOnBreak()"
-          />
-        </div>
-
-        <div class="header-right">
-          <div class="tournament-stats">
-            <div class="stat-item">
-              <span class="stat-label">Players</span>
-              <span class="stat-value">{{ remainingPlayers() }}/{{ totalPlayers() }}</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-label">Avg Stack</span>
-              <span class="stat-value"><span class="dollar">$</span>{{ averageStack() | number }}</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-label">Your Rank</span>
-              <span class="stat-value rank">#{{ myRank() ?? '-' }}</span>
-            </div>
+    <div class="tournament-play" data-cy="tournament-table">
+      <header class="tournament-bar">
+        <div class="bar-left">
+          <a class="btn btn-ghost btn-sm" [routerLink]="['/tournaments', tournamentId]" data-cy="exit-btn">← Lobby</a>
+          <div class="identity">
+            <span class="name">{{ t()?.name ?? 'Tournament' }}</span>
+            <span class="sub">
+              @if (watchedTableNumber()) { Table {{ watchedTableNumber() }} }
+              @if (spectating()) { · watching }
+            </span>
           </div>
         </div>
+
+        @if (t(); as t) {
+          <app-blind-timer class="bar-timer"
+            [currentBlinds]="t.currentBlinds"
+            [nextBlinds]="t.nextBlinds"
+            [secondsLeft]="clockSeconds()"
+            [totalSeconds]="clockTotal()"
+            [onBreak]="t.onBreak"
+            [paused]="t.status === 'PAUSED'" />
+
+          <dl class="stats">
+            <div><dt>Left</dt><dd class="numeric" data-cy="players-left">{{ t.playersRemaining }}/{{ t.registeredPlayers }}</dd></div>
+            <div><dt>Avg stack</dt><dd class="numeric">{{ t.averageStack | number }}</dd></div>
+            @if (myRank()) {
+              <div><dt>Your rank</dt><dd class="numeric rank" data-cy="my-rank">{{ myRank() }}</dd></div>
+            }
+            <div><dt>Prize pool</dt><dd class="numeric money">{{ t.prizePool | number }}</dd></div>
+            @if (toTheMoney() > 0) {
+              <div><dt>To the money</dt><dd class="numeric">{{ toTheMoney() }}</dd></div>
+            }
+          </dl>
+        }
       </header>
 
-      <!-- Main Game Area -->
-      <main class="game-area">
-        @if (isEliminated()) {
-          <div class="eliminated-overlay" data-cy="eliminated-overlay">
-            <div class="eliminated-content">
-              <app-icon name="error" [size]="28" />
-              <h2>You've Been Eliminated!</h2>
-              <p>You finished in position #{{ myFinishPosition() }}</p>
-              @if (myPrizeMoney() > 0) {
-                <p class="prize-won">Prize: <span class="dollar">$</span>{{ myPrizeMoney() | number }}</p>
-              }
-              <div class="eliminated-actions">
-                <button class="btn-watch" (click)="watchTournament()">
-                  Watch Tournament
-                </button>
-                <button class="btn-exit" (click)="exitTournament()">
-                  Exit
-                </button>
-              </div>
-            </div>
-          </div>
+      <!-- What the tournament needs from you, or wants you to know. -->
+      <div class="notices">
+        @if (t()?.status === 'PAUSED') {
+          <div class="notice" data-cy="paused-notice">The tournament is paused. Hands in progress finish; the clock is stopped.</div>
         }
-
-        @if (isOnBreak()) {
-          <div class="break-overlay" data-cy="break-overlay">
-            <div class="break-content">
-              <app-icon name="history" [size]="24" />
-              <h2>Tournament Break</h2>
-              <p>Next level starts in {{ breakTimeRemaining() }}</p>
-            </div>
-          </div>
-        }
-
-        <!-- Poker Table -->
-        <div class="poker-table" data-cy="poker-table">
-          <!-- Community Cards -->
-          <div class="community-cards" data-cy="community-cards">
-            @for (card of communityCards(); track $index) {
-              <div class="card community-card">
-                <img [src]="getCardImage(card)" [alt]="card.value + ' of ' + card.suit">
-              </div>
-            }
-            @for (i of emptyCardSlots(); track i) {
-              <div class="card card-placeholder"></div>
+        @if (t()?.onBreak) {
+          <div class="notice success" data-cy="break-overlay">
+            Break — play resumes in {{ breakLeft() }}.
+            @if (me()?.canAddOn) {
+              <button type="button" class="btn btn-success btn-sm" (click)="store.addOn(tournamentId)" [disabled]="busy()" data-cy="addon-btn">
+                Add-on: {{ t()!.addOnChips | number }} chips for {{ t()!.addOnAmount | number }}
+              </button>
             }
           </div>
-
-          <!-- Pot Display -->
-          <div class="pot-display" data-cy="pot-display">
-            <span class="pot-label">Pot</span>
-            <span class="pot-value"><span class="dollar">$</span>{{ potSize() | number }}</span>
+        }
+        @if (t()?.handForHand) {
+          <div class="notice warning" data-cy="hand-for-hand">Hand-for-hand on the bubble: every table waits for the others between hands.</div>
+        }
+        @if (me()?.awaitingRebuy) {
+          <div class="notice warning" data-cy="rebuy-offer">
+            You are out of chips. Rebuy within {{ rebuyLeft() }}s to stay in the tournament.
+            <button type="button" class="btn btn-success btn-sm" (click)="store.rebuy(tournamentId)" [disabled]="busy()" data-cy="rebuy-btn">
+              Rebuy {{ t()?.startingChips | number }} for {{ t()?.rebuyAmount | number }}
+            </button>
           </div>
+        } @else if (me()?.canRebuy) {
+          <div class="notice" data-cy="rebuy-available">
+            Rebuy period: {{ (me()?.rebuysUsed ?? 0) }}/{{ t()?.maxRebuys }} used.
+            <button type="button" class="btn btn-secondary btn-sm" (click)="store.rebuy(tournamentId)" [disabled]="busy()" data-cy="rebuy-btn">
+              Rebuy {{ t()?.startingChips | number }} for {{ t()?.rebuyAmount | number }}
+            </button>
+            @if ((me()?.pendingChips ?? 0) > 0) { <span class="muted">+{{ me()!.pendingChips | number }} arrives next hand</span> }
+          </div>
+        }
+        @if (error()) {
+          <div class="notice danger" role="alert">{{ error() }}
+            <button type="button" class="btn-link" (click)="store.clearError()">Dismiss</button></div>
+        }
+      </div>
 
-          <!-- Player Positions -->
-          <div class="players-ring">
-            @for (player of tablePlayers(); track player.id; let i = $index) {
-              <div 
-                class="player-seat"
-                [class.active]="isCurrentPlayer(player)"
-                [class.folded]="player.folded"
-                [class.all-in]="player.isAllIn"
-                [class.me]="isMyPlayer(player)"
-                [style.--seat-index]="i"
-                [attr.data-cy]="'player-seat-' + i"
-              >
-                <div class="player-avatar">
-                  </div>
-                <div class="player-info">
-                  <span class="player-name">{{ player.name }}</span>
-                  <span class="player-chips"><span class="dollar">$</span>{{ player.chips | number }}</span>
-                </div>
-                @if (player.betAmount > 0) {
-                  <div class="player-bet">
-                    <span class="dollar">$</span>{{ player.betAmount | number }}
-                  </div>
+      <div class="play-area">
+        <main class="table-area">
+          @for (tableId of watchedTable(); track tableId) {
+            <app-game-table
+              [tableId]="tableId"
+              [tournamentMode]="true"
+              (exitTable)="toLobby()"
+              (tableClosed)="onTableClosed()" />
+          } @empty {
+            <div class="no-table" data-cy="no-table">
+              @if (!t()) {
+                <div class="spinner"></div>
+              } @else if (t()!.status === 'COMPLETED') {
+                <h2>Tournament over</h2>
+                <p>Won by <strong>{{ winnerName() }}</strong>.</p>
+                @if (me()?.finishPosition) {
+                  <p>You finished {{ ordinal(me()!.finishPosition) }}
+                    @if ((me()?.prizeWon ?? 0) > 0) { and won <strong class="money">{{ me()!.prizeWon | number }}</strong> }.</p>
                 }
-                @if (isDealer(i)) {
-                  <div class="dealer-button">D</div>
+                <a class="btn btn-primary" [routerLink]="['/tournaments', tournamentId]">Results</a>
+              } @else if (eliminated()) {
+                <h2 data-cy="eliminated-overlay">You finished {{ ordinal(me()!.finishPosition) }}</h2>
+                @if ((me()?.prizeWon ?? 0) > 0) {
+                  <p class="prize-won">You won <strong class="money">{{ me()!.prizeWon | number }}</strong>.</p>
+                } @else {
+                  <p>Out of the money this time.</p>
                 }
-                @if (player.folded) {
-                  <div class="status-badge folded">Folded</div>
-                }
-                @if (player.isAllIn) {
-                  <div class="status-badge all-in">All-In</div>
-                }
-                
-                <!-- Player Cards -->
-                <div class="player-cards">
-                  @if (isMyPlayer(player) || isShowdown()) {
-                    @for (card of player.hand; track $index) {
-                      <div class="card player-card">
-                        <img [src]="getCardImage(card)" [alt]="card.value + ' of ' + card.suit">
-                      </div>
-                    }
-                  } @else {
-                    @for (card of player.hand; track $index) {
-                      <div class="card player-card back">
-                        <img [src]="getCardBackImage()" alt="Card back">
-                      </div>
-                    }
+                <div class="row">
+                  @if (featureTableId()) {
+                    <button type="button" class="btn btn-secondary" (click)="watch(featureTableId()!)" data-cy="watch-btn">Keep watching</button>
                   }
+                  <a class="btn btn-primary" [routerLink]="['/tournaments', tournamentId]">Back to the lobby</a>
                 </div>
-              </div>
-            }
-          </div>
-        </div>
+              } @else if (me()?.awaitingRebuy) {
+                <h2>Waiting for your rebuy</h2>
+                <p>Rebuy to be dealt back in.</p>
+              } @else if (t()!.status === 'REGISTERING') {
+                <h2>Not started yet</h2>
+                <p>Your table will appear here as soon as the tournament starts.</p>
+              } @else if (isInProgress(t()!.status) && me()?.registered) {
+                <div class="spinner"></div>
+                <p>Finding your seat…</p>
+              } @else {
+                <h2>You are not playing in this tournament</h2>
+                @if (featureTableId()) {
+                  <button type="button" class="btn btn-secondary" (click)="watch(featureTableId()!)">Watch a table</button>
+                }
+              }
+            </div>
+          }
+        </main>
 
-        <!-- Action Buttons -->
-        @if (canPlayerAct() && !isEliminated()) {
-          <div class="action-buttons" data-cy="action-buttons">
-            <button 
-              class="btn-action fold"
-              (click)="fold()"
-              data-cy="fold-btn"
-            >
-              🃏 Fold
-            </button>
-            
-            @if (canCheck()) {
-              <button 
-                class="btn-action check"
-                (click)="check()"
-                data-cy="check-btn"
-              >
-                Check
-              </button>
-            }
-            
-            @if (canCall()) {
-              <button 
-                class="btn-action call"
-                (click)="call()"
-                data-cy="call-btn"
-              >
-                Call <span class="dollar">$</span>{{ callAmount() | number }}
-              </button>
-            }
-            
-            <button 
-              class="btn-action raise"
-              (click)="openRaiseModal()"
-              data-cy="raise-btn"
-            >
-              Raise
-            </button>
-            
-            <button 
-              class="btn-action all-in"
-              (click)="allIn()"
-              data-cy="all-in-btn"
-            >
-              All-In
-            </button>
-          </div>
-        }
-      </main>
-
-      <!-- Side Panel: Mini Leaderboard -->
-      <aside class="side-panel">
-        <app-tournament-leaderboard
-          [players]="tournamentPlayers()"
-          [myPlayerId]="myPlayerId()"
-          [compact]="true"
-        />
-      </aside>
-
-      <!-- Raise Modal -->
-      @if (showRaiseModal()) {
-        <app-raise-input
-          [minAmount]="minRaiseAmount()"
-          [maxAmount]="maxRaiseAmount()"
-          [currentBet]="currentBet()"
-          (raiseConfirmed)="onRaiseConfirm($event)"
-          (raiseCancel)="closeRaiseModal()"
-        />
-      }
+        <aside class="side-panel">
+          @if ((t()?.tables?.length ?? 0) > 1) {
+            <div class="table-switch">
+              <span class="muted">Tables</span>
+              @for (table of t()!.tables; track table.id) {
+                <button type="button" class="chip" [class.is-active]="table.gameId === watchedTable()[0]"
+                  [class.mine]="table.id === me()?.tableId" (click)="watch(table.gameId)">
+                  {{ table.tableNumber }}<span class="muted"> · {{ table.playerCount }}</span>
+                </button>
+              }
+            </div>
+          }
+          <app-tournament-leaderboard [players]="t()?.players ?? []" [myPlayerId]="me()?.playerId ?? null" [compact]="true" />
+        </aside>
+      </div>
     </div>
   `,
   styles: [`
-    .tournament-table-container {
+    :host { display: block; }
+    .tournament-play {
       display: grid;
-      grid-template-rows: auto 1fr;
-      grid-template-columns: 1fr 280px;
-      min-height: calc(100vh - var(--header-height));
-      background: var(--bg-primary);
-      color: var(--text-primary);
+      grid-template-rows: auto auto minmax(0, 1fr);
+      height: calc(100vh - var(--header-height));
+      min-height: 560px;
     }
 
-    .tournament-header {
-      grid-column: 1 / -1;
+    .tournament-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 1rem 2rem;
-      background: rgba(0, 0, 0, 0.3);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      gap: var(--space-4);
+      padding: var(--space-2) var(--space-4);
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
     }
+    .bar-left { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+    .identity { display: flex; flex-direction: column; min-width: 0; }
+    .name { color: var(--text-primary); font-weight: var(--weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub { color: var(--text-muted); font-size: var(--text-xs); }
 
-    .header-left, .header-right {
-      display: flex;
-      align-items: center;
-      gap: 1rem;
+    .bar-timer ::ng-deep .blind-timer {
+      flex-direction: row;
+      padding: var(--space-1) var(--space-3);
+      gap: var(--space-3);
     }
+    .bar-timer ::ng-deep .timer-display { width: 56px; height: 56px; }
+    .bar-timer ::ng-deep .time-remaining { font-size: var(--text-sm); }
+    .bar-timer ::ng-deep .timer-label { display: none; }
 
-    .btn-back {
-      padding: 0.5rem 1rem;
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 0.5rem;
-      color: var(--text-secondary);
-      cursor: pointer;
-      transition: all 0.2s;
+    .stats { display: flex; gap: var(--space-4); margin: 0; flex-wrap: wrap; }
+    .stats div { display: flex; flex-direction: column; align-items: center; }
+    dt { font-size: var(--text-2xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    dd { margin: 0; color: var(--text-primary); font-weight: var(--weight-semibold); }
+    .rank { color: var(--accent); }
+    .money { color: var(--success); }
+    .muted { color: var(--text-muted); }
+
+    .notices { display: flex; flex-direction: column; }
+    .notice {
+      display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+      padding: var(--space-2) var(--space-4);
+      background: var(--info-dim); color: var(--text-primary); font-size: var(--text-sm);
     }
+    .notice.success { background: var(--success-dim); }
+    .notice.warning { background: var(--warning-dim); color: var(--warning); }
+    .notice.danger { background: var(--danger-dim); color: var(--danger); }
 
-    .btn-back:hover {
-      background: rgba(255, 255, 255, 0.15);
-      color: #fff;
-    }
-
-    .tournament-name {
-      font-size: 1.25rem;
-      font-weight: 600;
-      margin: 0;
-      color: var(--accent);
-    }
-
-    .header-center {
-      flex-shrink: 0;
-    }
-
-    .tournament-stats {
-      display: flex;
-      gap: 1.5rem;
-    }
-
-    .stat-item {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 0.25rem;
-    }
-
-    .stat-label {
-      font-size: 0.75rem;
-      color: var(--text-secondary);
-      text-transform: uppercase;
-    }
-
-    .stat-value {
-      font-size: 1.125rem;
-      font-weight: 600;
-      color: #fff;
-    }
-
-    .stat-value.rank {
-      color: var(--warning);
-    }
-
-    .game-area {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 2rem;
-    }
-
-    .eliminated-overlay, .break-overlay {
-      position: absolute;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: rgba(0, 0, 0, 0.85);
-      z-index: 100;
-    }
-
-    .eliminated-content, .break-content {
-      text-align: center;
-      padding: 3rem;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 1rem;
-    }
-
-    .eliminated-icon, .break-icon {
-      font-size: 4rem;
-      display: block;
-      margin-bottom: 1rem;
-    }
-
-    .eliminated-content h2, .break-content h2 {
-      font-size: var(--text-lg);
-      margin: 0 0 1rem;
-    }
-
-    .prize-won {
-      font-size: 1.5rem;
-      color: var(--success);
-      font-weight: 600;
-    }
-
-    .eliminated-actions {
-      display: flex;
-      gap: 1rem;
-      margin-top: 2rem;
-    }
-
-    .btn-watch, .btn-exit {
-      padding: 0.75rem 1.5rem;
-      border: none;
-      border-radius: 0.5rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .btn-watch {
-      background: rgba(59, 130, 246, 0.2);
-      color: var(--info);
-      border: 1px solid rgba(59, 130, 246, 0.3);
-    }
-
-    .btn-exit {
-      background: rgba(239, 68, 68, 0.2);
-      color: var(--danger);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-    }
-
-    .poker-table {
-      position: relative;
-      width: 700px;
-      height: 400px;
-      background: radial-gradient(ellipse at center, #1e5128 0%, #145a32 50%, #0d3d22 100%);
-      border: 12px solid #5a3825;
-      border-radius: 200px;
-      box-shadow: 
-        inset 0 0 50px rgba(0, 0, 0, 0.5),
-        0 10px 30px rgba(0, 0, 0, 0.5);
-    }
-
-    .community-cards {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -80%);
-      display: flex;
-      gap: 0.5rem;
-    }
-
-    .card {
-      width: 60px;
-      height: 84px;
-      border-radius: 6px;
-      overflow: hidden;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    }
-
-    .card img {
-      width: 100%;
+    .play-area { display: grid; grid-template-columns: minmax(0, 1fr) 280px; min-height: 0; }
+    .table-area { position: relative; min-height: 0; overflow: hidden; }
+    .no-table {
       height: 100%;
-      object-fit: cover;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3);
+      color: var(--text-secondary); text-align: center; padding: var(--space-6);
     }
-
-    .card-placeholder {
-      background: rgba(255, 255, 255, 0.05);
-      border: 2px dashed rgba(255, 255, 255, 0.2);
-    }
-
-    .pot-display {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, 20%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 0.25rem;
-      padding: 0.5rem 1rem;
-      background: rgba(0, 0, 0, 0.5);
-      border-radius: 0.5rem;
-    }
-
-    .pot-label {
-      font-size: 0.75rem;
-      color: var(--text-secondary);
-      text-transform: uppercase;
-    }
-
-    .pot-value {
-      font-size: 1.25rem;
-      font-weight: 700;
-      color: var(--warning);
-    }
-
-    .players-ring {
-      position: absolute;
-      inset: -60px;
-    }
-
-    .player-seat {
-      --seat-angle: calc(var(--seat-index, 0) * (360deg / 6));
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: 
-        translate(-50%, -50%)
-        rotate(var(--seat-angle))
-        translateY(-200px)
-        rotate(calc(-1 * var(--seat-angle)));
-      
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 0.25rem;
-      padding: 0.5rem;
-      background: rgba(0, 0, 0, 0.6);
-      border: 2px solid rgba(255, 255, 255, 0.2);
-      border-radius: 0.75rem;
-      min-width: 100px;
-      transition: all 0.3s ease;
-    }
-
-    .player-seat.active {
-      border-color: var(--warning);
-      box-shadow: 0 0 20px rgba(251, 191, 36, 0.4);
-    }
-
-    .player-seat.me {
-      border-color: var(--success);
-    }
-
-    .player-seat.folded {
-      opacity: 0.5;
-    }
-
-    .player-avatar {
-      font-size: 1.5rem;
-    }
-
-    .player-info {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-    }
-
-    .player-name {
-      font-size: 0.875rem;
-      font-weight: 600;
-    }
-
-    .player-chips {
-      font-size: 0.75rem;
-      color: var(--text-secondary);
-    }
-
-    .player-bet {
-      padding: 0.125rem 0.5rem;
-      background: rgba(251, 191, 36, 0.2);
-      color: var(--warning);
-      border-radius: 9999px;
-      font-size: 0.75rem;
-      font-weight: 600;
-    }
-
-    .dealer-button {
-      position: absolute;
-      top: -10px;
-      right: -10px;
-      width: 24px;
-      height: 24px;
-      background: #fff;
-      color: #000;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.75rem;
-      font-weight: 700;
-    }
-
-    .status-badge {
-      position: absolute;
-      bottom: -8px;
-      padding: 0.125rem 0.5rem;
-      border-radius: 9999px;
-      font-size: 0.625rem;
-      font-weight: 600;
-      text-transform: uppercase;
-    }
-
-    .status-badge.folded {
-      background: rgba(239, 68, 68, 0.3);
-      color: var(--danger);
-    }
-
-    .status-badge.all-in {
-      background: rgba(245, 158, 11, 0.3);
-      color: var(--warning);
-    }
-
-    .player-cards {
-      display: flex;
-      gap: 0.25rem;
-      margin-top: 0.25rem;
-    }
-
-    .player-card {
-      width: 40px;
-      height: 56px;
-    }
-
-    .action-buttons {
-      display: flex;
-      gap: 0.75rem;
-      margin-top: 2rem;
-    }
-
-    .btn-action {
-      padding: 0.75rem 1.25rem;
-      border: none;
-      border-radius: 0.5rem;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .btn-action.fold {
-      background: rgba(239, 68, 68, 0.2);
-      color: var(--danger);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-    }
-
-    .btn-action.check {
-      background: rgba(59, 130, 246, 0.2);
-      color: var(--info);
-      border: 1px solid rgba(59, 130, 246, 0.3);
-    }
-
-    .btn-action.call {
-      background: rgba(34, 197, 94, 0.2);
-      color: var(--success);
-      border: 1px solid rgba(34, 197, 94, 0.3);
-    }
-
-    .btn-action.raise {
-      background: rgba(245, 158, 11, 0.2);
-      color: var(--warning);
-      border: 1px solid rgba(245, 158, 11, 0.3);
-    }
-
-    .btn-action.all-in {
-      background: linear-gradient(135deg, var(--warning) 0%, #f59e0b 100%);
-      color: #000;
-    }
-
-    .btn-action:hover {
-      transform: translateY(-2px);
-    }
+    .no-table h2 { margin: 0; color: var(--text-primary); }
+    .no-table .row { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: center; }
+    .prize-won { font-size: var(--text-md); }
 
     .side-panel {
-      background: rgba(0, 0, 0, 0.3);
-      border-left: 1px solid rgba(255, 255, 255, 0.1);
-      padding: 1rem;
+      border-left: 1px solid var(--border-subtle);
+      background: var(--bg-secondary);
+      padding: var(--space-3);
       overflow-y: auto;
+      display: flex; flex-direction: column; gap: var(--space-4);
+    }
+    .table-switch { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; font-size: var(--text-xs); }
+    .chip {
+      padding: 2px var(--space-2); border-radius: var(--radius-pill);
+      border: 1px solid var(--border-subtle); background: var(--fill-subtle); color: var(--text-primary);
+      cursor: pointer; font-size: var(--text-xs);
+    }
+    .chip.is-active { border-color: var(--accent); }
+    .chip.mine { background: var(--success-dim); }
+
+    @media (width <= 900px) {
+      .tournament-play { height: auto; }
+      .play-area { grid-template-columns: 1fr; }
+      .table-area { height: 72vh; }
+      .side-panel { border-left: none; border-top: 1px solid var(--border-subtle); }
     }
   `]
 })
 export class TournamentTableComponent implements OnInit, OnDestroy {
-  protected readonly tournamentStore = inject(TournamentStore);
-  protected readonly gameStore = inject(GameStore);
+  protected readonly store = inject(TournamentStore);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
-  private readonly uiState = inject(UiStateService);
-  private readonly soundService = inject(SoundService);
-  private readonly gameSettings = inject(GameSettingsService);
 
-  private readonly destroy$ = new Subject<void>();
+  tournamentId = '';
 
-  
-  private readonly tournamentVm = toSignal(this.tournamentStore.tournamentTableVm$, {
-    initialValue: {
-      tournament: null,
-      table: null,
-      myPlayer: null,
-      currentBlinds: null,
-      nextBlinds: null,
-      timeToNextLevel: 0,
-      formattedTimeRemaining: '00:00',
-      remainingPlayers: 0,
-      averageStack: 0,
-      myRank: null,
-      totalPlayers: 0,
-      isOnBreak: false,
-      isFinalTable: false,
-      isEliminated: false,
-      isLoading: true,
-      error: null
-    }
+  readonly t = toSignal(this.store.detail$, { initialValue: null as TournamentDetail | null });
+  readonly me = toSignal(this.store.me$, { initialValue: null as MyTournamentStatus | null });
+  readonly receivedAt = toSignal(this.store.receivedAt$, { initialValue: 0 });
+  readonly busy = toSignal(this.store.busy$, { initialValue: false });
+  readonly error = toSignal(this.store.error$, { initialValue: null as string | null });
+
+  private readonly now = toSignal(interval(1000).pipe(map(() => Date.now())), { initialValue: Date.now() });
+
+  /** A table picked to watch; null to follow the viewer's own seat. */
+  private readonly chosenTable = signal<string | null>(null);
+
+  readonly isInProgress = isInProgress;
+  readonly ordinal = ordinal;
+
+  /**
+   * The table on screen, as a one-element list so the table component is rebuilt from
+   * scratch whenever it changes -- when the tournament moves the player, or they pick
+   * another table to watch.
+   */
+  readonly watchedTable = computed<string[]>(() => {
+    const t = this.t();
+    const live = new Set((t?.tables ?? []).map(table => table.gameId));
+    const chosen = this.chosenTable();
+    if (chosen && live.has(chosen)) return [chosen];
+    const mine = this.me()?.gameId;
+    return mine ? [mine] : [];
   });
 
-  
-  private readonly gameVm = toSignal(this.gameStore.vm$, {
-    initialValue: {
-      game: null,
-      currentPlayer: null,
-      humanPlayer: undefined,
-      isLoading: true,
-      error: null,
-      isHumanTurn: false,
-      canCheck: false,
-      canCall: false,
-      callAmount: 0,
-      minRaiseAmount: 0,
-      maxRaiseAmount: 0,
-      potSize: 0,
-      phase: 'PRE_FLOP',
-      phaseDisplayName: 'Pre-Flop',
-      communityCards: [],
-      isGameFinished: false,
-      activePlayers: [],
-      lastAction: null,
-      canPlayerAct: false,
-      dealerPosition: 0,
-      winnerName: undefined,
-      winningHandDescription: undefined,
-      winningAmount: 0,
-      winnerIds: [],
-      handStrength: null,
-      readyPlayerCount: 0
-    }
+  readonly spectating = computed(() => {
+    const watched = this.watchedTable()[0];
+    return !!watched && watched !== this.me()?.gameId;
   });
 
-  
-  readonly tournamentName = computed(() => this.tournamentVm().tournament?.name ?? 'Tournament');
-  readonly currentBlinds = computed(() => this.tournamentVm().currentBlinds);
-  readonly nextBlinds = computed(() => this.tournamentVm().nextBlinds);
-  readonly levelEndTime = computed(() => this.tournamentVm().tournament?.levelEndTime ?? 0);
-  readonly levelDurationMinutes = computed(() => 
-    this.tournamentVm().tournament?.config.levelDurationMinutes ?? 15
-  );
-  readonly isOnBreak = computed(() => this.tournamentVm().isOnBreak);
-  readonly remainingPlayers = computed(() => this.tournamentVm().remainingPlayers);
-  readonly totalPlayers = computed(() => this.tournamentVm().totalPlayers);
-  readonly averageStack = computed(() => this.tournamentVm().averageStack);
-  readonly myRank = computed(() => this.tournamentVm().myRank);
-  readonly isEliminated = computed(() => this.tournamentVm().isEliminated);
-  readonly myPlayerId = computed(() => this.tournamentVm().myPlayer?.id ?? '');
-  readonly myFinishPosition = computed(() => this.tournamentVm().myPlayer?.finishPosition ?? 0);
-  readonly myPrizeMoney = computed(() => this.tournamentVm().myPlayer?.prizeMoney ?? 0);
-  readonly tournamentPlayers = computed(() => 
-    this.tournamentVm().tournament?.registeredPlayers ?? []
-  );
-  readonly breakTimeRemaining = computed(() => this.tournamentVm().formattedTimeRemaining);
-
-  
-  readonly tablePlayers = computed(() => this.tournamentVm().table?.players ?? []);
-  readonly communityCards = computed(() => this.gameVm().communityCards);
-  readonly potSize = computed(() => this.gameVm().potSize);
-  readonly canPlayerAct = computed(() => this.gameVm().canPlayerAct);
-  readonly canCheck = computed(() => this.gameVm().canCheck);
-  readonly canCall = computed(() => this.gameVm().canCall);
-  readonly callAmount = computed(() => this.gameVm().callAmount);
-  readonly minRaiseAmount = computed(() => this.gameVm().minRaiseAmount);
-  readonly maxRaiseAmount = computed(() => this.gameVm().maxRaiseAmount);
-  readonly currentBet = computed(() => this.gameVm().game?.currentBet ?? 0);
-  readonly dealerPosition = computed(() => this.gameVm().dealerPosition);
-  readonly isShowdown = computed(() => this.gameVm().phase === 'SHOWDOWN');
-  readonly humanPlayer = computed(() => this.gameVm().humanPlayer);
-
-  readonly showRaiseModal = this.uiState.showRaiseModal;
-
-  readonly emptyCardSlots = computed(() => {
-    const count = Math.max(0, 5 - this.communityCards().length);
-    return Array(count).fill(0).map((_, i) => i);
+  readonly watchedTableNumber = computed(() => {
+    const watched = this.watchedTable()[0];
+    return this.t()?.tables.find(table => table.gameId === watched)?.tableNumber ?? null;
   });
+
+  readonly eliminated = computed(() => {
+    const status = this.me()?.status;
+    return status === 'ELIMINATED' || status === 'FINISHED';
+  });
+
+  /** The chip leader's table: the obvious one to watch. */
+  readonly featureTableId = computed(() => {
+    const t = this.t();
+    if (!t || t.tables.length === 0) return null;
+    const leader = t.players.find(p => p.tableId);
+    return t.tables.find(table => table.id === leader?.tableId)?.gameId ?? t.tables[0].gameId;
+  });
+
+  readonly myRank = computed(() => {
+    const me = this.me();
+    if (!me?.registered || !this.t()) return null;
+    const row = this.t()!.players.find(p => p.playerId === me.playerId);
+    if (!row) return null;
+    return row.finishPosition ? null : row.rank;
+  });
+
+  readonly toTheMoney = computed(() => {
+    const t = this.t();
+    if (!t || !isInProgress(t.status)) return 0;
+    return Math.max(0, t.playersRemaining - t.paidPositions);
+  });
+
+  readonly clockSeconds = computed(() => {
+    const t = this.t();
+    if (!t) return 0;
+    const reported = t.onBreak ? t.secondsLeftInBreak : t.secondsToNextLevel;
+    if (t.status === 'PAUSED') return reported;
+    return secondsLeftSince(reported, this.receivedAt(), this.now());
+  });
+
+  readonly clockTotal = computed(() => {
+    const t = this.t();
+    if (!t) return 1;
+    return (t.onBreak ? t.breakDurationMinutes : t.levelDurationMinutes) * 60;
+  });
+
+  readonly breakLeft = computed(() => {
+    const seconds = Math.ceil(this.clockSeconds());
+    return `${Math.floor(seconds / 60)}:${(seconds % 60).toString().padStart(2, '0')}`;
+  });
+
+  readonly rebuyLeft = computed(() => {
+    const me = this.me();
+    return me ? Math.ceil(secondsLeftSince(me.rebuySecondsLeft, this.receivedAt(), this.now())) : 0;
+  });
+
+  readonly winnerName = computed(() =>
+    this.t()?.players.find(p => p.finishPosition === 1)?.playerName ?? '');
 
   ngOnInit(): void {
-    const tournamentId = this.route.snapshot.paramMap.get('id');
-    if (tournamentId) {
-      this.tournamentStore.loadTournament(tournamentId);
-      this.tournamentStore.subscribeTournamentUpdates(tournamentId);
+    this.tournamentId = this.route.snapshot.paramMap.get('id') ?? '';
+    this.chosenTable.set(this.route.snapshot.queryParamMap.get('table'));
+    if (this.tournamentId) {
+      this.store.loadTournament(this.tournamentId);
+      this.store.follow(this.tournamentId);
     }
   }
 
   ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
+    this.store.stopFollowing();
   }
 
-  
-  isCurrentPlayer(player: Player): boolean {
-    return this.gameStore.isPlayerTurn(player.id);
+  watch(gameId: string): void {
+    // Watching your own table is just playing it.
+    this.chosenTable.set(gameId === this.me()?.gameId ? null : gameId);
   }
 
-  isMyPlayer(player: Player): boolean {
-    return player.id === this.myPlayerId();
+  toLobby(): void {
+    this.router.navigate(['/tournaments', this.tournamentId]);
   }
 
-  isDealer(seatPosition: number): boolean {
-    return this.dealerPosition() === seatPosition;
-  }
-
-  
-  fold(): void {
-    const player = this.humanPlayer();
-    if (player) {
-      this.gameStore.playerAction({ playerId: player.id, action: 'FOLD' });
-    }
-  }
-
-  check(): void {
-    const player = this.humanPlayer();
-    if (player) {
-      this.gameStore.playerAction({ playerId: player.id, action: 'CHECK' });
-    }
-  }
-
-  call(): void {
-    const player = this.humanPlayer();
-    if (player) {
-      this.gameStore.playerAction({ playerId: player.id, action: 'CALL' });
-    }
-  }
-
-  allIn(): void {
-    const player = this.humanPlayer();
-    if (player) {
-      const totalAmount = player.chips + (player.betAmount ?? 0);
-      this.gameStore.playerAction({ playerId: player.id, action: 'ALL_IN', amount: totalAmount });
-    }
-  }
-
-  openRaiseModal(): void {
-    this.uiState.openRaiseModal();
-  }
-
-  closeRaiseModal(): void {
-    this.uiState.closeRaiseModal();
-  }
-
-  onRaiseConfirm(amount: number): void {
-    const player = this.humanPlayer();
-    if (player) {
-      this.gameStore.playerAction({ playerId: player.id, action: 'RAISE', amount });
-    }
-    this.closeRaiseModal();
-  }
-
-  
-  watchTournament(): void {
-    // Placeholder for spectator mode - to be implemented
-  }
-
-  exitTournament(): void {
-    this.router.navigate(['/tournaments']);
-  }
-
-  
-  getCardImage(card: { suit: string; value: string }): string {
-    return cardImageSrc(card) ?? cardBackSrc(null);
-  }
-
-  getCardBackImage(): string {
-    return cardBackSrc(this.gameSettings.cardBackColor());
+  /** The table went away under us: we were moved, or it was broken up. Find out where to go. */
+  onTableClosed(): void {
+    this.chosenTable.set(null);
+    this.store.loadTournament(this.tournamentId);
   }
 }

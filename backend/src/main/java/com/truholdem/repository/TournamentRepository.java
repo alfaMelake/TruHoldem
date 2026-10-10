@@ -22,10 +22,10 @@ public interface TournamentRepository extends JpaRepository<Tournament, UUID> {
     
     List<Tournament> findByTournamentType(TournamentType type);
 
-    @Query("SELECT t FROM Tournament t WHERE t.status IN ('REGISTERING', 'LATE_REGISTRATION') ORDER BY t.createdAt DESC")
+    @Query("SELECT t FROM Tournament t WHERE t.status = 'REGISTERING' ORDER BY t.createdAt DESC")
     List<Tournament> findOpenTournaments();
 
-    @Query("SELECT t FROM Tournament t WHERE t.status IN ('RUNNING', 'FINAL_TABLE', 'HEADS_UP') ORDER BY t.startTime DESC")
+    @Query("SELECT t FROM Tournament t WHERE t.status IN ('LATE_REGISTRATION', 'RUNNING', 'ON_BREAK', 'FINAL_TABLE', 'HEADS_UP') ORDER BY t.startTime DESC")
     List<Tournament> findRunningTournaments();
     
     @Query("SELECT t FROM Tournament t WHERE t.status = 'PAUSED' ORDER BY t.startTime DESC")
@@ -52,4 +52,12 @@ public interface TournamentRepository extends JpaRepository<Tournament, UUID> {
     long countActiveTournaments();
     
     Optional<Tournament> findByIdAndStatus(UUID id, TournamentStatus status);
+
+    /** Tournaments the director has to look after: started and not yet over. */
+    @Query("SELECT t.id FROM Tournament t WHERE t.status IN ('LATE_REGISTRATION', 'RUNNING', 'PAUSED', 'ON_BREAK', 'FINAL_TABLE', 'HEADS_UP')")
+    List<UUID> findIdsInProgress();
+
+    /** Registering tournaments whose scheduled start time has come. */
+    @Query("SELECT t.id FROM Tournament t WHERE t.status = 'REGISTERING' AND t.scheduledStartTime IS NOT NULL AND t.scheduledStartTime <= :now")
+    List<UUID> findIdsDueToStart(@Param("now") Instant now);
 }

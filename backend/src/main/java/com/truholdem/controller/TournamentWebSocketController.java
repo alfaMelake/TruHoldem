@@ -4,7 +4,7 @@ import com.truholdem.domain.event.*;
 import com.truholdem.dto.TournamentMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.event.EventListener;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
 
@@ -18,6 +18,7 @@ public class TournamentWebSocketController {
 
     private static final Logger log = LoggerFactory.getLogger(TournamentWebSocketController.class);
     private static final String TOURNAMENT_TOPIC = "/topic/tournament/";
+    private static final String LOBBY_TOPIC = "/topic/tournaments/lobby";
 
     private final SimpMessagingTemplate messagingTemplate;
 
@@ -27,7 +28,7 @@ public class TournamentWebSocketController {
 
     
 
-    @EventListener
+    @TransactionalEventListener(fallbackExecution = true)
     public void handleTournamentStarted(TournamentStarted event) {
         log.info("Broadcasting TournamentStarted event for tournament {}", event.getTournamentId());
         
@@ -39,7 +40,7 @@ public class TournamentWebSocketController {
         broadcast(event.getTournamentId(), "TOURNAMENT_STARTED", data);
     }
 
-    @EventListener
+    @TransactionalEventListener(fallbackExecution = true)
     public void handleBlindLevelIncreased(TournamentLevelAdvanced event) {
         log.info("Broadcasting BlindLevelIncreased event for tournament {} - Level {}", 
                  event.getTournamentId(), event.getNewLevel());
@@ -54,7 +55,7 @@ public class TournamentWebSocketController {
         broadcast(event.getTournamentId(), "BLIND_LEVEL_INCREASED", data);
     }
 
-    @EventListener
+    @TransactionalEventListener(fallbackExecution = true)
     public void handlePlayerEliminated(TournamentPlayerEliminated event) {
         log.info("Broadcasting PlayerEliminated event for tournament {} - Player {} finished {}", 
                  event.getTournamentId(), event.getPlayerName(), event.getFinishPosition());
@@ -73,7 +74,7 @@ public class TournamentWebSocketController {
         broadcast(event.getTournamentId(), "PLAYER_ELIMINATED", data);
     }
 
-    @EventListener
+    @TransactionalEventListener(fallbackExecution = true)
     public void handleTableRebalance(TournamentTablesRebalanced event) {
         log.info("Broadcasting TableRebalanced event for tournament {} - {} active tables", 
                  event.getTournamentId(), event.getActiveTableCount());
@@ -99,7 +100,7 @@ public class TournamentWebSocketController {
         broadcast(event.getTournamentId(), "TABLE_REBALANCED", data);
     }
 
-    @EventListener
+    @TransactionalEventListener(fallbackExecution = true)
     public void handleTournamentCompleted(TournamentCompleted event) {
         log.info("Broadcasting TournamentCompleted event for tournament {} - Winner: {}", 
                  event.getTournamentId(), event.getWinnerName());
@@ -123,7 +124,7 @@ public class TournamentWebSocketController {
         broadcast(event.getTournamentId(), "TOURNAMENT_COMPLETED", data);
     }
 
-    @EventListener
+    @TransactionalEventListener(fallbackExecution = true)
     public void handlePlayerRegistered(TournamentPlayerRegistered event) {
         log.info("Broadcasting PlayerRegistered event for tournament {} - Player: {}", 
                  event.getTournamentId(), event.getPlayerName());
@@ -137,7 +138,7 @@ public class TournamentWebSocketController {
         broadcast(event.getTournamentId(), "PLAYER_REGISTERED", data);
     }
 
-    @EventListener
+    @TransactionalEventListener(fallbackExecution = true)
     public void handleTableCreated(TournamentTableCreated event) {
         log.info("Broadcasting TableCreated event for tournament {} - Table #{}", 
                  event.getTournamentId(), event.getTableNumber());
@@ -151,7 +152,7 @@ public class TournamentWebSocketController {
         broadcast(event.getTournamentId(), "TABLE_CREATED", data);
     }
 
-    @EventListener
+    @TransactionalEventListener(fallbackExecution = true)
     public void handleTournamentCreated(TournamentCreated event) {
         log.info("Broadcasting TournamentCreated event for tournament {} - {}", 
                  event.getTournamentId(), event.getTournamentName());
@@ -164,22 +165,30 @@ public class TournamentWebSocketController {
         data.put("maxPlayers", event.getMaxPlayers());
         
         
-        messagingTemplate.convertAndSend("/topic/tournaments/lobby", 
-            TournamentMessage.of("TOURNAMENT_CREATED", event.getTournamentId(), data));
-        
-        
         broadcast(event.getTournamentId(), "TOURNAMENT_CREATED", data);
     }
 
     
 
     
+    /**
+     * Breaks, pauses, hand-for-hand, rebuy offers, seating: passed on as they are. Every
+     * tournament message is also mirrored to the lobby topic so tournament lists can stay
+     * current without polling.
+     */
+    @TransactionalEventListener(fallbackExecution = true)
+    public void handleNotice(TournamentNotice event) {
+        log.debug("Broadcasting {} for tournament {}", event.getType(), event.getTournamentId());
+        broadcast(event.getTournamentId(), event.getType(), new HashMap<>(event.getData()));
+    }
+
     private void broadcast(UUID tournamentId, String type, Map<String, Object> data) {
         TournamentMessage message = TournamentMessage.of(type, tournamentId, data);
         String destination = TOURNAMENT_TOPIC + tournamentId;
         
         log.debug("Broadcasting {} to {}", type, destination);
         messagingTemplate.convertAndSend(destination, message);
+        messagingTemplate.convertAndSend(LOBBY_TOPIC, message);
     }
 
     

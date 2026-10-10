@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Tournaments that are actually dealt.
+
+        Until now a tournament table was a list of player ids and nothing else: no cards
+        were ever dealt at it, so no chips ever moved and nobody was ever eliminated. Each
+        tournament table is now backed by an ordinary poker table (a row in poker_games)
+        that the tournament director deals, and these columns are what that needs.
+    -->
+
+    <!-- A poker table that belongs to a tournament, and the ante it is playing. -->
+    <changeSet id="15-games-tournament-link" author="truholdem">
+        <addColumn tableName="poker_games">
+            <column name="tournament_id" type="UUID"/>
+            <column name="ante" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <createIndex tableName="poker_games" indexName="idx_game_tournament">
+            <column name="tournament_id"/>
+        </createIndex>
+    </changeSet>
+
+    <!--
+        hand_start_chips: what a seat held when the hand was dealt. Players busted in the
+        same hand are ranked by it -- the bigger starting stack finishes higher.
+        consecutive_timeouts: how many turns in a row the clock has acted for this seat,
+        so an absent tournament player is folded quickly instead of costing every hand
+        the full turn clock.
+    -->
+    <changeSet id="15-players-hand-start-and-timeouts" author="truholdem">
+        <addColumn tableName="players">
+            <column name="hand_start_chips" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="consecutive_timeouts" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="15-tournaments-schedule-and-control" author="truholdem">
+        <addColumn tableName="tournaments">
+            <column name="created_by_user_id" type="UUID"/>
+            <column name="created_by_name" type="VARCHAR(100)"/>
+            <column name="scheduled_start_time" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="seats_per_table" type="integer" defaultValueNumeric="9">
+                <constraints nullable="false"/>
+            </column>
+            <column name="late_registration_levels" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="break_every_levels" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="break_duration_minutes" type="integer" defaultValueNumeric="5">
+                <constraints nullable="false"/>
+            </column>
+            <column name="break_ends_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="paused_level_seconds_remaining" type="BIGINT"/>
+            <column name="hand_for_hand" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="custom_payout" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="add_on_chips" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <!-- Statuses now include ON_BREAK and LATE_REGISTRATION; give the column room. -->
+        <modifyDataType tableName="tournaments" columnName="status" newDataType="VARCHAR(32)"/>
+    </changeSet>
+
+    <changeSet id="15-registrations-rebuy-window" author="truholdem">
+        <addColumn tableName="tournament_registrations">
+            <column name="rebuy_deadline" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="pending_chips" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="hand_start_chips" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="15-tournament-tables-settled-hand" author="truholdem">
+        <addColumn tableName="tournament_tables">
+            <column name="last_settled_hand" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

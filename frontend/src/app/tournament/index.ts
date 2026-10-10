@@ -2,6 +2,7 @@
 export * from './tournament.routes';
 export * from './tournament-list/tournament-list.component';
 export * from './tournament-card/tournament-card.component';
+export * from './tournament-create/tournament-create.component';
 export * from './tournament-lobby/tournament-lobby.component';
 export * from './tournament-table/tournament-table.component';
 export * from './blind-timer/blind-timer.component';

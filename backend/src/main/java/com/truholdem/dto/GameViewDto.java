@@ -54,7 +54,11 @@ public record GameViewDto(
         int lastRaiseAmount,
         int minRaiseAmount,
         int turnSeconds,
-        Double turnSecondsRemaining) {
+        Double turnSecondsRemaining,
+        /** The tournament this table belongs to, or null at a cash table. */
+        UUID tournamentId,
+        /** The big blind ante for this hand; zero when there is none. */
+        int ante) {
 
     /** How the viewer's own seats are identified when building a view. */
     private enum Ownership {
@@ -130,7 +134,9 @@ public record GameViewDto(
                 game.getLastRaiseAmount(),
                 game.getMinRaiseAmount(),
                 game.getTurnSeconds(),
-                turnSecondsRemaining(game));
+                turnSecondsRemaining(game),
+                game.getTournamentId(),
+                game.getAnte());
     }
 
     /**

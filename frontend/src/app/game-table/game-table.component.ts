@@ -9,6 +9,8 @@ import {
   computed,
   untracked,
   ChangeDetectionStrategy,
+  input,
+  output,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -81,6 +83,26 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private readonly errorHandler = inject(ErrorHandlerService);
 
   private readonly destroy$ = new Subject<void>();
+
+  /**
+   * The table to show. When absent the table comes from the `tableId` query parameter,
+   * which is how the cash game room opens a table.
+   */
+  readonly tableId = input<string | null>(null);
+
+  /**
+   * Embedded in a tournament page. A tournament seat cannot be given up -- chips stay in
+   * play until the player is out -- so leaving goes back to the tournament instead of
+   * releasing the seat, and a table closing (the player was moved, or the tournament
+   * ended) is reported to the host page rather than sending the player to the cash room.
+   */
+  readonly tournamentMode = input(false);
+
+  /** Tournament mode: the player asked to go back to the tournament lobby. */
+  readonly exitTable = output<void>();
+
+  /** Tournament mode: this table was closed underneath the page. */
+  readonly tableClosed = output<void>();
 
   
   
@@ -309,13 +331,16 @@ export class GameTableComponent implements OnInit, OnDestroy {
   });
 
   readonly tableName = computed(
-    () => this.route.snapshot.queryParamMap.get('tableName') ?? 'Table'
+    () => this.route.snapshot.queryParamMap.get('tableName') ?? this.game()?.name ?? 'Table'
   );
 
   readonly blinds = computed(() => {
     const game = this.game();
     return game ? `${game.smallBlind ?? 0} / ${game.bigBlind ?? 0}` : '—';
   });
+
+  /** The big blind ante for this hand, or 0. Only tournament tables play antes. */
+  readonly ante = computed(() => this.game()?.ante ?? 0);
 
   /**
    * Leaving mid-hand forfeits whatever is already in the pot, so it asks first
@@ -324,6 +349,11 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly leaveConfirmOpen = signal(false);
 
   askToLeave(): void {
+    if (this.tournamentMode()) {
+      // Nothing to give up: the seat stays, and is blinded off if nobody comes back.
+      this.exitTable.emit();
+      return;
+    }
     if (this.handInProgress() && !this.isFolded()) {
       this.leaveConfirmOpen.set(true);
     } else {
@@ -441,9 +471,12 @@ export class GameTableComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.clearTimers();
 
-    if (this.tableId) {
+    if (this.currentTableId) {
       this.websocket.unsubscribeFromGame();
-      this.websocket.disconnect();
+      // A tournament page keeps the socket for its own feed; only a cash table owns it.
+      if (!this.tournamentMode()) {
+        this.websocket.disconnect();
+      }
     }
     this.destroy$.next();
     this.destroy$.complete();
@@ -454,22 +487,24 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
 
   /** Set when this page was opened for a specific multiplayer table. */
-  private tableId: string | null = null;
+  private currentTableId: string | null = null;
 
   private initializeGame(): void {
     // Every game is a seat at a server-side table, and the route guard guarantees the
     // id is here -- there is no local game to fall back on.
-    this.tableId = this.route.snapshot.queryParamMap.get('tableId');
+    this.currentTableId = this.tableId() ?? this.route.snapshot.queryParamMap.get('tableId');
 
-    if (!this.tableId) {
-      this.router.navigate(['/tables']);
+    if (!this.currentTableId) {
+      if (!this.tournamentMode()) {
+        this.router.navigate(['/tables']);
+      }
       return;
     }
 
-    this.store.setTableId(this.tableId);
-    this.store.loadTable(this.tableId);
-    this.connectToTable(this.tableId);
-    this.reportPresence(this.tableId);
+    this.store.setTableId(this.currentTableId);
+    this.store.loadTable(this.currentTableId);
+    this.connectToTable(this.currentTableId);
+    this.reportPresence(this.currentTableId);
   }
 
   /**
@@ -534,6 +569,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
         if (update.type === 'TABLE_CLOSED') {
           this.returnToLobby('This table was removed.');
           return;
+        }
+        if (this.tournamentMode() && update.gameState?.tableStatus === 'CLOSED') {
+          this.tableClosed.emit();
         }
 
         if (update.gameState) {
@@ -671,7 +709,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
    * everybody else's next hand starts.
    */
   leaveTable(): void {
-    const tableId = this.tableId;
+    const tableId = this.currentTableId;
     const playerId = this.humanPlayer()?.id;
 
     this.clearTimers();
@@ -700,7 +738,11 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private returnToLobby(reason: string): void {
     this.clearTimers();
     this.websocket.unsubscribeFromGame();
-    this.tableId = null;
+    this.currentTableId = null;
+    if (this.tournamentMode()) {
+      this.tableClosed.emit();
+      return;
+    }
     this.errorHandler.addInfo(reason);
     this.router.navigate(['/tables']);
   }
@@ -859,8 +901,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   retryAction(): void {
     this.store.clearError();
-    if (this.tableId) {
-      this.store.loadTable(this.tableId);
+    if (this.currentTableId) {
+      this.store.loadTable(this.currentTableId);
     }
   }
 

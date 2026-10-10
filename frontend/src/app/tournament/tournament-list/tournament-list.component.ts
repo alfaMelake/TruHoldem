@@ -1,35 +1,36 @@
-import { 
-  Component, 
-  inject, 
-  OnInit, 
-  OnDestroy, 
-  ChangeDetectionStrategy,
-  computed 
-} from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { IconComponent } from '../../shared/icon/icon.component';
+import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Subject, takeUntil, interval } from 'rxjs';
 
+import { IconComponent } from '../../shared/icon/icon.component';
 import { TournamentStore } from '../../store/tournament.store';
 import { TournamentCardComponent } from '../tournament-card/tournament-card.component';
-import { TournamentListItem } from '../../model/tournament';
+import { TournamentCreateComponent } from '../tournament-create/tournament-create.component';
+import { TournamentDetail, TournamentSummary } from '../../model/tournament';
 
+/**
+ * The tournament room: what is open for registration, what is being played, and what
+ * has just finished -- kept current by the lobby feed -- plus the way to set one up.
+ */
 @Component({
   selector: 'app-tournament-list',
   standalone: true,
-  imports: [CommonModule, TournamentCardComponent, IconComponent],
+  imports: [TournamentCardComponent, TournamentCreateComponent, IconComponent],
   providers: [TournamentStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tournament-list-container" data-cy="tournament-list">
       <header class="list-header">
-        <h1 data-cy="list-title">Tournaments</h1>
-        <p class="subtitle">Join a tournament and compete for prizes</p>
+        <div>
+          <h1 data-cy="list-title">Tournaments</h1>
+          <p class="subtitle">Sit &amp; Go's, freezeouts, rebuys and knockouts, played down to one winner.</p>
+        </div>
+        <button type="button" class="btn btn-primary" (click)="creating.set(true)" data-cy="create-tournament-btn">
+          New tournament
+        </button>
       </header>
 
-      @if (isLoading()) {
+      @if (isLoading() && tournaments().length === 0) {
         <div class="loading-state" data-cy="loading-indicator">
           <div class="spinner"></div>
           <p>Loading tournaments...</p>
@@ -50,66 +51,73 @@ import { TournamentListItem } from '../../model/tournament';
         </div>
       }
 
-      @if (!isLoading() && !error()) {
-        <!-- Open Tournaments -->
+      @if (!error() && (!isLoading() || tournaments().length > 0)) {
         <section class="tournament-section" data-cy="open-tournaments-section">
           <h2 class="section-title">
             <app-icon name="tournament" [size]="18" />
-            Open for Registration
-            <span class="count">({{ openTournaments().length }})</span>
+            Open for registration
+            <span class="count">({{ open().length }})</span>
           </h2>
-          
-          @if (openTournaments().length === 0) {
+          @if (open().length === 0) {
             <div class="empty-state">
-              <p>No tournaments open for registration right now.</p>
+              <p>Nothing is taking registrations right now. Start one with New tournament.</p>
             </div>
           } @else {
             <div class="tournament-grid">
-              @for (tournament of openTournaments(); track tournament.id) {
-                <app-tournament-card
-                  [tournament]="tournament"
-                  (register)="onRegister($event)"
-                  (viewDetails)="onViewDetails($event)"
-                  data-cy="tournament-card"
-                />
+              @for (tournament of open(); track tournament.id) {
+                <app-tournament-card [tournament]="tournament"
+                  (register)="openTournament($event)" (viewDetails)="openTournament($event)"
+                  data-cy="tournament-card" />
               }
             </div>
           }
         </section>
 
-        <!-- Running Tournaments -->
         <section class="tournament-section" data-cy="running-tournaments-section">
           <h2 class="section-title">
             <app-icon name="play" [size]="18" />
-            In Progress
-            <span class="count">({{ runningTournaments().length }})</span>
+            In progress
+            <span class="count">({{ running().length }})</span>
           </h2>
-          
-          @if (runningTournaments().length === 0) {
+          @if (running().length === 0) {
             <div class="empty-state">
-              <p>No tournaments currently running.</p>
+              <p>No tournaments are being played right now.</p>
             </div>
           } @else {
             <div class="tournament-grid">
-              @for (tournament of runningTournaments(); track tournament.id) {
-                <app-tournament-card
-                  [tournament]="tournament"
-                  [showJoin]="false"
-                  (viewDetails)="onViewDetails($event)"
-                  data-cy="tournament-card-running"
-                />
+              @for (tournament of running(); track tournament.id) {
+                <app-tournament-card [tournament]="tournament" [showJoin]="false"
+                  (viewDetails)="openTournament($event)" data-cy="tournament-card-running" />
               }
             </div>
           }
         </section>
+
+        @if (finished().length > 0) {
+          <section class="tournament-section" data-cy="finished-tournaments-section">
+            <h2 class="section-title">
+              <app-icon name="history" [size]="18" />
+              Recently finished
+              <span class="count">({{ finished().length }})</span>
+            </h2>
+            <div class="tournament-grid">
+              @for (tournament of finished(); track tournament.id) {
+                <app-tournament-card [tournament]="tournament" [showJoin]="false"
+                  (viewDetails)="openTournament($event)" />
+              }
+            </div>
+          </section>
+        }
       }
 
       <div class="refresh-info">
-        <button class="btn-refresh" (click)="refresh()" data-cy="refresh-btn">
-          Refresh
-        </button>
-        <span class="auto-refresh-note">Auto-refreshes every 30s</span>
+        <button class="btn-refresh" (click)="refresh()" data-cy="refresh-btn">Refresh</button>
+        <span class="auto-refresh-note">Updates live</span>
       </div>
+
+      @if (creating()) {
+        <app-tournament-create (created)="onCreated($event)" (closed)="creating.set(false)" />
+      }
     </div>
   `,
   styles: [`
@@ -124,7 +132,14 @@ import { TournamentListItem } from '../../model/tournament';
       padding: var(--space-6) var(--space-5) var(--space-10);
     }
 
-    .list-header { margin-bottom: var(--space-5); }
+    .list-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: var(--space-4);
+      flex-wrap: wrap;
+      margin-bottom: var(--space-5);
+    }
 
     .list-header h1 {
       margin: 0;
@@ -257,61 +272,40 @@ import { TournamentListItem } from '../../model/tournament';
     }
   `]
 })
+
 export class TournamentListComponent implements OnInit, OnDestroy {
   protected readonly store = inject(TournamentStore);
   private readonly router = inject(Router);
-  private readonly destroy$ = new Subject<void>();
 
-  
-  private readonly vm = toSignal(this.store.tournamentListVm$, {
-    initialValue: {
-      tournaments: [],
-      openTournaments: [],
-      runningTournaments: [],
-      isLoading: true,
-      error: null
-    }
-  });
+  readonly tournaments = toSignal(this.store.tournaments$, { initialValue: [] as TournamentSummary[] });
+  readonly open = toSignal(this.store.openTournaments$, { initialValue: [] as TournamentSummary[] });
+  readonly running = toSignal(this.store.runningTournaments$, { initialValue: [] as TournamentSummary[] });
+  readonly finished = toSignal(this.store.finishedTournaments$, { initialValue: [] as TournamentSummary[] });
+  readonly isLoading = toSignal(this.store.isLoading$, { initialValue: true });
+  readonly error = toSignal(this.store.error$, { initialValue: null as string | null });
 
-  
-  readonly tournaments = computed(() => this.vm().tournaments);
-  readonly openTournaments = computed(() => this.vm().openTournaments);
-  readonly runningTournaments = computed(() => this.vm().runningTournaments);
-  readonly isLoading = computed(() => this.vm().isLoading);
-  readonly error = computed(() => this.vm().error);
+  readonly creating = signal(false);
 
   ngOnInit(): void {
     this.store.loadTournaments();
-    this.setupAutoRefresh();
+    this.store.followLobby();
   }
 
   ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
-  }
-
-  private setupAutoRefresh(): void {
-    
-    interval(30000).pipe(
-      takeUntil(this.destroy$)
-    ).subscribe(() => {
-      this.store.loadTournaments();
-    });
+    this.store.stopFollowing();
   }
 
   refresh(): void {
+    this.store.clearError();
     this.store.loadTournaments();
   }
 
-  onRegister(tournament: TournamentListItem): void {
-    this.router.navigate(['/tournament', tournament.id]);
+  openTournament(tournament: TournamentSummary): void {
+    this.router.navigate(['/tournaments', tournament.id]);
   }
 
-  onViewDetails(tournament: TournamentListItem): void {
-    this.router.navigate(['/tournament', tournament.id]);
-  }
-
-  trackByTournamentId(index: number, tournament: TournamentListItem): string {
-    return tournament.id;
+  onCreated(detail: TournamentDetail): void {
+    this.creating.set(false);
+    this.router.navigate(['/tournaments', detail.id]);
   }
 }

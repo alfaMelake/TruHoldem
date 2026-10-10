@@ -71,6 +71,15 @@ export class Game {
 	 */
 	turnSecondsRemaining?: number;
 
+	/** The table's name, e.g. "Sunday Cup · Table 2". */
+	name?: string;
+
+	/** The tournament this table belongs to; absent at a cash table. */
+	tournamentId?: string | null;
+
+	/** The big blind ante paid this hand; 0 when there is none. */
+	ante?: number;
+
 	constructor() {
 		this.currentPot = 0;
 		this.players = [];

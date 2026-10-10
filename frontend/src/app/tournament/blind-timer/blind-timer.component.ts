@@ -1,88 +1,66 @@
-import {
-  Component,
-  input,
-  ChangeDetectionStrategy,
-  computed,
-  signal,
-  OnInit,
-  OnDestroy
-} from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { timer, Subject } from 'rxjs';
-import { takeUntil } from 'rxjs/operators';
+import { Component, ChangeDetectionStrategy, computed, input } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
 
-import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../model/tournament';
+import { BlindLevel, formatClock } from '../../model/tournament';
 
+/**
+ * The tournament clock: the level, its blinds and ante, the time left, and what comes
+ * next. During a break it counts the break down instead; while paused it stands still.
+ *
+ * Purely presentational. The page hosting it owns the countdown -- anchored to the
+ * figure the server last sent, not to this browser's clock -- and passes the seconds in.
+ */
 @Component({
   selector: 'app-blind-timer',
   standalone: true,
-  imports: [CommonModule],
+  imports: [DecimalPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
       class="blind-timer"
       [class.warning]="isWarning()"
       [class.critical]="isCritical()"
-      [class.break]="isOnBreak()"
+      [class.break]="onBreak()"
+      [class.paused]="paused()"
       data-cy="blind-timer"
       role="timer"
       [attr.aria-label]="ariaLabel()"
     >
-      <!-- Level Badge -->
       <div class="level-badge" data-cy="level-badge">
-        Level {{ level() }}
+        @if (onBreak()) { Break } @else { Level {{ level() }} }
       </div>
 
-      <!-- Current Blinds -->
       <div class="current-blinds" data-cy="current-blinds">
-        <span class="blinds-label">Blinds</span>
-        <span class="blinds-value">
+        <span class="blinds-value numeric">
           {{ smallBlind() | number }}/{{ bigBlind() | number }}
         </span>
         @if (ante() > 0) {
-          <span class="ante-value">Ante: {{ ante() | number }}</span>
+          <span class="ante-value" data-cy="ante">Ante {{ ante() | number }}</span>
         }
       </div>
 
-      <!-- Timer Display -->
       <div class="timer-display" data-cy="timer-display">
-        <svg class="timer-ring" viewBox="0 0 100 100">
-          <circle
-            class="timer-ring-bg"
-            cx="50" cy="50" r="45"
-          />
-          <circle
-            class="timer-ring-progress"
-            cx="50" cy="50" r="45"
+        <svg class="timer-ring" viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="timer-ring-bg" cx="50" cy="50" r="45" />
+          <circle class="timer-ring-progress" cx="50" cy="50" r="45"
             [style.stroke-dasharray]="circumference"
-            [style.stroke-dashoffset]="dashOffset()"
-          />
+            [style.stroke-dashoffset]="dashOffset()" />
         </svg>
         <div class="timer-text">
-          <span class="time-remaining" data-cy="time-remaining">
-            {{ formattedTime() }}
-          </span>
-          <span class="timer-label">remaining</span>
+          <span class="time-remaining numeric" data-cy="time-remaining">{{ formattedTime() }}</span>
+          <span class="timer-label">{{ timerLabel() }}</span>
         </div>
       </div>
 
-      <!-- Next Blinds Preview -->
-      @if (hasNextLevel()) {
+      @if (nextBlinds()) {
         <div class="next-blinds" data-cy="next-blinds">
-          <span class="next-label">Next:</span>
-          <span class="next-value">
-            {{ nextSmallBlind() | number }}/{{ nextBigBlind() | number }}
+          <span class="next-label">Next</span>
+          <span class="next-value numeric">
+            {{ nextBlinds()!.smallBlind | number }}/{{ nextBlinds()!.bigBlind | number }}
           </span>
-          @if (nextAnte() > 0) {
-            <span class="next-ante">(Ante: {{ nextAnte() | number }})</span>
+          @if (nextBlinds()!.ante > 0) {
+            <span class="next-ante">ante {{ nextBlinds()!.ante | number }}</span>
           }
-        </div>
-      }
-
-      <!-- Break Indicator -->
-      @if (isOnBreak()) {
-        <div class="break-indicator" data-cy="break-indicator">
-          Break Time!
         </div>
       }
     </div>
@@ -92,89 +70,38 @@ import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../m
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 0.75rem;
-      padding: 1.25rem;
-      background: rgba(0, 0, 0, 0.4);
-      border: 2px solid rgba(255, 255, 255, 0.1);
-      border-radius: 1rem;
-      min-width: 180px;
-      transition: all 0.3s ease;
+      gap: var(--space-2);
+      padding: var(--space-3) var(--space-4);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      min-width: 168px;
+      transition: border-color var(--duration-base) var(--ease-out), background var(--duration-base) var(--ease-out);
     }
-
-    .blind-timer.warning {
-      border-color: rgba(245, 158, 11, 0.5);
-      background: rgba(245, 158, 11, 0.1);
-    }
-
-    .blind-timer.critical {
-      border-color: rgba(239, 68, 68, 0.5);
-      background: rgba(239, 68, 68, 0.15);
-      animation: pulse-critical 1s ease-in-out infinite;
-    }
-
-    .blind-timer.break {
-      border-color: rgba(34, 197, 94, 0.5);
-      background: rgba(34, 197, 94, 0.1);
-    }
-
-    @keyframes pulse-critical {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.02); }
-    }
+    .blind-timer.warning { border-color: var(--warning); }
+    .blind-timer.critical { border-color: var(--danger); background: var(--danger-dim); }
+    .blind-timer.break { border-color: var(--success); background: var(--success-dim); }
+    .blind-timer.paused { opacity: 0.75; }
 
     .level-badge {
-      padding: 0.25rem 0.75rem;
-      background: rgba(59, 130, 246, 0.3);
+      padding: 2px var(--space-3);
+      background: var(--info-dim);
       color: var(--info);
-      border-radius: 9999px;
-      font-size: 0.75rem;
-      font-weight: 600;
+      border-radius: var(--radius-pill);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-semibold);
       text-transform: uppercase;
       letter-spacing: 0.05em;
     }
+    .break .level-badge { background: var(--success-dim); color: var(--success); }
 
-    .current-blinds {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 0.25rem;
-    }
+    .current-blinds { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .blinds-value { font-size: var(--text-xl); font-weight: var(--weight-bold); color: var(--text-primary); }
+    .ante-value { font-size: var(--text-sm); color: var(--warning); }
 
-    .blinds-label {
-      font-size: 0.75rem;
-      color: var(--text-secondary);
-      text-transform: uppercase;
-    }
-
-    .blinds-value {
-      font-size: 1.5rem;
-      font-weight: 700;
-      color: #fff;
-    }
-
-    .ante-value {
-      font-size: 0.875rem;
-      color: var(--warning);
-    }
-
-    .timer-display {
-      position: relative;
-      width: 120px;
-      height: 120px;
-    }
-
-    .timer-ring {
-      width: 100%;
-      height: 100%;
-      transform: rotate(-90deg);
-    }
-
-    .timer-ring-bg {
-      fill: none;
-      stroke: rgba(255, 255, 255, 0.1);
-      stroke-width: 6;
-    }
-
+    .timer-display { position: relative; width: 104px; height: 104px; }
+    .timer-ring { width: 100%; height: 100%; transform: rotate(-90deg); }
+    .timer-ring-bg { fill: none; stroke: var(--fill-muted); stroke-width: 6; }
     .timer-ring-progress {
       fill: none;
       stroke: var(--info);
@@ -182,150 +109,74 @@ import { BlindLevel, formatTimeRemaining, calculateTimeRemaining } from '../../m
       stroke-linecap: round;
       transition: stroke-dashoffset 1s linear;
     }
-
-    .blind-timer.warning .timer-ring-progress {
-      stroke: #f59e0b;
-    }
-
-    .blind-timer.critical .timer-ring-progress {
-      stroke: var(--danger);
-    }
+    .warning .timer-ring-progress { stroke: var(--warning); }
+    .critical .timer-ring-progress { stroke: var(--danger); }
+    .break .timer-ring-progress { stroke: var(--success); }
 
     .timer-text {
       position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
+      inset: 0;
       display: flex;
       flex-direction: column;
       align-items: center;
+      justify-content: center;
     }
-
-    .time-remaining {
-      font-size: 1.5rem;
-      font-weight: 700;
-      font-family: 'Courier New', monospace;
-      color: #fff;
-    }
-
-    .timer-label {
-      font-size: 0.625rem;
-      color: var(--text-secondary);
-      text-transform: uppercase;
-    }
+    .time-remaining { font-size: var(--text-lg); font-weight: var(--weight-bold); color: var(--text-primary); }
+    .timer-label { font-size: var(--text-2xs); color: var(--text-muted); text-transform: uppercase; }
 
     .next-blinds {
       display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.5rem 0.75rem;
-      background: rgba(255, 255, 255, 0.05);
-      border-radius: 0.5rem;
-      font-size: 0.875rem;
+      align-items: baseline;
+      gap: var(--space-2);
+      font-size: var(--text-sm);
     }
-
-    .next-label {
-      color: var(--text-secondary);
-    }
-
-    .next-value {
-      color: var(--text-primary);
-      font-weight: 600;
-    }
-
-    .next-ante {
-      color: var(--warning);
-      font-size: 0.75rem;
-    }
-
-    .break-indicator {
-      padding: 0.5rem 1rem;
-      background: rgba(34, 197, 94, 0.2);
-      color: var(--success);
-      border-radius: 0.5rem;
-      font-weight: 600;
-      animation: pulse-break 2s ease-in-out infinite;
-    }
-
-    @keyframes pulse-break {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.7; }
-    }
+    .next-label { color: var(--text-muted); }
+    .next-value { color: var(--text-primary); font-weight: var(--weight-semibold); }
+    .next-ante { color: var(--warning); font-size: var(--text-xs); }
   `]
 })
-export class BlindTimerComponent implements OnInit, OnDestroy {
-
+export class BlindTimerComponent {
   readonly currentBlinds = input<BlindLevel | null>(null);
   readonly nextBlinds = input<BlindLevel | null>(null);
-  readonly levelEndTime = input<number>(0);
-  readonly levelDurationMinutes = input<number>(15);
-  readonly isOnBreak = input<boolean>(false);
-
-  private readonly destroy$ = new Subject<void>();
-
-
-  private readonly timeRemaining$ = signal<number>(0);
-
+  /** Seconds left in the level -- or, on a break, in the break. */
+  readonly secondsLeft = input<number>(0);
+  /** The full length of what is being counted down, for the ring. */
+  readonly totalSeconds = input<number>(900);
+  readonly onBreak = input<boolean>(false);
+  readonly paused = input<boolean>(false);
 
   readonly level = computed(() => this.currentBlinds()?.level ?? 1);
   readonly smallBlind = computed(() => this.currentBlinds()?.smallBlind ?? 0);
   readonly bigBlind = computed(() => this.currentBlinds()?.bigBlind ?? 0);
   readonly ante = computed(() => this.currentBlinds()?.ante ?? 0);
 
+  readonly formattedTime = computed(() => formatClock(this.secondsLeft()));
 
-  readonly nextSmallBlind = computed(() => this.nextBlinds()?.smallBlind ?? 0);
-  readonly nextBigBlind = computed(() => this.nextBlinds()?.bigBlind ?? 0);
-  readonly nextAnte = computed(() => this.nextBlinds()?.ante ?? 0);
-  readonly hasNextLevel = computed(() => this.nextBlinds() !== null);
-
-
-  readonly formattedTime = computed(() => {
-    const time = this.timeRemaining$();
-    return formatTimeRemaining(time);
+  readonly timerLabel = computed(() => {
+    if (this.paused()) return 'paused';
+    if (this.onBreak()) return 'break left';
+    return 'remaining';
   });
 
   readonly isWarning = computed(() => {
-    const time = this.timeRemaining$();
-    const warningThreshold = 60000;
-    return time > 0 && time <= warningThreshold && time > 15000;
+    const s = this.secondsLeft();
+    return !this.onBreak() && !this.paused() && s > 15 && s <= 60;
   });
 
   readonly isCritical = computed(() => {
-    const time = this.timeRemaining$();
-    return time > 0 && time <= 15000;
+    const s = this.secondsLeft();
+    return !this.onBreak() && !this.paused() && s > 0 && s <= 15;
   });
-
 
   readonly circumference = 2 * Math.PI * 45;
 
   readonly dashOffset = computed(() => {
-    const time = this.timeRemaining$();
-    const totalMs = this.levelDurationMinutes() * 60 * 1000;
-    const progress = time / totalMs;
+    const total = Math.max(1, this.totalSeconds());
+    const progress = Math.min(1, Math.max(0, this.secondsLeft() / total));
     return this.circumference * (1 - progress);
   });
 
-  readonly ariaLabel = computed(() => {
-    const blinds = `${this.smallBlind()}/${this.bigBlind()}`;
-    const time = this.formattedTime();
-    return `Level ${this.level()}, Blinds ${blinds}, ${time} remaining`;
-  });
-
-  ngOnInit(): void {
-    this.startTimer();
-  }
-
-  ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
-  }
-
-  private startTimer(): void {
-    timer(0, 100).pipe(
-      takeUntil(this.destroy$)
-    ).subscribe(() => {
-      const time = calculateTimeRemaining(this.levelEndTime());
-      this.timeRemaining$.set(time);
-    });
-  }
+  readonly ariaLabel = computed(() => this.onBreak()
+    ? `Break, ${this.formattedTime()} left`
+    : `Level ${this.level()}, blinds ${this.smallBlind()}/${this.bigBlind()}, ${this.formattedTime()} remaining`);
 }
