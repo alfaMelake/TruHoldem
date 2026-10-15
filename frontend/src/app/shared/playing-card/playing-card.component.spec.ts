@@ -28,18 +28,18 @@ describe('PlayingCardComponent', () => {
 
       expect(component.rank()).toBe('10');
       expect(component.isRed()).toBe(true);
-      expect(component.faceSrc()).toBe('assets/cards/H-10.png');
+      expect(component.faceSrc()).toBe('assets/cards/10_of_hearts.png');
     });
 
-    it('numbers court cards 11-13 and the ace 1', () => {
+    it('names court cards and the ace by rank', () => {
       render({ card: { suit: 'SPADES', value: 'QUEEN' } });
-      expect(component.faceSrc()).toBe('assets/cards/S-12.png');
+      expect(component.faceSrc()).toBe('assets/cards/queen_of_spades.png');
 
       render({ card: { suit: 'CLUBS', value: 'KING' } });
-      expect(component.faceSrc()).toBe('assets/cards/C-13.png');
+      expect(component.faceSrc()).toBe('assets/cards/king_of_clubs.png');
 
       render({ card: { suit: 'CLUBS', value: 'ACE' } });
-      expect(component.faceSrc()).toBe('assets/cards/C-1.png');
+      expect(component.faceSrc()).toBe('assets/cards/ace_of_clubs.png');
     });
 
     it('accepts lower-case suits and values', () => {
@@ -47,7 +47,7 @@ describe('PlayingCardComponent', () => {
 
       expect(component.rank()).toBe('A');
       expect(component.isRed()).toBe(true);
-      expect(component.faceSrc()).toBe('assets/cards/D-1.png');
+      expect(component.faceSrc()).toBe('assets/cards/ace_of_diamonds.png');
     });
   });
 

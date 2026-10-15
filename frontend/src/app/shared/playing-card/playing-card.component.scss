@@ -3,18 +3,18 @@
 
 :host {
 	--card-width: 3.4rem;
-	--card-radius: calc(var(--card-width) * 0.07);
+	--card-radius: calc(var(--card-width) * 0.05);
 
 	display: block;
 	position: relative;
 	width: var(--card-width);
-	// The deck's own proportions (486 x 757).
-	aspect-ratio: 486 / 757;
+	// The deck's own proportions (500 x 726).
+	aspect-ratio: 500 / 726;
 	// Drives every internal measurement; see the `em` units below.
 	font-size: var(--card-width);
 	perspective: 60rem;
 	flex: none;
-	animation: card-deal-in 0.3s ease-out both;
+	animation: card-deal-in 0.38s cubic-bezier(0.2, 0.8, 0.3, 1) both;
 }
 
 // ------------------------------------------------------------------ sizes
@@ -61,6 +61,16 @@
 
 .card-front {
 	background: #fff;
+
+	// A faint sheen across the face, so a card reads as card stock rather than a flat
+	// picture on the felt.
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, transparent 38%, transparent 70%, rgba(0, 0, 0, 0.06) 100%);
+		pointer-events: none;
+	}
 }
 
 .card-art {
@@ -75,6 +85,27 @@
 .card-back {
 	transform: rotateY(180deg);
 	background: #fff;
+
+	// The back art is a shade taller than the faces; cropping it keeps the two the
+	// same shape when one flips into the other.
+	.card-art {
+		object-fit: cover;
+	}
+}
+
+// ------------------------------------------------------------------- ghost
+
+:host(.is-ghost) {
+	// On the shell rather than the host: the host's deal-in animation ends by holding
+	// opacity at 1, which would override a fade set here.
+	.card-shell {
+		opacity: 0.55;
+		filter: grayscale(0.35);
+	}
+
+	.card-face {
+		box-shadow: 0 0 0 0.02em rgba(255, 255, 255, 0.5);
+	}
 }
 
 // --------------------------------------------------------------- highlight
@@ -108,10 +139,12 @@
 
 // -------------------------------------------------------------- animations
 
+// Slides in from the middle of the table with a quarter turn, the way a card skimmed
+// across the felt by the dealer arrives.
 @keyframes card-deal-in {
 	from {
 		opacity: 0;
-		transform: translateY(-18%) scale(0.88);
+		transform: translateY(-40%) rotate(-12deg) scale(0.8);
 	}
 	to {
 		opacity: 1;

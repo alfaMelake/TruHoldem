@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Seat state behind the table's new controls.
+
+        away            - the player pressed Sit Out; not dealt in until they come back.
+        refill_deadline - a busted cash seat is held this long for its player to refill.
+        shown_cards     - hole cards shown to the table after the hand (bit per card).
+        avatar_url      - the owner's picture, copied on when the seat is taken.
+    -->
+    <changeSet id="add-table-ui-columns-to-players" author="truholdem">
+        <addColumn tableName="players">
+            <column name="away" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="refill_deadline" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="shown_cards" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="avatar_url" type="varchar(500)"/>
+        </addColumn>
+    </changeSet>
+
+    <!--
+        All-in runouts.
+
+        cards_exposed  - nobody left in the hand can bet, so their cards are face up.
+        runout_next_at - when the table clock deals the next street of the runout.
+    -->
+    <changeSet id="add-runout-columns-to-games" author="truholdem">
+        <addColumn tableName="poker_games">
+            <column name="cards_exposed" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="runout_next_at" type="TIMESTAMP WITH TIME ZONE"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

@@ -80,6 +80,18 @@ export class Game {
 	/** The big blind ante paid this hand; 0 when there is none. */
 	ante?: number;
 
+	/**
+	 * The rabbit hunt: the board a hand that ended without a showdown would have had.
+	 * Empty unless the hand is over and stopped short of the river.
+	 */
+	rabbitCards?: Card[];
+
+	/**
+	 * Nobody left in the hand can bet, so the cards are face up and the board is being
+	 * dealt a street at a time. Nothing to act on meanwhile.
+	 */
+	runningOut?: boolean;
+
 	constructor() {
 		this.currentPot = 0;
 		this.players = [];

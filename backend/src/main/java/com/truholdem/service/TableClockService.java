@@ -74,7 +74,7 @@ public class TableClockService {
                 // is blinded off (TDA rule 30). Only the turn clock applies to it.
                 if (table.isTournamentTable()) {
                     if (table.getTableStatus() == TableStatus.RUNNING) {
-                        enforceTurnClock(table);
+                        runOutOrEnforceTurnClock(table);
                     }
                     continue;
                 }
@@ -82,13 +82,13 @@ public class TableClockService {
                 // Freeing a seat changes whose turn it is and how many players are left,
                 // and the copy of the table held here is now stale. Pick it up fresh on
                 // the next tick rather than reasoning about it from out-of-date state.
-                if (releaseAbsentSeats(table)) {
+                if (releaseAbsentSeats(table) || releaseUnrefilledSeats(table)) {
                     continue;
                 }
 
                 if (table.getTableStatus() == TableStatus.RUNNING) {
                     readySince.remove(table.getId());
-                    enforceTurnClock(table);
+                    runOutOrEnforceTurnClock(table);
                 } else {
                     dealWhenReady(table);
                 }
@@ -125,6 +125,42 @@ public class TableClockService {
         }
 
         return !absent.isEmpty();
+    }
+
+    /**
+     * Gives up busted seats whose player let the refill countdown run out.
+     *
+     * @return whether any seat was given up, which makes the caller's copy stale
+     */
+    private boolean releaseUnrefilledSeats(Game table) {
+        Instant now = Instant.now();
+        List<Player> expired = table.getPlayers().stream()
+                .filter(p -> !p.isLeaving())
+                .filter(p -> p.getChips() <= 0)
+                .filter(p -> p.getRefillDeadline() != null && !now.isBefore(p.getRefillDeadline()))
+                .toList();
+
+        for (Player player : expired) {
+            logger.info("Seat {} at table {} was not refilled in time -- releasing it",
+                    player.getName(), table.getId());
+            pokerGameService.leaveTable(table.getId(), player.getId());
+        }
+
+        return !expired.isEmpty();
+    }
+
+    /**
+     * During an all-in runout, deals the next street when its pause is up; otherwise
+     * holds the seat on the clock to its deadline.
+     */
+    private void runOutOrEnforceTurnClock(Game table) {
+        if (table.getRunoutNextAt() != null) {
+            if (!Instant.now().isBefore(table.getRunoutNextAt())) {
+                pokerGameService.advanceRunout(table.getId());
+            }
+            return;
+        }
+        enforceTurnClock(table);
     }
 
     /**

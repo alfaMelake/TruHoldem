@@ -1,0 +1,388 @@
+package com.truholdem.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import com.truholdem.dto.GameViewDto;
+import com.truholdem.dto.PlayerViewDto;
+import com.truholdem.model.Card;
+import com.truholdem.model.Game;
+import com.truholdem.model.GamePhase;
+import com.truholdem.model.Player;
+import com.truholdem.model.PlayerAction;
+import com.truholdem.model.Suit;
+import com.truholdem.model.User;
+import com.truholdem.model.Value;
+import com.truholdem.repository.GameRepository;
+import com.truholdem.repository.UserRepository;
+
+/**
+ * What a seated player can do at a cash table besides act on their turn, and the all-in
+ * runout: sitting out, refilling a busted stack, showing cards after the hand, the rabbit
+ * hunt, and cards going face up when nobody is left to bet.
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("Table extras")
+class TableExtrasTest {
+
+    @Mock
+    private GameRepository gameRepository;
+
+    @Mock
+    private HandHistoryService handHistoryService;
+
+    @Mock
+    private PlayerStatisticsService playerStatisticsService;
+
+    @Mock
+    private GameNotificationService notificationService;
+
+    @Mock
+    private GameMetricsService metricsService;
+
+    @Mock
+    private UserRepository userRepository;
+
+    private final UUID aliceUser = UUID.randomUUID();
+    private final UUID bobUser = UUID.randomUUID();
+    private final UUID carolUser = UUID.randomUUID();
+
+    /** Deals runouts at once, as the unit tests elsewhere expect. */
+    private PokerGameService instant;
+
+    /** Paces runouts a street at a time, as the live server does. */
+    private PokerGameService paced;
+
+    @BeforeEach
+    @SuppressWarnings("unchecked")
+    void setUp() {
+        lenient().when(metricsService.timeActionProcessing(any(Supplier.class)))
+                .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(0)).get());
+        lenient().when(gameRepository.save(any(Game.class))).thenAnswer(invocation -> {
+            Game game = invocation.getArgument(0);
+            if (game.getId() == null) {
+                game.setId(UUID.randomUUID());
+            }
+            return game;
+        });
+        lenient().when(userRepository.findById(any(UUID.class))).thenReturn(Optional.empty());
+
+        instant = new PokerGameService(gameRepository, new HandEvaluator(), handHistoryService,
+                playerStatisticsService, notificationService, metricsService, new TablePresenceService(), 30);
+        paced = new PokerGameService(gameRepository, new HandEvaluator(), handHistoryService,
+                playerStatisticsService, notificationService, metricsService, new TablePresenceService(), 30,
+                60_000, 300, userRepository);
+    }
+
+    private Game table(PokerGameService service) {
+        Game table = service.createTable("Extras Table", 6, 10, 20);
+        lenient().when(gameRepository.findById(table.getId())).thenReturn(Optional.of(table));
+        return table;
+    }
+
+    private Player seat(PokerGameService service, Game table, String name, UUID userId) {
+        service.joinTable(table.getId(), name, 1000, userId);
+        return table.getPlayers().stream().filter(p -> p.getName().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static Card card(Value value, Suit suit) {
+        return new Card(suit, value);
+    }
+
+    /**
+     * Gives alice pocket aces, bob seven-deuce, and stacks the deck with a board that helps
+     * neither, so the result of a showdown is known in advance.
+     */
+    private void rig(Game table, Player alice, Player bob) {
+        alice.setHand(new ArrayList<>(List.of(card(Value.ACE, Suit.SPADES), card(Value.ACE, Suit.HEARTS))));
+        bob.setHand(new ArrayList<>(List.of(card(Value.SEVEN, Suit.CLUBS), card(Value.TWO, Suit.DIAMONDS))));
+        table.setDeck(new ArrayList<>(List.of(
+                card(Value.JACK, Suit.CLUBS),
+                card(Value.KING, Suit.CLUBS), card(Value.QUEEN, Suit.DIAMONDS), card(Value.NINE, Suit.HEARTS),
+                card(Value.EIGHT, Suit.SPADES),
+                card(Value.FOUR, Suit.CLUBS),
+                card(Value.FIVE, Suit.SPADES),
+                card(Value.THREE, Suit.DIAMONDS))));
+    }
+
+    /** The player on the clock shoves and the other calls. */
+    private void allInAndCall(PokerGameService service, Game table) {
+        Player first = table.getCurrentPlayer();
+        service.playerAct(table.getId(), first.getId(), PlayerAction.ALL_IN, 0);
+        Player second = table.getCurrentPlayer();
+        service.playerAct(table.getId(), second.getId(), PlayerAction.CALL, 0);
+    }
+
+    private static PlayerViewDto broadcastSeat(Game table, Player player) {
+        return GameViewDto.forBroadcast(table).players().stream()
+                .filter(p -> p.id().equals(player.getId()))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Nested
+    @DisplayName("All-in runout")
+    class Runout {
+
+        @Test
+        @DisplayName("turns the hands face up before the flop and holds the board back")
+        void turnsTheHandsFaceUpBeforeTheFlop() {
+            Game table = table(paced);
+            Player alice = seat(paced, table, "alice", aliceUser);
+            Player bob = seat(paced, table, "bob", bobUser);
+            paced.startTableHand(table.getId());
+            rig(table, alice, bob);
+
+            allInAndCall(paced, table);
+
+            assertThat(table.isCardsExposed()).isTrue();
+            assertThat(table.getRunoutNextAt()).isNotNull();
+            assertThat(table.getCommunityCards()).isEmpty();
+            assertThat(table.getCurrentPlayer()).isNull();
+
+            // Everybody watching the table sees both hands, not just their own.
+            assertThat(broadcastSeat(table, alice).hand()).hasSize(2);
+            assertThat(broadcastSeat(table, bob).hand()).hasSize(2);
+            assertThat(broadcastSeat(table, bob).revealed()).isTrue();
+            assertThat(GameViewDto.forBroadcast(table).runningOut()).isTrue();
+        }
+
+        @Test
+        @DisplayName("deals one street per step, then settles the hand")
+        void dealsOneStreetPerStep() {
+            Game table = table(paced);
+            Player alice = seat(paced, table, "alice", aliceUser);
+            Player bob = seat(paced, table, "bob", bobUser);
+            paced.startTableHand(table.getId());
+            rig(table, alice, bob);
+            allInAndCall(paced, table);
+
+            // Not before the pause is over.
+            paced.advanceRunout(table.getId());
+            assertThat(table.getCommunityCards()).isEmpty();
+
+            int[] boardAfterEachStep = {3, 4, 5};
+            for (int expected : boardAfterEachStep) {
+                table.setRunoutNextAt(Instant.now().minusMillis(1));
+                paced.advanceRunout(table.getId());
+                assertThat(table.getCommunityCards()).hasSize(expected);
+                assertThat(table.isFinished()).isFalse();
+            }
+
+            table.setRunoutNextAt(Instant.now().minusMillis(1));
+            paced.advanceRunout(table.getId());
+
+            assertThat(table.getPhase()).isEqualTo(GamePhase.SHOWDOWN);
+            assertThat(table.isFinished()).isTrue();
+            assertThat(table.getRunoutNextAt()).isNull();
+            assertThat(table.getWinnerIds()).containsExactly(alice.getId());
+        }
+
+        @Test
+        @DisplayName("refuses actions while the board is being run out")
+        void refusesActionsDuringTheRunout() {
+            Game table = table(paced);
+            Player alice = seat(paced, table, "alice", aliceUser);
+            Player bob = seat(paced, table, "bob", bobUser);
+            paced.startTableHand(table.getId());
+            rig(table, alice, bob);
+            allInAndCall(paced, table);
+
+            assertThatThrownBy(() -> paced.playerAct(table.getId(), alice.getId(), PlayerAction.CHECK, 0))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("run out");
+        }
+    }
+
+    @Nested
+    @DisplayName("Refilling")
+    class Refilling {
+
+        @Test
+        @DisplayName("holds a busted seat for a refill instead of removing it")
+        void holdsABustedSeat() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+            instant.startTableHand(table.getId());
+            rig(table, alice, bob);
+            allInAndCall(instant, table);
+
+            assertThat(bob.getChips()).isZero();
+            assertThat(bob.getRefillDeadline()).isAfter(Instant.now().plusSeconds(290));
+            assertThat(broadcastSeat(table, bob).refillSecondsRemaining()).isGreaterThan(290.0);
+
+            // The next deal does not sweep the seat away, though it cannot deal to it.
+            assertThatThrownBy(() -> instant.startTableHand(table.getId()))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(table.getPlayers()).contains(bob);
+        }
+
+        @Test
+        @DisplayName("puts a refilled player back in the game")
+        void putsARefilledPlayerBack() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+            instant.startTableHand(table.getId());
+            rig(table, alice, bob);
+            allInAndCall(instant, table);
+
+            instant.refill(table.getId(), bob.getId(), 1000);
+
+            assertThat(bob.getChips()).isEqualTo(1000);
+            assertThat(bob.getRefillDeadline()).isNull();
+            assertThat(instant.readyPlayerCount(table)).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("keeps a refill within 20 to 100 big blinds, and only for an empty stack")
+        void keepsARefillInRange() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+
+            assertThatThrownBy(() -> instant.refill(table.getId(), alice.getId(), 1000))
+                    .isInstanceOf(IllegalStateException.class);
+
+            bob.setChips(0);
+            assertThatThrownBy(() -> instant.refill(table.getId(), bob.getId(), 100))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> instant.refill(table.getId(), bob.getId(), 2001))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Nested
+    @DisplayName("Sitting out")
+    class SittingOut {
+
+        @Test
+        @DisplayName("is not dealt in, and does not count towards the two players a table needs")
+        void isNotDealtIn() {
+            Game table = table(instant);
+            seat(instant, table, "alice", aliceUser);
+            seat(instant, table, "bob", bobUser);
+            Player carol = seat(instant, table, "carol", carolUser);
+
+            instant.setSittingOut(table.getId(), carol.getId(), true);
+            assertThat(instant.readyPlayerCount(table)).isEqualTo(2);
+
+            instant.startTableHand(table.getId());
+
+            assertThat(carol.getHand()).isEmpty();
+            assertThat(carol.isFolded()).isTrue();
+            assertThat(carol.isSittingOut()).isTrue();
+            assertThat(table.getCurrentPlayer()).isNotEqualTo(carol);
+            assertThat(table.getPlayers().get(table.getDealerPosition())).isNotEqualTo(carol);
+        }
+
+        @Test
+        @DisplayName("is dealt in again after coming back")
+        void isDealtInAfterComingBack() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            seat(instant, table, "bob", bobUser);
+
+            instant.setSittingOut(table.getId(), alice.getId(), true);
+            assertThatThrownBy(() -> instant.startTableHand(table.getId()))
+                    .isInstanceOf(IllegalStateException.class);
+
+            instant.setSittingOut(table.getId(), alice.getId(), false);
+            instant.startTableHand(table.getId());
+
+            assertThat(alice.getHand()).hasSize(2);
+        }
+    }
+
+    @Nested
+    @DisplayName("Showing cards after the hand")
+    class ShowingCards {
+
+        private Player foldPreflop(Game table) {
+            Player first = table.getCurrentPlayer();
+            instant.playerAct(table.getId(), first.getId(), PlayerAction.FOLD, 0);
+            return table.getPlayers().stream().filter(p -> !p.equals(first)).findFirst().orElseThrow();
+        }
+
+        @Test
+        @DisplayName("shows just the card the winner chose")
+        void showsJustTheChosenCard() {
+            Game table = table(instant);
+            seat(instant, table, "alice", aliceUser);
+            seat(instant, table, "bob", bobUser);
+            instant.startTableHand(table.getId());
+            Player winner = foldPreflop(table);
+
+            assertThat(broadcastSeat(table, winner).hand()).isEmpty();
+
+            instant.showCards(table.getId(), winner.getId(), 0b10);
+
+            PlayerViewDto view = broadcastSeat(table, winner);
+            assertThat(view.shownCards()).isEqualTo(0b10);
+            assertThat(view.hand()).containsExactly(winner.getHand().get(1));
+
+            instant.showCards(table.getId(), winner.getId(), 0b01);
+            assertThat(broadcastSeat(table, winner).hand()).containsExactlyElementsOf(winner.getHand());
+        }
+
+        @Test
+        @DisplayName("is refused while the hand is still being played")
+        void isRefusedMidHand() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            seat(instant, table, "bob", bobUser);
+            instant.startTableHand(table.getId());
+
+            assertThatThrownBy(() -> instant.showCards(table.getId(), alice.getId(), 0b11))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+
+        @Test
+        @DisplayName("offers the rabbit hunt: the board that would have come")
+        void offersTheRabbitHunt() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+            instant.startTableHand(table.getId());
+            rig(table, alice, bob);
+            foldPreflop(table);
+
+            assertThat(GameViewDto.forBroadcast(table).rabbitCards()).containsExactly(
+                    card(Value.KING, Suit.CLUBS), card(Value.QUEEN, Suit.DIAMONDS), card(Value.NINE, Suit.HEARTS),
+                    card(Value.FOUR, Suit.CLUBS), card(Value.THREE, Suit.DIAMONDS));
+        }
+    }
+
+    @Test
+    @DisplayName("copies the account's picture onto the seat")
+    void copiesTheAccountsPicture() {
+        User user = new User();
+        user.setAvatarUrl("https://example.test/alice.png");
+        when(userRepository.findById(aliceUser)).thenReturn(Optional.of(user));
+
+        Game table = table(paced);
+        Player alice = seat(paced, table, "alice", aliceUser);
+
+        assertThat(alice.getAvatarUrl()).isEqualTo("https://example.test/alice.png");
+        assertThat(broadcastSeat(table, alice).avatarUrl()).isEqualTo("https://example.test/alice.png");
+    }
+}

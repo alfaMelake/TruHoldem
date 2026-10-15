@@ -285,10 +285,12 @@ describe('GameTableComponent', () => {
   });
 
   describe('Helper Methods', () => {
-    it('should identify dealer position', () => {
-      expect(component.isDealer(1)).toBe(true);
-      expect(component.isDealer(0)).toBe(false);
-    });
+    it('puts the button on the seat the server names, wherever it is drawn', fakeAsync(() => {
+      const game = seatPlayersWithChips({ dealerPosition: 1 });
+
+      expect(component.isDealer(game.players[1])).toBe(true);
+      expect(component.isDealer(game.players[0])).toBe(false);
+    }));
 
     it('should check if player turn', () => {
       const player = createMockPlayer({ id: 'player-1' });
@@ -316,6 +318,109 @@ describe('GameTableComponent', () => {
     it('should track cards by index', () => {
       expect(component.trackByCardIndex(5)).toBe(5);
     });
+  });
+
+  describe('Hole cards', () => {
+    it('puts a single shown card in the position it was shown from', () => {
+      const player = createMockPlayer({
+        id: 'p2',
+        cardCount: 2,
+        shownCards: 2,
+        hand: [{ suit: 'SPADES', value: 'ACE' } as Player['hand'][number]],
+      });
+
+      const slots = component.cardSlots(player);
+
+      expect(slots.length).toBe(2);
+      expect(slots[0].card).toBeNull();
+      expect(slots[1].card?.value).toBe('ACE');
+    });
+
+    it('draws backs for a hand nobody has shown', () => {
+      const slots = component.cardSlots(createMockPlayer({ id: 'p2', cardCount: 2, hand: [] }));
+
+      expect(slots.map(slot => slot.card)).toEqual([null, null]);
+    });
+
+    it('still draws the cards a folded player chose to show', () => {
+      const player = createMockPlayer({
+        folded: true,
+        shownCards: 1,
+        hand: [{ suit: 'HEARTS', value: 'KING' } as Player['hand'][number]],
+      });
+
+      expect(component.showsHoleCards(player)).toBe(true);
+      expect(component.showsHoleCards(createMockPlayer({ folded: true }))).toBe(false);
+    });
+  });
+
+  describe('Queued actions', () => {
+    const facingABet = (currentPlayerIndex: number): Partial<Game> => ({
+      tableStatus: 'RUNNING',
+      phase: 'FLOP',
+      handNumber: 3,
+      currentBet: 40,
+      currentPlayerIndex,
+    });
+
+    it('folds for a queued check/fold when the turn arrives facing a bet', fakeAsync(() => {
+      const store = component['store'];
+      const act = spyOn(store, 'playerAction');
+      seatPlayersWithChips(facingABet(1));
+
+      expect(component.canPreAct()).toBe(true);
+      component.togglePreAction('CHECK_FOLD');
+
+      seatPlayersWithChips(facingABet(0));
+
+      expect(act).toHaveBeenCalledWith(expect.objectContaining({ playerId: 'p1', action: 'FOLD' }));
+      expect(component.preAction()).toBeNull();
+    }));
+
+    it('drops a queued call once the price changes', fakeAsync(() => {
+      seatPlayersWithChips(facingABet(1));
+      component.togglePreAction('CALL');
+
+      seatPlayersWithChips({ ...facingABet(1), currentBet: 120 });
+
+      expect(component.preAction()).toBeNull();
+    }));
+
+    it('keeps a queued call-any through a raise', fakeAsync(() => {
+      seatPlayersWithChips(facingABet(1));
+      component.togglePreAction('CALL_ANY');
+
+      seatPlayersWithChips({ ...facingABet(1), currentBet: 120 });
+
+      expect(component.preAction()).toBe('CALL_ANY');
+    }));
+
+    it('starts each street with nothing queued', fakeAsync(() => {
+      seatPlayersWithChips(facingABet(1));
+      component.togglePreAction('CALL_ANY');
+
+      seatPlayersWithChips({ ...facingABet(1), phase: 'TURN', currentBet: 0 });
+
+      expect(component.preAction()).toBeNull();
+    }));
+  });
+
+  describe('Refill', () => {
+    it('opens with a countdown once the viewer is busted at a cash table', fakeAsync(() => {
+      const game = seatPlayersWithChips({ bigBlind: 20 });
+      game.players[0] = createMockPlayer({ id: 'p1', name: 'You', chips: 0, refillSecondsRemaining: 299 });
+      seatPlayersWithChips({ bigBlind: 20, players: game.players });
+
+      expect(component.refillOpen()).toBe(true);
+      expect(component.refillClock()).toBe('4:59');
+      expect(component.refillAmount()).toBe(2000);
+
+      component.setRefill(10);
+      expect(component.refillAmount()).toBe(400);
+
+      component['clearTimers']();
+      component.ngOnDestroy();
+    }));
   });
 
   describe('Error Handling', () => {

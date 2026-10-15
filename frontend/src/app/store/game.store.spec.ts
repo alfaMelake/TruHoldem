@@ -655,6 +655,25 @@ describe('GameStore', () => {
         flush();
       }));
 
+      it('drops a read overtaken by a pushed state', fakeAsync(() => {
+        store.setGame(createMockGame({ currentPlayerIndex: 0 }));
+        store.loadTable(tableId);
+        tick(5);
+
+        // Another player acts while the read is in flight; the feed says so first.
+        store.setGameFromBroadcast(createMockGame({ currentPlayerIndex: 2, currentBet: 100 }));
+        tick(5);
+
+        httpMock.expectOne(tableUrl).flush(createMockGame({ currentPlayerIndex: 0 }));
+        tick();
+
+        let current: Game | null = null;
+        store.game$.subscribe(game => (current = game));
+        expect(current!.currentPlayerIndex).toBe(2);
+        expect(current!.currentBet).toBe(100);
+        flush();
+      }));
+
       it('should surface a load failure as an error', fakeAsync(() => {
         store.loadTable(tableId);
         tick();

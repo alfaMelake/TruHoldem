@@ -31,5 +31,17 @@ public record PlayerViewDto(
         boolean leaving,
         boolean isAllIn,
         boolean hasActed,
-        int seatPosition) {
+        int seatPosition,
+        /**
+         * Which of {@link #hand}'s positions the table can see, as bits (bit 0 the first
+         * card). 3 when the whole hand is public; for a player who chose to show one card,
+         * {@code hand} holds just that card and this says where it goes.
+         */
+        int shownCards,
+        /** Sitting out by choice: not dealt in until they come back. */
+        boolean away,
+        /** Seconds left to refill a busted seat before it is given up; null otherwise. */
+        Double refillSecondsRemaining,
+        /** The owner's picture, or null. */
+        String avatarUrl) {
 }

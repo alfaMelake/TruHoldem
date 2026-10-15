@@ -12,17 +12,17 @@ export interface CardLike {
 export type CardSize = 'board' | 'hero' | 'opponent';
 
 interface SuitSpec {
-  /** Prefix used by the deck's file names: `S-1.png` is the ace of spades. */
+  /** Suit as the deck's file names spell it: `ace_of_spades.png`. */
   file: string;
   red: boolean;
   label: string;
 }
 
 const SUITS: Record<string, SuitSpec> = {
-  HEARTS: { file: 'H', red: true, label: 'hearts' },
-  DIAMONDS: { file: 'D', red: true, label: 'diamonds' },
-  CLUBS: { file: 'C', red: false, label: 'clubs' },
-  SPADES: { file: 'S', red: false, label: 'spades' },
+  HEARTS: { file: 'hearts', red: true, label: 'hearts' },
+  DIAMONDS: { file: 'diamonds', red: true, label: 'diamonds' },
+  CLUBS: { file: 'clubs', red: false, label: 'clubs' },
+  SPADES: { file: 'spades', red: false, label: 'spades' },
 };
 
 const RANKS: Record<string, string> = {
@@ -30,10 +30,10 @@ const RANKS: Record<string, string> = {
   EIGHT: '8', NINE: '9', TEN: '10', JACK: 'J', QUEEN: 'Q', KING: 'K', ACE: 'A',
 };
 
-/** The deck numbers its files 1-13, ace low. */
-const RANK_FILE_NUMBER: Record<string, number> = {
-  A: 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7,
-  '8': 8, '9': 9, '10': 10, J: 11, Q: 12, K: 13,
+/** How the deck's file names spell each rank. */
+const RANK_FILE_NAME: Record<string, string> = {
+  A: 'ace', '2': '2', '3': '3', '4': '4', '5': '5', '6': '6', '7': '7',
+  '8': '8', '9': '9', '10': '10', J: 'jack', Q: 'queen', K: 'king',
 };
 
 const CARD_ASSETS = 'assets/cards';
@@ -49,8 +49,8 @@ export function cardImageSrc(card: CardLike | null | undefined): string | null {
   if (!card) return null;
   const suit = SUITS[String(card.suit).toUpperCase()];
   const rank = RANKS[String(card.value).toUpperCase()] ?? String(card.value).toUpperCase();
-  const number = RANK_FILE_NUMBER[rank];
-  return suit && number ? `${CARD_ASSETS}/${suit.file}-${number}.png` : null;
+  const name = RANK_FILE_NAME[rank];
+  return suit && name ? `${CARD_ASSETS}/${name}_of_${suit.file}.png` : null;
 }
 
 /** Back image for a Settings colour; anything unrecognised gets the blue back. */
@@ -100,6 +100,12 @@ export class PlayingCardComponent {
   /** Adds the winner highlight. */
   readonly highlight = input<boolean>(false);
 
+  /**
+   * Drawn faded, for a card that was never really dealt: the rabbit hunt's look at the
+   * board a hand that ended early would have had.
+   */
+  readonly ghost = input<boolean>(false);
+
   /** Staggers the deal-in animation for cards dealt as a group. */
   readonly dealDelay = input<number>(0);
 
@@ -125,6 +131,7 @@ export class PlayingCardComponent {
     if (this.placeholder()) classes.push('is-placeholder');
     if (!this.faceUp()) classes.push('is-face-down');
     if (this.highlight()) classes.push('is-highlighted');
+    if (this.ghost()) classes.push('is-ghost');
     if (this.isRed()) classes.push('is-red');
     return classes.join(' ');
   });

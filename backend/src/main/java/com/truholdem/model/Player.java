@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import org.springframework.data.domain.Persistable;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -97,6 +98,34 @@ public class Player implements Persistable<UUID> {
     @Column(name = "user_id")
     private UUID userId;
 
+    /**
+     * Sitting out by choice: the player pressed Sit Out and is not dealt in until they
+     * come back. Unlike {@link #sittingOut}, which only lasts until the next deal, this
+     * holds hand after hand. Takes effect from the next deal, so a hand already under way
+     * is played out as normal.
+     */
+    @Column(name = "away", columnDefinition = "boolean not null default false")
+    private boolean away;
+
+    /**
+     * When a busted cash-table seat is given up if it has not been refilled. Null for a
+     * seat with chips, and always null at a tournament table, where a bust is decided by
+     * the tournament.
+     */
+    @Column(name = "refill_deadline")
+    private Instant refillDeadline;
+
+    /**
+     * Which hole cards the player has chosen to show the table once the hand is over:
+     * bit 0 the first card, bit 1 the second. Cleared with the hand.
+     */
+    @Column(name = "shown_cards", columnDefinition = "integer not null default 0")
+    private int shownCards;
+
+    /** The owning account's picture, copied on when the seat is taken. */
+    @Column(name = "avatar_url")
+    private String avatarUrl;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "game_id")
     @JsonBackReference
@@ -156,6 +185,7 @@ public class Player implements Persistable<UUID> {
 
     public void clearHand() {
         this.hand.clear();
+        this.shownCards = 0;
     }
 
     
@@ -301,6 +331,47 @@ public class Player implements Persistable<UUID> {
 
     public void setUserId(UUID userId) {
         this.userId = userId;
+    }
+
+    public boolean isAway() {
+        return away;
+    }
+
+    public void setAway(boolean away) {
+        this.away = away;
+    }
+
+    public Instant getRefillDeadline() {
+        return refillDeadline;
+    }
+
+    public void setRefillDeadline(Instant refillDeadline) {
+        this.refillDeadline = refillDeadline;
+    }
+
+    public int getShownCards() {
+        return shownCards;
+    }
+
+    public void setShownCards(int shownCards) {
+        this.shownCards = shownCards;
+    }
+
+    public String getAvatarUrl() {
+        return avatarUrl;
+    }
+
+    public void setAvatarUrl(String avatarUrl) {
+        this.avatarUrl = avatarUrl;
+    }
+
+    /**
+     * Whether the next deal should include this seat: it has chips, and its player is
+     * neither leaving nor sitting out by choice.
+     */
+    @JsonIgnore
+    public boolean isDealable() {
+        return chips > 0 && !leaving && !away;
     }
 
     /** Whether this seat belongs to the given user. An unclaimed seat belongs to nobody. */

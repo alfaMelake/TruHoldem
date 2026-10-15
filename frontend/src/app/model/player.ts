@@ -25,6 +25,18 @@ export class Player {
 	 * player at the table.
 	 */
 	leaving?: boolean;
+	/**
+	 * Which of this seat's cards the table can see, as bits (1 the first card, 2 the
+	 * second). `hand` then holds just those cards, in order. 3 when the whole hand is
+	 * public -- a showdown, or an all-in runout.
+	 */
+	shownCards?: number;
+	/** Sitting out by choice: not dealt in until they press "I'm back". */
+	away?: boolean;
+	/** Seconds left to refill a busted seat before it is given up; absent otherwise. */
+	refillSecondsRemaining?: number | null;
+	/** The owner's profile picture, if they have one. */
+	avatarUrl?: string | null;
 	chips: number;
 	betAmount: number;
 	totalBetInRound: number;

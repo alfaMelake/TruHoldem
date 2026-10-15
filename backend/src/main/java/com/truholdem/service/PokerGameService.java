@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
@@ -31,6 +32,7 @@ import com.truholdem.model.Player;
 import com.truholdem.model.PlayerAction;
 import com.truholdem.model.TableStatus;
 import com.truholdem.repository.GameRepository;
+import com.truholdem.repository.UserRepository;
 
 @Service
 @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -56,9 +58,26 @@ public class PokerGameService {
     private final GameMetricsService metricsService;
     private final TablePresenceService presenceService;
 
+    /** A refill, like a buy-in, is between 20 and 100 big blinds. */
+    static final int MIN_REFILL_BIG_BLINDS = 20;
+    static final int MAX_REFILL_BIG_BLINDS = 100;
+
     /** How long a seat has to act. The same figure the table clock enforces. */
     private final int turnSeconds;
 
+    /**
+     * The pause between streets of an all-in runout. Zero deals the whole board at once,
+     * which is what the unit tests rely on.
+     */
+    private final long runoutStepMillis;
+
+    /** How long a busted cash-table seat is held for its player to refill. */
+    private final int refillSeconds;
+
+    /** Where a seat's picture comes from. Null when not wired (unit tests). */
+    private final UserRepository userRepository;
+
+    /** Plays every all-in runout at once and looks up no pictures; for tests. */
     public PokerGameService(
             GameRepository gameRepository,
             HandEvaluator handEvaluator,
@@ -67,7 +86,24 @@ public class PokerGameService {
             GameNotificationService notificationService,
             GameMetricsService metricsService,
             TablePresenceService presenceService,
-            @Value("${app.table.turn-seconds:30}") int turnSeconds) {
+            int turnSeconds) {
+        this(gameRepository, handEvaluator, handHistoryService, playerStatisticsService, notificationService,
+                metricsService, presenceService, turnSeconds, 0, 300, null);
+    }
+
+    @Autowired
+    public PokerGameService(
+            GameRepository gameRepository,
+            HandEvaluator handEvaluator,
+            HandHistoryService handHistoryService,
+            PlayerStatisticsService playerStatisticsService,
+            GameNotificationService notificationService,
+            GameMetricsService metricsService,
+            TablePresenceService presenceService,
+            @Value("${app.table.turn-seconds:30}") int turnSeconds,
+            @Value("${app.table.runout-step-millis:1800}") long runoutStepMillis,
+            @Value("${app.table.refill-seconds:300}") int refillSeconds,
+            UserRepository userRepository) {
         this.gameRepository = gameRepository;
         this.handEvaluator = handEvaluator;
         this.handHistoryService = handHistoryService;
@@ -76,6 +112,9 @@ public class PokerGameService {
         this.metricsService = metricsService;
         this.presenceService = presenceService;
         this.turnSeconds = turnSeconds;
+        this.runoutStepMillis = runoutStepMillis;
+        this.refillSeconds = refillSeconds;
+        this.userRepository = userRepository;
     }
 
     @CacheEvict(value = "games", key = "#gameId")
@@ -100,6 +139,9 @@ public class PokerGameService {
             Game game = findGameById(gameId);
             Player player = findPlayerInGame(game, playerId);
 
+            if (game.getRunoutNextAt() != null) {
+                throw new IllegalStateException("The board is being run out; there is nothing to act on");
+            }
             validatePlayerTurn(game, playerId);
             validatePlayerCanAct(player);
 
@@ -347,6 +389,7 @@ public class PokerGameService {
         Player player = new Player(trimmedName, startingChips);
         player.setSeatPosition(seat);
         player.setUserId(userId);
+        player.setAvatarUrl(avatarFor(userId));
         game.addPlayer(player);
 
         // A player arriving mid-hand watches the rest of it from their seat and is dealt
@@ -454,6 +497,9 @@ public class PokerGameService {
      */
     private Game reclaimSeat(Game game, Player seat, int startingChips) {
         seat.setLeaving(false);
+        seat.setAway(false);
+        seat.setRefillDeadline(null);
+        seat.setAvatarUrl(avatarFor(seat.getUserId()));
         seat.setChips(startingChips);
         seat.setBetAmount(0);
         seat.setHasActed(false);
@@ -507,19 +553,20 @@ public class PokerGameService {
     /**
      * How many players this table could actually deal a hand to.
      *
-     * <p>Seats on the way out do not count, and neither do busted stacks. This is the
+     * <p>Seats on the way out do not count, and neither do busted stacks or players
+     * sitting out. This is the
      * number the table's "at least two players" rule is about: not how many rows exist,
      * but how many people are there and able to play.
      */
     public int readyPlayerCount(Game game) {
         return (int) game.getPlayers().stream()
-                .filter(p -> !p.isLeaving())
-                .filter(p -> p.getChips() > 0)
+                .filter(Player::isDealable)
                 .count();
     }
 
     /**
-     * Clears out seats that are no longer playing: players who left, and busted stacks.
+     * Clears out seats that are no longer playing: players who left, and busted stacks
+     * that are not being held for a refill.
      *
      * <p>Only ever called between hands. Doing this while a hand is live would shift every
      * index the hand is keeping -- whose turn it is, where the button sits -- onto the
@@ -527,7 +574,9 @@ public class PokerGameService {
      */
     private void removeDepartedSeats(Game game) {
         game.getPlayers().removeIf(p -> {
-            boolean departed = p.isLeaving() || p.getChips() <= 0;
+            // A busted seat with a refill deadline is held for its player until the
+            // deadline passes; the table clock gives it up then.
+            boolean departed = p.isLeaving() || (p.getChips() <= 0 && p.getRefillDeadline() == null);
             if (departed) {
                 presenceService.forget(game.getId(), p.getId());
                 p.setGame(null);
@@ -594,6 +643,14 @@ public class PokerGameService {
             game.placeFirstButton();
         }
 
+        // Seats with nothing to play, or whose player is sitting out, watch this hand.
+        game.getPlayers().stream()
+                .filter(p -> !p.isDealable())
+                .forEach(p -> {
+                    p.setFolded(true);
+                    p.setSittingOut(true);
+                });
+
         Deck deck = new Deck();
         deck.shuffle();
         snapshotHandStartChips(game);
@@ -611,10 +668,7 @@ public class PokerGameService {
         // cannot come would freeze the table, since the clock never acts for an all-in
         // seat; the board is run out instead.
         if (nobodyLeftToAct(saved)) {
-            clearTurnClock(saved);
-            while (saved.getPhase() != GamePhase.SHOWDOWN) {
-                autoAdvancePhase(saved);
-            }
+            startRunout(saved);
             saved = gameRepository.save(saved);
         }
 
@@ -663,7 +717,7 @@ public class PokerGameService {
 
         for (int round = 0; round < 2; round++) {
             for (Player player : game.getPlayers()) {
-                if (player.getChips() > 0) {
+                if (player.getChips() > 0 && !player.isFolded()) {
                     player.addCardToHand(deck.drawCard());
                 }
             }
@@ -675,7 +729,7 @@ public class PokerGameService {
         if (activePlayers.size() < 2)
             return;
 
-        int dealerPos = game.getDealerPosition() % activePlayers.size();
+        int dealerPos = dealerIndexAmong(game, activePlayers);
 
         int sbPos = (dealerPos + 1) % activePlayers.size();
 
@@ -743,6 +797,34 @@ public class PokerGameService {
 
         logger.debug("Blinds posted: {} (SB: {}), {} (BB: {})",
                 sbPlayer.getName(), sbAmount, bbPlayer.getName(), bbAmount);
+    }
+
+    /**
+     * Where the button sits among the players dealt into this hand.
+     *
+     * <p>Normally the button is on one of them. When it has landed on a seat that is not
+     * in the hand -- the first hand at a table whose first seat is sitting out -- it moves
+     * on to the next player who is, and the table's record of the button moves with it.
+     */
+    private int dealerIndexAmong(Game game, List<Player> activePlayers) {
+        List<Player> players = game.getPlayers();
+        int dealer = game.getDealerPosition();
+        if (dealer >= 0 && dealer < players.size()) {
+            int index = activePlayers.indexOf(players.get(dealer));
+            if (index >= 0) {
+                return index;
+            }
+            for (int i = 1; i <= players.size(); i++) {
+                Player next = players.get((dealer + i) % players.size());
+                int nextIndex = activePlayers.indexOf(next);
+                if (nextIndex >= 0) {
+                    game.setDealerPosition(players.indexOf(next));
+                    game.setButtonSeatPosition(next.getSeatPosition());
+                    return nextIndex;
+                }
+            }
+        }
+        return Math.floorMod(dealer, activePlayers.size());
     }
 
     /**
@@ -1031,6 +1113,18 @@ public class PokerGameService {
         game.setCurrentBet(0);
         game.setMinRaiseAmount(game.getBigBlind());
 
+        // Nobody has a betting decision left: the hands go face up, and the rest of the
+        // board is run out a street at a time.
+        boolean bettingIsOver = game.getPlayers().stream().filter(Player::canAct).count() <= 1
+                && game.getPlayersStillInHand().size() >= 2;
+        if (bettingIsOver && game.getPhase() != GamePhase.RIVER) {
+            startRunout(game);
+            return;
+        }
+        if (bettingIsOver) {
+            game.setCardsExposed(true);
+        }
+
         setFirstPlayerAfterDealer(game);
 
         switch (game.getPhase()) {
@@ -1083,12 +1177,53 @@ public class PokerGameService {
                 .filter(Player::canAct)
                 .toList();
 
-        if (canAct.size() <= 1) {
+        if (canAct.size() <= 1 && game.getPlayersStillInHand().size() >= 2) {
+            startRunout(game);
+        }
+    }
 
+    /**
+     * Turns the remaining hands face up and deals the rest of the board without any more
+     * betting, for when nobody left in the hand has a decision to make.
+     *
+     * <p>With a pause configured the board comes out a street at a time, dealt by the
+     * table clock through {@link #advanceRunout}; otherwise it is dealt here and now.
+     * Nobody is on the clock meanwhile.
+     */
+    private void startRunout(Game game) {
+        game.setCardsExposed(true);
+        clearTurnClock(game);
+        game.setCurrentPlayerIndex(-1);
+
+        if (runoutStepMillis <= 0) {
             while (game.getPhase() != GamePhase.SHOWDOWN) {
                 autoAdvancePhase(game);
             }
+            return;
         }
+        game.setRunoutNextAt(Instant.now().plusMillis(runoutStepMillis));
+    }
+
+    /**
+     * Deals the next street of an all-in runout once its pause is over, and settles the
+     * hand after the river. Called by the table clock; does nothing before the pause is up.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game advanceRunout(UUID gameId) {
+        Game game = findGameById(gameId);
+        Instant due = game.getRunoutNextAt();
+        if (due == null || Instant.now().isBefore(due)) {
+            return game;
+        }
+
+        autoAdvancePhase(game);
+        game.setRunoutNextAt(game.getPhase() == GamePhase.SHOWDOWN
+                ? null
+                : Instant.now().plusMillis(runoutStepMillis));
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
     }
 
     private void autoAdvancePhase(Game game) {
@@ -1292,6 +1427,16 @@ public class PokerGameService {
         // on the table is what had a timer draining away over the winner's seat while
         // the result was being shown.
         clearTurnClock(game);
+        game.setRunoutNextAt(null);
+
+        // A cash player who has just lost their last chip keeps the seat for a while, to
+        // refill if they want to. A tournament bust is the tournament's business.
+        if (!game.isTournamentTable()) {
+            Instant deadline = Instant.now().plusSeconds(refillSeconds);
+            game.getPlayers().stream()
+                    .filter(p -> p.getChips() <= 0 && !p.isLeaving() && p.getRefillDeadline() == null)
+                    .forEach(p -> p.setRefillDeadline(deadline));
+        }
     }
 
     private void awardPotToSingleWinner(Game game, Player winner) {
@@ -1471,6 +1616,106 @@ public class PokerGameService {
     }
 
     // ------------------------------------------------------------------
+    // Things a seated player can do besides act on their turn
+    // ------------------------------------------------------------------
+
+    /**
+     * Buys a busted cash seat back in, ending the countdown to losing it.
+     *
+     * <p>Allowed whenever the seat is empty of chips, mid-hand included: the player is not
+     * in that hand anyway, and is dealt in from the next one.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game refill(UUID gameId, UUID playerId, int amount) {
+        Game game = findGameById(gameId);
+        rejectTournamentTable(game, "Tournament chips cannot be refilled");
+        Player player = findPlayerInGame(game, playerId);
+
+        if (player.isLeaving()) {
+            throw new IllegalStateException("This seat has been given up");
+        }
+        if (player.getChips() > 0) {
+            throw new IllegalStateException("You can only refill once your stack is empty");
+        }
+        int min = game.getBigBlind() * MIN_REFILL_BIG_BLINDS;
+        int max = game.getBigBlind() * MAX_REFILL_BIG_BLINDS;
+        if (amount < min || amount > max) {
+            throw new IllegalArgumentException("Refill must be between " + min + " and " + max);
+        }
+
+        player.setChips(amount);
+        player.setRefillDeadline(null);
+
+        Game saved = gameRepository.save(game);
+        presenceService.touch(gameId, playerId);
+        notificationService.broadcastGameUpdate(saved);
+        logger.info("{} refilled to {} at table {}", player.getName(), amount, gameId);
+        return saved;
+    }
+
+    /**
+     * Sits a player out, or brings them back.
+     *
+     * <p>Takes effect from the next deal: a hand already under way is played out (or
+     * folded) as normal. A seat sitting out keeps its chips and its place, and is not
+     * dealt in or charged blinds while it is out.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game setSittingOut(UUID gameId, UUID playerId, boolean away) {
+        Game game = findGameById(gameId);
+        rejectTournamentTable(game, "You cannot sit out of a tournament");
+        Player player = findPlayerInGame(game, playerId);
+
+        player.setAway(away);
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        logger.info("{} {} at table {}", player.getName(), away ? "sat out" : "is back", gameId);
+        return saved;
+    }
+
+    /**
+     * Shows one or both hole cards to the table after the hand is over.
+     *
+     * @param cards bit 0 for the first card, bit 1 for the second; added to any already shown
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game showCards(UUID gameId, UUID playerId, int cards) {
+        Game game = findGameById(gameId);
+        Player player = findPlayerInGame(game, playerId);
+
+        if (!game.isFinished()) {
+            throw new IllegalStateException("Cards can only be shown once the hand is over");
+        }
+        if (player.getHand().isEmpty()) {
+            throw new IllegalStateException("You have no cards to show");
+        }
+        int allCards = (1 << player.getHand().size()) - 1;
+        if ((cards & allCards) == 0) {
+            throw new IllegalArgumentException("Choose a card to show");
+        }
+
+        player.setShownCards(player.getShownCards() | (cards & allCards));
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
+    }
+
+    /** The account's picture, or null when it has none or cannot be looked up. */
+    private String avatarFor(UUID userId) {
+        if (userRepository == null || userId == null) {
+            return null;
+        }
+        try {
+            return userRepository.findById(userId).map(u -> u.getAvatarUrl()).orElse(null);
+        } catch (RuntimeException e) {
+            logger.debug("Could not look up avatar for {}: {}", userId, e.getMessage());
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Tournament tables
     //
     // A tournament table is an ordinary table that the tournament director, rather than
@@ -1520,6 +1765,7 @@ public class PokerGameService {
 
         Player player = new Player(name, chips);
         player.setUserId(userId);
+        player.setAvatarUrl(avatarFor(userId));
         player.setSeatPosition(seatToTake);
         game.addPlayer(player);
 

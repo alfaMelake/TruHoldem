@@ -20,5 +20,6 @@
     <include file="db/changelog/13-table-presence-and-win-amount.xml"/>
     <include file="db/changelog/14-turn-deadline.xml"/>
     <include file="db/changelog/15-playable-tournaments.xml"/>
+    <include file="db/changelog/16-table-ui-features.xml"/>
 
 </databaseChangeLog>

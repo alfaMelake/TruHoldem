@@ -7,7 +7,8 @@ import {
   switchMap,
   tap,
   withLatestFrom,
-  exhaustMap
+  exhaustMap,
+  map
 } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 import { Game } from '../model/game';
@@ -59,6 +60,11 @@ export interface GameStoreState {
    * player list: at a table of real players every browser would pick the same seat.
    */
   myPlayerId: string | null;
+  /**
+   * When a state last arrived over the WebSocket (ms since epoch). An HTTP read sent
+   * before then may describe the table as it was before that push, and is dropped.
+   */
+  lastPushAt: number;
 }
 
 
@@ -106,7 +112,8 @@ const initialState: GameStoreState = {
   connectionStatus: 'disconnected',
   actionInProgress: false,
   tableId: null,
-  myPlayerId: null
+  myPlayerId: null,
+  lastPushAt: 0
 };
 
 
@@ -408,7 +415,7 @@ export class GameStore extends ComponentStore<GameStoreState> {
    */
   readonly readyPlayerCount$ = this.select(
     this.players$,
-    players => players.filter(p => !p.leaving && (p.chips ?? 0) > 0).length
+    players => players.filter(p => !p.leaving && !p.away && (p.chips ?? 0) > 0).length
   );
 
   
@@ -518,8 +525,9 @@ export class GameStore extends ComponentStore<GameStoreState> {
   readonly setGameFromBroadcast = this.updater((state, incoming: Game | null) => {
     const previous = state.game;
 
+    const lastPushAt = Date.now();
     if (!incoming || !previous || incoming.handNumber !== previous.handNumber) {
-      return { ...state, game: incoming, error: null, isLoading: false };
+      return { ...state, game: incoming, error: null, isLoading: false, lastPushAt };
     }
 
     // Same reasoning as the per-player spread below: `Game` is a class, but what the
@@ -527,17 +535,19 @@ export class GameStore extends ComponentStore<GameStoreState> {
     const merged = {
       ...incoming,
       players: incoming.players.map(player => {
-        if (player.hand?.length) {
-          return player;
-        }
+        // Cards cannot change within a hand, so whichever copy holds more of them wins.
+        // That covers our own seat, which the broadcast sends empty -- or holding just
+        // the one card we chose to show -- while we already hold both.
         const known = previous.players.find(p => p.id === player.id);
         // Players arrive as deserialized JSON, so `Player`'s methods are never present
         // at runtime and spreading loses nothing the store relies on.
-        return known?.hand?.length ? ({ ...player, hand: known.hand } as Player) : player;
+        return known && (known.hand?.length ?? 0) > (player.hand?.length ?? 0)
+          ? ({ ...player, hand: known.hand } as Player)
+          : player;
       })
     } as Game;
 
-    return { ...state, game: merged, error: null, isLoading: false };
+    return { ...state, game: merged, error: null, isLoading: false, lastPushAt };
   });
 
   /**
@@ -551,8 +561,24 @@ export class GameStore extends ComponentStore<GameStoreState> {
     if (!incoming) {
       return state;
     }
-    return { ...state, game: incoming, error: null, isLoading: false };
+    return { ...state, game: incoming, error: null, isLoading: false, lastPushAt: Date.now() };
   });
+
+  /**
+   * Applies a state read over HTTP, unless the feed has pushed one since the read was
+   * sent. A read and a push race whenever two players act close together: the read can
+   * land after the push of the other player's action and put the table back to before
+   * it, leaving the turn on a player who has already acted. The push is at least as
+   * fresh, and the private queue has already brought our own cards.
+   */
+  private applyRead(game: Game, sentAt: number): void {
+    if (this.get().lastPushAt > sentAt) {
+      this.setLoading(false);
+      return;
+    }
+    this.setGame(game);
+    this.addToHistory(game);
+  }
 
   
   readonly setLoading = this.updater((state, isLoading: boolean) => ({
@@ -624,18 +650,20 @@ export class GameStore extends ComponentStore<GameStoreState> {
    */
   readonly loadTable = this.effect<string>(tableId$ =>
     tableId$.pipe(
-      tap(() => this.setLoading(true)),
-      switchMap(tableId =>
-        this.http.get<Game>(`${environment.apiUrl}/v1/poker/tables/${tableId}`).pipe(
+      // Only the first load covers the table. A refresh mid-game -- after an action, or a
+      // feed message that carried no state -- happens underneath the table already drawn.
+      tap(() => {
+        if (!this.get().game) this.setLoading(true);
+      }),
+      switchMap(tableId => {
+        const sentAt = Date.now();
+        return this.http.get<Game>(`${environment.apiUrl}/v1/poker/tables/${tableId}`).pipe(
           tapResponse(
-            game => {
-              this.setGame(game);
-              this.addToHistory(game);
-            },
+            game => this.applyRead(game, sentAt),
             (error: HttpErrorResponse) => this.handleError(error)
           )
-        )
-      )
+        );
+      })
     )
   );
 
@@ -669,11 +697,14 @@ export class GameStore extends ComponentStore<GameStoreState> {
             // Re-read through the table endpoint: the action's response is a view built
             // for this caller, but going back through loadTable keeps one code path for
             // how a table's state arrives.
-            switchMap(() => this.http.get<Game>(`${environment.apiUrl}/v1/poker/tables/${tableId}`)),
+            switchMap(() => {
+              const sentAt = Date.now();
+              return this.http.get<Game>(`${environment.apiUrl}/v1/poker/tables/${tableId}`)
+                .pipe(map(game => ({ game, sentAt })));
+            }),
             tapResponse(
-              game => {
-                this.setGame(game);
-                this.addToHistory(game);
+              ({ game, sentAt }) => {
+                this.applyRead(game, sentAt);
                 this.setActionInProgress(false);
               },
               (error: HttpErrorResponse) => {
@@ -720,7 +751,7 @@ export class GameStore extends ComponentStore<GameStoreState> {
   getPlayerStatus(player: Player): string {
     // Checked before `folded`, which the engine also sets on a player who is merely
     // sitting out, so they would otherwise read as having folded a hand never dealt.
-    if (player.sittingOut) return 'Waiting';
+    if (player.sittingOut) return player.away ? 'Sitting out' : 'Waiting';
     if (player.folded) return 'Folded';
     if (player.isAllIn) return 'All-In';
     if ((player.chips ?? 0) <= 0) return 'Out';

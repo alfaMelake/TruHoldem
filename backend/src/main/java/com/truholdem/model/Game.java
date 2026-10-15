@@ -166,6 +166,22 @@ public class Game {
     private Instant turnEndsAt;
 
     /**
+     * The players left in the hand have turned their cards face up, because nobody has a
+     * betting decision left to make (everyone, or everyone but one, is all in). Cleared
+     * with the hand.
+     */
+    @Column(name = "cards_exposed", columnDefinition = "boolean not null default false")
+    private boolean cardsExposed;
+
+    /**
+     * When the next street of an all-in runout is dealt, or null when no runout is under
+     * way. The table clock deals it, so the board comes out a street at a time with a
+     * pause between rather than all at once.
+     */
+    @Column(name = "runout_next_at")
+    private Instant runoutNextAt;
+
+    /**
      * The tournament this table is part of, or null for a cash table.
      *
      * <p>A tournament table is dealt by the tournament director rather than by the cash
@@ -461,6 +477,56 @@ public class Game {
         this.minRaiseAmount = minRaiseAmount;
     }
 
+    public boolean isCardsExposed() {
+        return cardsExposed;
+    }
+
+    public void setCardsExposed(boolean cardsExposed) {
+        this.cardsExposed = cardsExposed;
+    }
+
+    public Instant getRunoutNextAt() {
+        return runoutNextAt;
+    }
+
+    public void setRunoutNextAt(Instant runoutNextAt) {
+        this.runoutNextAt = runoutNextAt;
+    }
+
+    /**
+     * The board cards that would have come had a hand that ended early been played out:
+     * the "rabbit hunt". Empty unless the hand is over, was won without a showdown, and
+     * stopped short of the river.
+     *
+     * <p>Read off the undealt deck with the same burn-and-turn the real deal uses, so they
+     * are exactly the cards that would have appeared. The deck is reshuffled for the next
+     * hand, so showing them gives nothing away.
+     */
+    @JsonIgnore
+    public List<Card> getRabbitCards() {
+        int missing = 5 - communityCards.size();
+        boolean wonUncontested = getPlayersStillInHand().size() == 1;
+        if (!isFinished || !wonUncontested || missing <= 0 || deck == null) {
+            return List.of();
+        }
+
+        List<Card> rabbit = new ArrayList<>();
+        int next = 0;
+        int dealt = communityCards.size();
+        while (dealt < 5) {
+            int street = dealt == 0 ? 3 : 1;
+            next++; // burn
+            for (int i = 0; i < street; i++) {
+                if (next >= deck.size()) {
+                    return rabbit;
+                }
+                rabbit.add(deck.get(next++));
+            }
+            dealt += street;
+        }
+        return rabbit;
+    }
+
     public Player getCurrentPlayer() {
         if (players.isEmpty() || currentPlayerIndex < 0 || currentPlayerIndex >= players.size()) {
             return null;
@@ -504,6 +570,8 @@ public class Game {
         this.minRaiseAmount = bigBlind;
         this.lastAggressorId = null;
         this.turnEndsAt = null;
+        this.cardsExposed = false;
+        this.runoutNextAt = null;
         this.handNumber++;
 
         // Advance button position with dead button logic
@@ -534,7 +602,7 @@ public class Game {
      */
     private void advanceButtonPosition() {
         List<Player> live = players.stream()
-                .filter(p -> p.getChips() > 0)
+                .filter(Player::isDealable)
                 .sorted(java.util.Comparator.comparingInt(Player::getSeatPosition))
                 .toList();
         if (live.isEmpty()) {

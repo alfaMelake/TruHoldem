@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { Game } from '../model/game';
 
 /** Lobby-sized view of a table, mirroring the backend TableSummary DTO. */
 export interface TableSummary {
@@ -85,6 +86,21 @@ export class TableService {
   }
 
   /** Deals the first hand. Requires at least two seated players. */
+  /** Buys a busted seat back in. The server holds it for five minutes, then gives it up. */
+  refill(tableId: string, playerId: string, amount: number): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/refill/${playerId}`, { amount });
+  }
+
+  /** Sits out from the next hand (`away`), or comes back. */
+  sitOut(tableId: string, playerId: string, away: boolean): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/sit-out/${playerId}`, { away });
+  }
+
+  /** Shows hole cards after the hand: bit 1 the first card, bit 2 the second. */
+  showCards(tableId: string, playerId: string, cards: number): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/show/${playerId}`, { cards });
+  }
+
   startHand(tableId: string): Observable<unknown> {
     return this.http.post(`${this.API_URL}/${tableId}/start`, {});
   }

@@ -58,7 +58,14 @@ public record GameViewDto(
         /** The tournament this table belongs to, or null at a cash table. */
         UUID tournamentId,
         /** The big blind ante for this hand; zero when there is none. */
-        int ante) {
+        int ante,
+        /**
+         * The board that would have come, for a hand won without a showdown before the
+         * river; empty otherwise.
+         */
+        List<Card> rabbitCards,
+        /** The hands are face up and the board is being dealt with no more betting. */
+        boolean runningOut) {
 
     /** How the viewer's own seats are identified when building a view. */
     private enum Ownership {
@@ -96,7 +103,8 @@ public record GameViewDto(
         boolean revealWinners = showdownOver && contested;
 
         List<PlayerViewDto> players = game.getPlayers().stream()
-                .map(p -> toView(p, viewerUserId, ownership, revealWinners, game.getWinnerIds()))
+                .map(p -> toView(p, viewerUserId, ownership, revealWinners, game.isCardsExposed(),
+                        game.getWinnerIds()))
                 .toList();
 
         // Which seat belongs to the caller. The server decides this from seat ownership
@@ -136,7 +144,9 @@ public record GameViewDto(
                 game.getTurnSeconds(),
                 turnSecondsRemaining(game),
                 game.getTournamentId(),
-                game.getAnte());
+                game.getAnte(),
+                game.getRabbitCards(),
+                game.getRunoutNextAt() != null);
     }
 
     /**
@@ -173,21 +183,45 @@ public record GameViewDto(
             UUID viewerUserId,
             Ownership ownership,
             boolean revealWinners,
+            boolean cardsExposed,
             List<UUID> winnerIds) {
 
         boolean isOwnSeat = owns(player, viewerUserId, ownership);
 
         // A folded player never shows, even if they are listed as a winner of a side pot
         // they were not contesting.
-        boolean revealed = revealWinners && !player.isFolded() && winnerIds.contains(player.getId());
-        boolean visible = isOwnSeat || revealed;
+        // An all-in runout turns every hand still in it face up.
+        boolean revealed = !player.isFolded()
+                && ((revealWinners && winnerIds.contains(player.getId())) || cardsExposed);
 
-        int cardCount = player.getHand() == null ? 0 : player.getHand().size();
+        List<Card> hand = player.getHand() == null ? List.of() : player.getHand();
+        int cardCount = hand.size();
+        int allCards = (1 << cardCount) - 1;
+        int shownCards = revealed ? allCards : player.getShownCards() & allCards;
+
+        // What leaves the server: the whole hand for its owner or a reveal, otherwise only
+        // the cards the player chose to show, in order.
+        List<Card> visibleHand;
+        if (isOwnSeat || revealed) {
+            visibleHand = List.copyOf(hand);
+        } else {
+            visibleHand = new java.util.ArrayList<>();
+            for (int i = 0; i < cardCount; i++) {
+                if ((shownCards & (1 << i)) != 0) {
+                    visibleHand.add(hand.get(i));
+                }
+            }
+            visibleHand = List.copyOf(visibleHand);
+        }
+
+        Double refillSecondsRemaining = player.getRefillDeadline() == null
+                ? null
+                : Math.max(0, Duration.between(Instant.now(), player.getRefillDeadline()).toMillis()) / 1000.0;
 
         return new PlayerViewDto(
                 player.getId(),
                 player.getName(),
-                visible ? List.copyOf(player.getHand()) : List.of(),
+                visibleHand,
                 cardCount,
                 revealed,
                 player.getChips(),
@@ -198,6 +232,10 @@ public record GameViewDto(
                 player.isLeaving(),
                 player.isAllIn(),
                 player.hasActed(),
-                player.getSeatPosition());
+                player.getSeatPosition(),
+                shownCards,
+                player.isAway(),
+                refillSecondsRemaining,
+                player.getAvatarUrl());
     }
 }

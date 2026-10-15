@@ -105,6 +105,46 @@ public class TableController {
         return ResponseEntity.ok(viewFor(pokerGameService.leaveTable(tableId, playerId)));
     }
 
+    /** How much to refill a busted seat to. */
+    public record RefillRequest(int amount) {
+    }
+
+    /** True to sit out from the next hand, false to be dealt in again. */
+    public record SitOutRequest(boolean away) {
+    }
+
+    /** Which hole cards to show: bit 0 the first card, bit 1 the second. */
+    public record ShowCardsRequest(int cards) {
+    }
+
+    @PostMapping("/{tableId}/refill/{playerId}")
+    @Operation(summary = "Refill a busted seat",
+            description = "Buys an empty stack back in, between 20 and 100 big blinds. A busted seat that is "
+                    + "not refilled within five minutes is given up.")
+    public ResponseEntity<GameViewDto> refill(@PathVariable UUID tableId, @PathVariable UUID playerId,
+                                              @RequestBody RefillRequest request) {
+        authorizationService.validatePlayerAction(tableId, playerId);
+        return ResponseEntity.ok(viewFor(pokerGameService.refill(tableId, playerId, request.amount())));
+    }
+
+    @PostMapping("/{tableId}/sit-out/{playerId}")
+    @Operation(summary = "Sit out or come back",
+            description = "Sitting out keeps the seat and its chips but deals the player out from the next hand.")
+    public ResponseEntity<GameViewDto> sitOut(@PathVariable UUID tableId, @PathVariable UUID playerId,
+                                              @RequestBody SitOutRequest request) {
+        authorizationService.validatePlayerAction(tableId, playerId);
+        return ResponseEntity.ok(viewFor(pokerGameService.setSittingOut(tableId, playerId, request.away())));
+    }
+
+    @PostMapping("/{tableId}/show/{playerId}")
+    @Operation(summary = "Show hole cards",
+            description = "After the hand is over, shows one or both hole cards to the table.")
+    public ResponseEntity<GameViewDto> showCards(@PathVariable UUID tableId, @PathVariable UUID playerId,
+                                                 @RequestBody ShowCardsRequest request) {
+        authorizationService.validatePlayerAction(tableId, playerId);
+        return ResponseEntity.ok(viewFor(pokerGameService.showCards(tableId, playerId, request.cards())));
+    }
+
     @DeleteMapping("/{tableId}")
     @Operation(summary = "Remove a table",
             description = "Deletes the table and its seats. Anyone signed in may do this for now; "

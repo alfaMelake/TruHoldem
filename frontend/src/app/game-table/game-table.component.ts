@@ -9,19 +9,24 @@ import {
   computed,
   untracked,
   ChangeDetectionStrategy,
+  ElementRef,
   input,
   output,
+  viewChild,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Subject, takeUntil, filter, tap, interval, startWith, switchMap, catchError, of, merge, fromEvent } from 'rxjs';
 
+import { Card } from '../model/card';
+import { Game } from '../model/game';
 import { Player } from '../model/player';
 import { ErrorHandlerService } from '../services/error-handler.service';
 import { GameSettingsService } from '../services/game-settings.service';
 import { TableService } from '../services/table.service';
 import { UiStateService } from '../services/ui-state.service';
 import { SoundService } from '../services/sound.service';
+import { PlayerStatsSummary, StatisticsService } from '../services/statistics.service';
 import { WebSocketService } from '../services/websocket.service';
 import { PlayingCardComponent } from '../shared/playing-card/playing-card.component';
 import { ConnectionStatus, GameStore, GameViewModel } from '../store/game.store';
@@ -57,6 +62,43 @@ const NEXT_HAND_SECONDS = 5;
  */
 const TURN_TICK_MS = 200;
 
+/** A refill, like a buy-in, is between 20 and 100 big blinds; the server enforces it. */
+const MIN_REFILL_BIG_BLINDS = 20;
+const MAX_REFILL_BIG_BLINDS = 100;
+
+/** How long the chips take to slide from the middle of the table to a winner. */
+const CHIP_FLIGHT_MS = 900;
+
+/** Chips thrown at each winner; a handful reads as a pot, one reads as a bug. */
+const CHIPS_PER_WINNER = 6;
+
+/**
+ * An action queued while it is somebody else's turn, taken the moment the turn arrives.
+ *
+ * <ul>
+ *   <li>CHECK_FOLD: check if nobody bets, fold if they do.</li>
+ *   <li>CHECK: check if nobody bets; dropped if somebody does.</li>
+ *   <li>CALL: call exactly the amount showing; dropped if it changes.</li>
+ *   <li>CALL_ANY: call whatever it costs, all in if need be.</li>
+ * </ul>
+ */
+export type PreAction = 'CHECK_FOLD' | 'CHECK' | 'CALL' | 'CALL_ANY';
+
+/** One hole-card position: the card when the viewer can see it, null for a back. */
+interface CardSlot {
+  card: Card | null;
+}
+
+/** A chip in flight from the pot to a winner, positioned in px within the felt. */
+interface FlyingChip {
+  id: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  delay: number;
+}
+
 
 @Component({
   selector: 'app-game-table',
@@ -66,6 +108,9 @@ const TURN_TICK_MS = 200;
   imports: [NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent],
   providers: [GameStore], 
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(document:keydown.escape)': 'closeProfile()',
+  },
 })
 export class GameTableComponent implements OnInit, OnDestroy {
   
@@ -81,6 +126,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private readonly websocket = inject(WebSocketService);
   private readonly tableService = inject(TableService);
   private readonly errorHandler = inject(ErrorHandlerService);
+  private readonly statistics = inject(StatisticsService);
+
+  /** The felt; seat and pot positions for the chip animation are measured inside it. */
+  private readonly felt = viewChild<ElementRef<HTMLElement>>('felt');
 
   private readonly destroy$ = new Subject<void>();
 
@@ -264,6 +313,12 @@ export class GameTableComponent implements OnInit, OnDestroy {
   /** True once the server has told us which seat at this table is ours. */
   readonly isSeated = computed(() => !!this.vm().game?.viewerPlayerId);
 
+  /** A cash table, where seats can be sat out of and busted stacks refilled. */
+  readonly isCashTable = computed(() => !this.tournamentMode() && !this.game()?.tournamentId);
+
+  /** The cards are face up and the board is coming out with no more betting. */
+  readonly runningOut = computed(() => !!this.game()?.runningOut);
+
   
   
   
@@ -302,6 +357,52 @@ export class GameTableComponent implements OnInit, OnDestroy {
     return !!player?.id && player.id === this.humanPlayer()?.id;
   }
 
+  /** The seat's picture, or null to draw its initial instead. */
+  avatarSrc(player: Player): string | null {
+    return player.avatarUrl && !this.brokenAvatars().has(player.id) ? player.avatarUrl : null;
+  }
+
+  /** Seats whose picture failed to load, which fall back to their initial. */
+  private readonly brokenAvatars = signal<ReadonlySet<string>>(new Set());
+
+  avatarFailed(player: Player): void {
+    this.brokenAvatars.update(set => new Set(set).add(player.id));
+  }
+
+  // --------------------------------------------------------------- profile --
+
+  /** The seat whose profile card is open. */
+  readonly profilePlayer = signal<Player | null>(null);
+
+  /** That player's record, once it arrives; null while loading or when there is none. */
+  readonly profileStats = signal<PlayerStatsSummary | null>(null);
+  readonly profileStatsLoading = signal(false);
+
+  openProfile(player: Player): void {
+    this.profilePlayer.set(player);
+    this.profileStats.set(null);
+    this.profileStatsLoading.set(true);
+    this.statistics.getPlayerStatsSummary(player.name)
+      .pipe(catchError(() => of(null)), takeUntil(this.destroy$))
+      .subscribe(stats => {
+        // A second click may have opened someone else's card in the meantime.
+        if (this.profilePlayer()?.id !== player.id) return;
+        this.profileStats.set(stats);
+        this.profileStatsLoading.set(false);
+      });
+  }
+
+  closeProfile(): void {
+    this.profilePlayer.set(null);
+  }
+
+  /** The open profile's seat as it is now, so its stack stays current while open. */
+  readonly profileSeat = computed(() => {
+    const open = this.profilePlayer();
+    if (!open) return null;
+    return this.game()?.players.find(p => p.id === open.id) ?? open;
+  });
+
 
   readonly isFolded = computed(() => this.humanPlayer()?.folded ?? false);
 
@@ -319,9 +420,339 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
 
   readonly placeholderCards = computed(() => {
-    const count = 5 - this.communityCards().length;
-    return Array.from({ length: count }, (_, i) => i);
+    const count = 5 - this.communityCards().length - this.visibleRabbitCards().length;
+    return Array.from({ length: Math.max(0, count), }, (_, i) => i);
   });
+
+  // ------------------------------------------------------------ rabbit hunt --
+
+  /** The board a hand that ended early would have had, when the server offers it. */
+  readonly rabbitCards = computed(() => (this.isGameFinished() ? this.game()?.rabbitCards ?? [] : []));
+
+  /** Whether the viewer asked to see the rabbit for this hand. */
+  readonly rabbitShown = signal(false);
+
+  readonly visibleRabbitCards = computed(() => (this.rabbitShown() ? this.rabbitCards() : []));
+
+  toggleRabbit(): void {
+    this.rabbitShown.update(shown => !shown);
+  }
+
+  // ------------------------------------------------------------ show cards --
+
+  /**
+   * Whether the viewer can still show cards from the hand just finished: it is over,
+   * they were dealt in, and the table has not already seen both.
+   */
+  readonly canShowCards = computed(() => {
+    const me = this.humanPlayer();
+    if (!this.isGameFinished() || !me || (me.hand?.length ?? 0) < 2 || me.sittingOut) return false;
+    return (me.shownCards ?? 0) !== 3 && !me.revealed;
+  });
+
+  /** Whether the given card (bit 1 or 2) is already showing to the table. */
+  isCardShown(bit: number): boolean {
+    return ((this.humanPlayer()?.shownCards ?? 0) & bit) !== 0;
+  }
+
+  showCards(cards: number): void {
+    const tableId = this.currentTableId;
+    const me = this.humanPlayer();
+    if (!tableId || !me) return;
+    this.tableService.showCards(tableId, me.id, cards)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: view => this.applyOwnView(view),
+        error: err => this.reportFailure(err, 'Could not show your cards.'),
+      });
+  }
+
+  // --------------------------------------------------------------- sit out --
+
+  /** The viewer has asked to sit out and is not being dealt in. */
+  readonly isAway = computed(() => !!this.humanPlayer()?.away);
+
+  toggleSitOut(): void {
+    const tableId = this.currentTableId;
+    const me = this.humanPlayer();
+    if (!tableId || !me) return;
+    this.tableService.sitOut(tableId, me.id, !me.away)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: view => this.applyOwnView(view),
+        error: err => this.reportFailure(err, 'Could not change your sit-out status.'),
+      });
+  }
+
+  // ---------------------------------------------------------------- refill --
+
+  /** Seconds the viewer has left to refill a busted seat, or null when it is not busted. */
+  private readonly _refillSecondsLeft = signal<number | null>(null);
+  readonly refillSecondsLeft = this._refillSecondsLeft.asReadonly();
+
+  readonly refillMin = computed(() => (this.game()?.bigBlind ?? 0) * MIN_REFILL_BIG_BLINDS);
+  readonly refillMax = computed(() => (this.game()?.bigBlind ?? 0) * MAX_REFILL_BIG_BLINDS);
+  readonly refillAmount = signal(0);
+  readonly refillInFlight = signal(false);
+
+  /**
+   * The refill prompt is up while the viewer's seat is busted and still being held --
+   * though not over the hand that busted them until its result has been on screen a
+   * moment, or the prompt would be the only thing they saw of how they lost.
+   */
+  readonly refillOpen = computed(() =>
+    this.isCashTable() && (this.humanPlayer()?.chips ?? 1) <= 0 && this.refillSecondsLeft() !== null
+    && !(this.isGameFinished() && (this.nextHandIn() ?? 0) > NEXT_HAND_SECONDS - 3));
+
+  /** "4:59" for the countdown. */
+  readonly refillClock = computed(() => {
+    const left = Math.ceil(this.refillSecondsLeft() ?? 0);
+    return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  });
+
+  private refillTimer: ReturnType<typeof setInterval> | null = null;
+
+  /**
+   * Counts down the server's refill deadline, re-anchored to each figure it sends, the
+   * same way the turn clock is: the server holds the real deadline and gives the seat up
+   * itself, so this is only ever narration.
+   */
+  private readonly refillClockEffect = effect(() => {
+    const remaining = this.humanPlayer()?.refillSecondsRemaining ?? null;
+    const busted = (this.humanPlayer()?.chips ?? 1) <= 0;
+    untracked(() => this.restartRefillTimer(busted ? remaining : null));
+  });
+
+  /** Seeds the refill amount when the prompt opens. */
+  private readonly seedRefill = effect(() => {
+    const open = this.refillOpen();
+    const max = this.refillMax();
+    untracked(() => {
+      if (open && this.refillAmount() === 0) this.refillAmount.set(max);
+      if (!open) this.refillAmount.set(0);
+    });
+  });
+
+  setRefill(amount: number | string): void {
+    const value = Math.round(Number(amount) || 0);
+    this.refillAmount.set(Math.min(Math.max(value, this.refillMin()), this.refillMax()));
+  }
+
+  confirmRefill(): void {
+    const tableId = this.currentTableId;
+    const me = this.humanPlayer();
+    if (!tableId || !me || this.refillInFlight()) return;
+    this.refillInFlight.set(true);
+    this.tableService.refill(tableId, me.id, this.refillAmount())
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: view => {
+          this.refillInFlight.set(false);
+          this.applyOwnView(view);
+        },
+        error: err => {
+          this.refillInFlight.set(false);
+          this.reportFailure(err, 'Could not refill your stack.');
+        },
+      });
+  }
+
+  private restartRefillTimer(remainingSeconds: number | null): void {
+    if (this.refillTimer) {
+      clearInterval(this.refillTimer);
+      this.refillTimer = null;
+    }
+    if (remainingSeconds === null) {
+      this._refillSecondsLeft.set(null);
+      return;
+    }
+
+    const endsAt = Date.now() + remainingSeconds * 1000;
+    const draw = () => {
+      const left = Math.max(0, (endsAt - Date.now()) / 1000);
+      this._refillSecondsLeft.set(left);
+      if (left <= 0 && this.refillTimer) {
+        clearInterval(this.refillTimer);
+        this.refillTimer = null;
+      }
+    };
+    draw();
+    this.refillTimer = setInterval(draw, 1000);
+  }
+
+  /**
+   * Sends the viewer back to the lobby once their seat is gone from under them -- the
+   * refill countdown ran out, or the table freed a seat it stopped hearing from.
+   */
+  private hadSeat = false;
+  private readonly seatLost = effect(() => {
+    const me = this.humanPlayer();
+    const game = this.game();
+    untracked(() => {
+      if (me) {
+        this.hadSeat = true;
+        return;
+      }
+      if (this.hadSeat && game && !this.tournamentMode()) {
+        this.hadSeat = false;
+        this.returnToLobby('Your seat was given up.');
+      }
+    });
+  });
+
+  // ----------------------------------------------------------- pre-actions --
+
+  readonly preAction = signal<PreAction | null>(null);
+
+  /** The amount a queued CALL was armed for; it is dropped if the price changes. */
+  private preActionCallAmount = 0;
+
+  /**
+   * Whether the viewer can queue an action: in the hand, with chips behind, and
+   * somebody else on the clock.
+   */
+  readonly canPreAct = computed(() => {
+    const me = this.humanPlayer();
+    if (!me || !this.handInProgress() || this.isGameFinished() || this.phase() === 'SHOWDOWN') return false;
+    if (me.folded || me.isAllIn || me.sittingOut || this.runningOut()) return false;
+    return !this.canPlayerAct();
+  });
+
+  togglePreAction(action: PreAction): void {
+    if (this.preAction() === action) {
+      this.preAction.set(null);
+      return;
+    }
+    this.preActionCallAmount = this.callAmount();
+    this.preAction.set(action);
+  }
+
+  /** Drops a queued action the table has moved past: a new street, a new price. */
+  private readonly expirePreAction = effect(() => {
+    const queued = this.preAction();
+    const toCall = this.callAmount();
+    const canQueue = this.canPreAct();
+    const canAct = this.canPlayerAct();
+    untracked(() => {
+      if (!queued || canAct) return;
+      if (!canQueue) {
+        this.preAction.set(null);
+      } else if (queued === 'CHECK' && toCall > 0) {
+        this.preAction.set(null);
+      } else if (queued === 'CALL' && toCall !== this.preActionCallAmount) {
+        this.preAction.set(null);
+      }
+    });
+  });
+
+  private readonly handNumber = computed(() => this.game()?.handNumber ?? null);
+
+  /** A new betting round starts with nothing queued. */
+  private readonly clearPreActionOnStreet = effect(() => {
+    this.phase();
+    this.handNumber();
+    untracked(() => this.preAction.set(null));
+  });
+
+  /** Takes the queued action the moment the turn arrives. */
+  private readonly firePreAction = effect(() => {
+    const canAct = this.canPlayerAct();
+    untracked(() => {
+      const queued = this.preAction();
+      if (!canAct || !queued) return;
+      this.preAction.set(null);
+
+      const free = this.canCheck();
+      switch (queued) {
+        case 'CHECK_FOLD':
+          if (free) this.check();
+          else this.fold();
+          break;
+        case 'CHECK':
+          if (free) this.check();
+          break;
+        case 'CALL':
+          if (free) this.check();
+          else if (this.callAmount() === this.preActionCallAmount) this.callOrAllIn();
+          break;
+        case 'CALL_ANY':
+          if (free) this.check();
+          else this.callOrAllIn();
+          break;
+      }
+    });
+  });
+
+  /** Calls, or goes all in when the stack does not cover the call. */
+  private callOrAllIn(): void {
+    if (this.canCall()) {
+      this.call();
+    } else {
+      this.allIn();
+    }
+  }
+
+  // ------------------------------------------------------- chip animation --
+
+  readonly flyingChips = signal<FlyingChip[]>([]);
+  private chipSequence = 0;
+  private chipTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Slides a stack of chips from the middle of the felt to each seat that won, as the
+   * pot is pushed. Measured from the DOM because the seats are placed by CSS.
+   */
+  private launchChipsToWinners(): void {
+    const felt = this.felt()?.nativeElement;
+    const winners = this.winnerIds();
+    if (!felt || winners.length === 0 || !this.animationsEnabled()) return;
+
+    const feltBox = felt.getBoundingClientRect();
+    const originX = feltBox.width / 2;
+    const originY = feltBox.height * 0.42;
+
+    const chips: FlyingChip[] = [];
+    for (const id of winners) {
+      const target = felt.querySelector<HTMLElement>(`[data-player-id="${id}"] .avatar-wrap`);
+      if (!target) continue;
+      const box = target.getBoundingClientRect();
+      const dx = box.left + box.width / 2 - feltBox.left - originX;
+      const dy = box.top + box.height / 2 - feltBox.top - originY;
+      for (let i = 0; i < CHIPS_PER_WINNER; i++) {
+        chips.push({
+          id: ++this.chipSequence,
+          // A little scatter, so the stack does not travel as one disc.
+          x: originX + (i - CHIPS_PER_WINNER / 2) * 3,
+          y: originY + (i % 2) * 3,
+          dx,
+          dy,
+          delay: i * 60,
+        });
+      }
+    }
+
+    this.flyingChips.set(chips);
+    if (this.chipTimer) clearTimeout(this.chipTimer);
+    this.chipTimer = setTimeout(
+      () => this.flyingChips.set([]),
+      CHIP_FLIGHT_MS + CHIPS_PER_WINNER * 60 + 100
+    );
+  }
+
+  trackByChip(index: number, chip: FlyingChip): number {
+    return chip.id;
+  }
+
+  // ------------------------------------------------------- shared plumbing --
+
+  /** A response built for us alone, carrying our own cards: it replaces state outright. */
+  private applyOwnView(view: Game): void {
+    this.store.setGameFromPrivateView(view);
+  }
+
+  private reportFailure(err: { error?: { message?: string } }, fallback: string): void {
+    this.store.setError(err?.error?.message || fallback);
+  }
 
   // ------------------------------------------------------- table chrome --
 
@@ -470,6 +901,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.clearTimers();
+    if (this.refillTimer) clearInterval(this.refillTimer);
+    if (this.chipTimer) clearTimeout(this.chipTimer);
 
     if (this.currentTableId) {
       this.websocket.unsubscribeFromGame();
@@ -544,10 +977,15 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private connectToTable(tableId: string): void {
     this.websocket.connect();
 
-    // Subscribe once the socket is actually up; subscribing earlier is a no-op.
+    // Subscribe once the socket is actually up; subscribing earlier is a no-op. Anything
+    // broadcast before the subscription landed -- a hand dealt while the page was still
+    // connecting -- was missed, so the table is read again once it is in place.
     this.websocket.connectionStatus$
       .pipe(takeUntil(this.destroy$), filter(connected => connected))
-      .subscribe(() => this.websocket.subscribeToGame(tableId));
+      .subscribe(() => {
+        this.websocket.subscribeToGame(tableId);
+        this.store.loadTable(tableId);
+      });
 
     // The store held the connection status the table displays, but nothing ever
     // wrote to it, so it read 'disconnected' for the whole life of the page even
@@ -616,7 +1054,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.store.isGameFinished$.pipe(
       takeUntil(this.destroy$),
       filter(finished => !finished),
-      tap(() => this._nextHandIn.set(null))
+      tap(() => {
+        this._nextHandIn.set(null);
+        this.rabbitShown.set(false);
+      })
     ).subscribe();
   }
 
@@ -771,6 +1212,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private handleGameEnd(): void {
     this.clearTimers();
     this.startNextHandCountdown();
+    // After the seats have re-rendered as winners, so their positions are final.
+    setTimeout(() => this.launchChipsToWinners());
 
     if (this.soundEnabled()) {
       const human = this.humanPlayer();
@@ -815,21 +1258,38 @@ export class GameTableComponent implements OnInit, OnDestroy {
    */
   isFaceUp(player: Player): boolean {
     if (this.isHero(player)) return true;
-    return this.revealingWinner() && !!player.revealed && (player.hand?.length ?? 0) > 0;
+    return (player.hand?.length ?? 0) > 0;
   }
 
   /** The winner's revealed cards get the highlight. */
   isWinningCard(player: Player): boolean {
-    return !this.isHero(player) && this.revealingWinner() && !!player.revealed;
+    return !this.isHero(player) && this.isWinner(player) && !!player.revealed;
   }
 
   /**
-   * One entry per card this seat holds, so face-down backs can be drawn for a hand the
-   * client was never sent. Falls back to two for a server that has not been updated.
+   * Whether this seat's cards are drawn at all. A folded or sat-out seat's are not,
+   * unless its player chose to show them after the hand.
    */
-  hiddenCardSlots(player: Player): number[] {
-    const count = player.cardCount ?? 2;
-    return Array.from({ length: count }, (_, i) => i);
+  showsHoleCards(player: Player): boolean {
+    if ((player.shownCards ?? 0) > 0 && (player.hand?.length ?? 0) > 0) return true;
+    return !player.folded && !player.sittingOut;
+  }
+
+  /**
+   * One entry per card this seat holds, each the card itself when the viewer may see
+   * it and null for a back. A player who showed one card has just that card in `hand`,
+   * and `shownCards` says which position it belongs in.
+   */
+  cardSlots(player: Player): CardSlot[] {
+    const hand = player.hand ?? [];
+    const count = Math.max(player.cardCount ?? 2, hand.length);
+    const shown = player.shownCards ?? (hand.length >= count ? (1 << count) - 1 : 0);
+    if (hand.length >= count) {
+      return hand.map(card => ({ card }));
+    }
+    let next = 0;
+    return Array.from({ length: count }, (_, i) =>
+      ({ card: (shown & (1 << i)) !== 0 ? hand[next++] ?? null : null }));
   }
 
   
@@ -919,8 +1379,12 @@ export class GameTableComponent implements OnInit, OnDestroy {
     return this.isCurrentPlayer(player);
   }
 
-  isDealer(seatPosition: number): boolean {
-    return this.store.isDealer(seatPosition);
+  /** Whether the button is on this seat. `dealerPosition` indexes the server's seat list. */
+  isDealer(player: Player): boolean {
+    const game = this.game();
+    const index = game?.dealerPosition;
+    if (!game?.players || index === undefined || index < 0) return false;
+    return game.players[index]?.id === player.id;
   }
 
   getPlayerStatus(player: Player): string {
@@ -933,6 +1397,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   trackByCardIndex(index: number): number {
     return index;
+  }
+
+  trackBySlot(index: number, slot: CardSlot): string {
+    return slot.card ? `${index}-${slot.card.suit}-${slot.card.value}` : `${index}-back`;
   }
 
   /**
