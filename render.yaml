@@ -1,7 +1,12 @@
 # Render blueprint: https://render.com/docs/blueprint-spec
 #
-# Creates three things: a Postgres instance, the Spring Boot API as a Docker web
-# service, and the Angular bundle as a static site on Render's CDN.
+# Creates two things: the Spring Boot API as a Docker web service, and the
+# Angular bundle as a static site on Render's CDN.
+#
+# Postgres lives on Neon, not Render. Render's free databases expire after 30
+# days and are then deleted; Neon's free tier does not expire. The connection
+# details are secrets, so they are declared below with `sync: false` and filled
+# in once in the Render dashboard from the Neon project's connection string.
 #
 # The two web-facing services live on different domains, so each has to be told
 # about the other:
@@ -14,13 +19,6 @@
 #
 # Redis is deliberately absent. It is only needed to broadcast WebSocket events
 # between multiple backend instances, and this runs one.
-
-databases:
-  - name: truholdem-db
-    databaseName: truholdem
-    user: truholdem
-    plan: free
-    region: frankfurt
 
 services:
   # ---------------------------------------------------------------- backend --
@@ -41,26 +39,32 @@ services:
       # Liquibase runs the full changelog against the empty database on first
       # boot. ddl-auto stays at 'validate', so a missing migration fails loudly
       # at startup instead of silently half-creating a schema.
+      #
+      # Take these from Neon's *direct* connection string (host without
+      # "-pooler"). The pooled endpoint is PgBouncer in transaction mode, which
+      # gains nothing for a single instance that already pools with Hikari, and
+      # transaction pooling drops session state the JDBC driver relies on.
       - key: DB_HOST
-        fromDatabase:
-          name: truholdem-db
-          property: host
+        sync: false
       - key: DB_PORT
-        fromDatabase:
-          name: truholdem-db
-          property: port
+        value: "5432"
       - key: DB_NAME
-        fromDatabase:
-          name: truholdem-db
-          property: database
+        sync: false
       - key: DB_USERNAME
-        fromDatabase:
-          name: truholdem-db
-          property: user
+        sync: false
       - key: DB_PASSWORD
-        fromDatabase:
-          name: truholdem-db
-          property: password
+        sync: false
+      # Neon refuses connections without TLS.
+      - key: DB_URL_PARAMS
+        value: "?sslmode=require"
+      # Neon suspends the compute after a few idle minutes and the free plan
+      # meters compute time. Holding five idle connections open forever (the
+      # default from application.properties) works against both; with zero,
+      # Hikari lets them close after idle-timeout and reopens on demand.
+      - key: SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE
+        value: "0"
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "5"
 
       # Signs every session token. Generated once by Render and never printed
       # into the repo; rotating it logs everyone out, which is the intent.

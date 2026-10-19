@@ -29,7 +29,7 @@
 
     <!--
         hand_start_chips: what a seat held when the hand was dealt. Players busted in the
-        same hand are ranked by it -- the bigger starting stack finishes higher.
+        same hand are ranked by it; the bigger starting stack finishes higher.
         consecutive_timeouts: how many turns in a row the clock has acted for this seat,
         so an absent tournament player is folded quickly instead of costing every hand
         the full turn clock.
