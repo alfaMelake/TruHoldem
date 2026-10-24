@@ -829,6 +829,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
    */
   readonly betIsRaise = computed(() => this.currentBet() > 0);
 
+  /** Whether the raise panel is live: it is our turn and there is room to size a raise. */
+  readonly canRaise = computed(() => this.canPlayerAct() && this.betMax() > this.betMin());
+
   /** True once the control is at or past the viewer's whole stack. */
   readonly betIsAllIn = computed(() => this.betAmount() >= this.betMax());
 

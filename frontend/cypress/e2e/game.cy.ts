@@ -190,7 +190,8 @@ describe('TruHoldem Poker E2E Test Suite', () => {
       cy.get('[data-cy=raise-input]').clear().type('100');
       cy.get('[data-cy=raise-btn]').click();
 
-      cy.get('[data-cy=raise-btn]').should('not.exist');
+      // The panel stays put once the turn passes; it is disabled rather than removed.
+      cy.get('[data-cy=raise-btn]').should('be.disabled');
     });
 
     it('PA-05: should perform ALL-IN action', () => {

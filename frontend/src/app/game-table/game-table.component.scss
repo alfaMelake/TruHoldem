@@ -669,7 +669,11 @@
 // middle of the felt by a fixed share of the distance, so every bet lands
 // between its seat and the pot whichever side of the table the seat is on.
 .bet-stack {
-  --pull: 0.36;
+  --pull: 0.3;
+  // Extra distance, at the top and bottom of the oval, between a seat and its bet. The
+  // pull alone is a share of the felt, which on a small felt left the hero's bet on top
+  // of the hero's cards and a top seat's bet under its nameplate.
+  --bet-clearance: 64px;
 
   position: absolute;
   top: calc(var(--avatar-size) / 2);
@@ -682,7 +686,7 @@
     translate(-50%, -50%)
     translate(
       calc((50 - var(--x)) * var(--pull) * 1cqw),
-      calc((50 - var(--y)) * var(--pull) * 1cqw / var(--felt-ratio))
+      calc((50 - var(--y)) * (var(--pull) * 1cqw / var(--felt-ratio) + var(--bet-clearance) / 50))
     );
   white-space: nowrap;
   animation: fade-in var(--duration-base) var(--ease-out);
@@ -852,6 +856,8 @@
 
 .hand-strength {
   display: inline-flex;
+  box-sizing: border-box;
+  height: 24px;
   align-items: baseline;
   gap: var(--space-2);
   padding: 3px var(--space-3);
@@ -859,6 +865,11 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   font-size: var(--text-xs);
+}
+
+// Kept in the layout while empty, so the dock is the same height with or without it.
+.hand-strength.is-empty {
+  visibility: hidden;
 }
 
 .hand-strength-label {
@@ -870,17 +881,39 @@
   font-weight: var(--weight-semibold);
 }
 
+// One fixed layout: a slot for buttons or status on the left, the raise panel on the
+// right. The felt is sized from whatever height the dock leaves, so the heights here
+// are fixed rather than minimums: whatever the slot holds, the table does not move.
 .action-bar {
+  --slot-height: 52px;
+  --raise-height: 88px;
+
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-4);
+  gap: var(--space-3);
   width: 100%;
-  max-width: 900px;
+  max-width: 1000px;
+  height: var(--raise-height);
+}
 
-  &.is-idle {
-    min-height: 52px;
-  }
+.action-slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  width: 430px;
+  height: var(--slot-height);
+}
+
+.dock-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: var(--space-3);
+  width: 100%;
+  white-space: nowrap;
 }
 
 // ---------------------------------------------------------------- sizing --
@@ -890,8 +923,22 @@
   display: flex;
   align-items: stretch;
   flex: 1;
+  box-sizing: border-box;
   min-width: 0;
   max-width: 560px;
+  height: var(--raise-height);
+  margin: 0;
+  padding: 0;
+  transition: opacity var(--duration-base) var(--ease-out);
+
+  // Off-turn: still there, so nothing moves, but plainly not pressable.
+  &.is-disabled {
+    opacity: 0.4;
+
+    * {
+      cursor: not-allowed;
+    }
+  }
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -905,6 +952,7 @@
 .sizing {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: var(--space-2);
   flex: 1;
   min-width: 0;
@@ -1024,6 +1072,8 @@
   min-width: 104px;
   min-height: 52px;
   padding: 0 var(--space-4);
+  // A label that wraps would make the button, and so the dock, taller.
+  white-space: nowrap;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   font-size: var(--text-base);
@@ -1133,11 +1183,6 @@
   }
 }
 
-.post-hand {
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
 .show-cards {
   display: flex;
   align-items: center;
@@ -1183,7 +1228,7 @@
 }
 
 .away-note {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-3);
   color: var(--warning);
@@ -1400,13 +1445,20 @@
     display: none;
   }
 
+  // Slot over raise panel; still a fixed total, so the felt keeps its size.
   .action-bar {
     flex-direction: column;
     gap: var(--space-2);
+    height: calc(var(--slot-height) + var(--space-2) + var(--raise-height));
   }
 
   .raise-group {
     max-width: none;
+    width: 100%;
+  }
+
+  .action-slot {
+    justify-content: center;
     width: 100%;
   }
 
@@ -1556,6 +1608,15 @@
     min-height: 48px;
     padding: 0 var(--space-2);
     font-size: var(--text-sm);
+  }
+
+  // The show-cards row has to fit one line of a phone, since the slot cannot grow.
+  .dock-status {
+    gap: var(--space-2);
+  }
+
+  .show-label {
+    display: none;
   }
 
   .sit-out-btn span {
