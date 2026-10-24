@@ -1675,6 +1675,25 @@ public class PokerGameService {
     }
 
     /**
+     * Clears the last hand's board and result from a table that is not going to deal.
+     * See {@link Game#clearFinishedHand()}.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game clearFinishedHand(UUID gameId) {
+        Game game = findGameById(gameId);
+        if (game.getTableStatus() == TableStatus.RUNNING || !game.isFinished()) {
+            return game;
+        }
+
+        game.clearFinishedHand();
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        logger.info("Cleared the finished hand from idle table {}", gameId);
+        return saved;
+    }
+
+    /**
      * Shows one or both hole cards to the table after the hand is over.
      *
      * @param cards bit 0 for the first card, bit 1 for the second; added to any already shown

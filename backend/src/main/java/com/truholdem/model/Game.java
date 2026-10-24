@@ -555,6 +555,36 @@ public class Game {
         return total;
     }
 
+    /**
+     * Takes a finished hand off the table without dealing another.
+     *
+     * <p>The board and the result are left up after a hand so it can be read, and normally
+     * the next deal clears them. A table that cannot deal -- one player left -- would
+     * otherwise keep showing that old board to anyone who opens it, indefinitely.
+     */
+    public void clearFinishedHand() {
+        this.communityCards.clear();
+        this.currentPot = 0;
+        this.currentBet = 0;
+        this.winnerName = null;
+        this.winningHandDescription = null;
+        this.winningAmount = 0;
+        this.winnerIds.clear();
+        this.isFinished = false;
+        this.sidePots.clear();
+        this.cardsExposed = false;
+        this.runoutNextAt = null;
+
+        for (Player player : players) {
+            player.clearHand();
+            player.setFolded(false);
+            player.setBetAmount(0);
+            player.setHasActed(false);
+            player.setAllIn(false);
+            player.setTotalBetInRound(0);
+        }
+    }
+
     public void resetForNewHand() {
         this.communityCards.clear();
         this.currentPot = 0;

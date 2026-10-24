@@ -54,6 +54,9 @@ public class TableClockService {
     /** When each waiting table first had enough players to deal. */
     private final Map<UUID, Instant> readySince = new ConcurrentHashMap<>();
 
+    /** When each table still showing a finished hand first found it could not deal. */
+    private final Map<UUID, Instant> idleSince = new ConcurrentHashMap<>();
+
     public TableClockService(
             PokerGameService pokerGameService,
             TablePresenceService presenceService,
@@ -88,6 +91,7 @@ public class TableClockService {
 
                 if (table.getTableStatus() == TableStatus.RUNNING) {
                     readySince.remove(table.getId());
+                    idleSince.remove(table.getId());
                     runOutOrEnforceTurnClock(table);
                 } else {
                     dealWhenReady(table);
@@ -178,8 +182,10 @@ public class TableClockService {
         int ready = pokerGameService.readyPlayerCount(table);
         if (ready < 2) {
             readySince.remove(tableId);
+            clearWhenIdle(table);
             return;
         }
+        idleSince.remove(tableId);
 
         Instant since = readySince.computeIfAbsent(tableId, id -> Instant.now());
         if (Duration.between(since, Instant.now()).getSeconds() < dealDelaySeconds) {
@@ -189,6 +195,27 @@ public class TableClockService {
         readySince.remove(tableId);
         pokerGameService.startTableHand(tableId);
         logger.info("Table {} dealt automatically with {} players", tableId, ready);
+    }
+
+    /**
+     * Takes the last hand's board down once the usual pause is over and no next hand is
+     * coming, so a table nobody can deal at reads as waiting rather than as a hand frozen
+     * on its flop.
+     */
+    private void clearWhenIdle(Game table) {
+        UUID tableId = table.getId();
+        if (!table.isFinished()) {
+            idleSince.remove(tableId);
+            return;
+        }
+
+        Instant since = idleSince.computeIfAbsent(tableId, id -> Instant.now());
+        if (Duration.between(since, Instant.now()).getSeconds() < dealDelaySeconds) {
+            return;
+        }
+
+        idleSince.remove(tableId);
+        pokerGameService.clearFinishedHand(tableId);
     }
 
     /** Acts for a seat whose time has run out. */
