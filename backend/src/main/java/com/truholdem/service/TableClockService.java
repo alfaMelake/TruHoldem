@@ -204,7 +204,7 @@ public class TableClockService {
      */
     private void clearWhenIdle(Game table) {
         UUID tableId = table.getId();
-        if (!table.isFinished()) {
+        if (!table.hasLeftoverHand()) {
             idleSince.remove(tableId);
             return;
         }

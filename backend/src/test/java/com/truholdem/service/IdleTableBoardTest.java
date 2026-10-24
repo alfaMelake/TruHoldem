@@ -17,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.truholdem.model.Card;
 import com.truholdem.model.Game;
+import com.truholdem.model.GamePhase;
 import com.truholdem.model.Player;
 import com.truholdem.model.Suit;
 import com.truholdem.model.TableStatus;
@@ -58,6 +59,7 @@ class IdleTableBoardTest {
         table.getCommunityCards().add(new Card(Suit.CLUBS, Value.THREE));
         table.getCommunityCards().add(new Card(Suit.CLUBS, Value.FOUR));
         table.setWinnerName("alice");
+        table.setPhase(GamePhase.SHOWDOWN);
         table.setFinished(true);
     }
 
@@ -92,8 +94,25 @@ class IdleTableBoardTest {
 
         assertThat(table.getCommunityCards()).isEmpty();
         assertThat(table.isFinished()).isFalse();
+        // Clients read SHOWDOWN as a finished hand and keep drawing the board for it.
+        assertThat(table.getPhase()).isEqualTo(GamePhase.PRE_FLOP);
+        assertThat(table.hasLeftoverHand()).isFalse();
         assertThat(table.getWinnerName()).isNull();
         assertThat(alice.getHand()).isEmpty();
         assertThat(table.getPlayers()).containsExactly(alice);
+    }
+
+    @Test
+    @DisplayName("is also cleared from a table already stuck in the showdown phase")
+    void isClearedFromATableLeftAtShowdown() {
+        // What the first version of this cleanup left behind: result gone, phase not.
+        table.setFinished(false);
+        TableClockService clock = new TableClockService(pokerGameService, presence, 0, 3600);
+        when(pokerGameService.listLiveTables()).thenReturn(List.of(table));
+        when(pokerGameService.readyPlayerCount(table)).thenReturn(1);
+
+        clock.tick();
+
+        verify(pokerGameService).clearFinishedHand(table.getId());
     }
 }

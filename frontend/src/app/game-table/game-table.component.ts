@@ -16,7 +16,7 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Subject, takeUntil, filter, tap, interval, startWith, switchMap, catchError, of, merge, fromEvent } from 'rxjs';
+import { Subject, takeUntil, filter, tap, interval, startWith, switchMap, catchError, of, merge, fromEvent, map, distinctUntilChanged } from 'rxjs';
 
 import { Card } from '../model/card';
 import { Game } from '../model/game';
@@ -1046,10 +1046,16 @@ export class GameTableComponent implements OnInit, OnDestroy {
     ).subscribe();
 
     
-    this.store.isGameFinished$.pipe(
+    // Only a hand seen ending on this page gets the sound and the chips. Opening a table
+    // whose hand is already over just shows the countdown to the next one.
+    this.store.game$.pipe(
       takeUntil(this.destroy$),
-      filter(finished => finished),
-      tap(() => this.handleGameEnd())
+      filter(game => game != null),
+      map(game => game!.isFinished === true || game!.phase === 'SHOWDOWN'),
+      distinctUntilChanged(),
+      map((finished, index) => ({ finished, onArrival: index === 0 })),
+      filter(({ finished }) => finished),
+      tap(({ onArrival }) => (onArrival ? this.startNextHandCountdown() : this.handleGameEnd()))
     ).subscribe();
 
     // Clear the between-hands countdown the moment cards are actually in the air, rather

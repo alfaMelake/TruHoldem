@@ -1681,7 +1681,7 @@ public class PokerGameService {
     @CacheEvict(value = "games", key = "#gameId")
     public Game clearFinishedHand(UUID gameId) {
         Game game = findGameById(gameId);
-        if (game.getTableStatus() == TableStatus.RUNNING || !game.isFinished()) {
+        if (game.getTableStatus() == TableStatus.RUNNING || !game.hasLeftoverHand()) {
             return game;
         }
 

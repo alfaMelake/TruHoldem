@@ -564,6 +564,9 @@ public class Game {
      */
     public void clearFinishedHand() {
         this.communityCards.clear();
+        // Back to the phase a new table starts in: clients read SHOWDOWN as a finished
+        // hand and keep drawing the board for it.
+        this.phase = GamePhase.PRE_FLOP;
         this.currentPot = 0;
         this.currentBet = 0;
         this.winnerName = null;
@@ -583,6 +586,12 @@ public class Game {
             player.setAllIn(false);
             player.setTotalBetInRound(0);
         }
+    }
+
+    /** Whether a finished hand is still on the table: its board, result or showdown phase. */
+    @JsonIgnore
+    public boolean hasLeftoverHand() {
+        return isFinished || phase == GamePhase.SHOWDOWN || phase == GamePhase.FINISHED;
     }
 
     public void resetForNewHand() {
