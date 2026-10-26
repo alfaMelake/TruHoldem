@@ -109,7 +109,8 @@ interface FlyingChip {
   providers: [GameStore], 
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    '(document:keydown.escape)': 'closeProfile()',
+    '(document:keydown.escape)': 'closeProfile(); closeTableMenu()',
+    '(document:click)': 'onDocumentClick($event)',
   },
 })
 export class GameTableComponent implements OnInit, OnDestroy {
@@ -789,6 +790,28 @@ export class GameTableComponent implements OnInit, OnDestroy {
       this.leaveConfirmOpen.set(true);
     } else {
       this.leaveTable();
+    }
+  }
+
+  /** The burger menu in the table bar; leaving lives there now the site header is gone. */
+  readonly tableMenuOpen = signal(false);
+
+  toggleTableMenu(): void {
+    this.tableMenuOpen.update((open) => !open);
+  }
+
+  closeTableMenu(): void {
+    this.tableMenuOpen.set(false);
+  }
+
+  leaveFromMenu(): void {
+    this.closeTableMenu();
+    this.askToLeave();
+  }
+
+  onDocumentClick(event: MouseEvent): void {
+    if (this.tableMenuOpen() && !(event.target as Element | null)?.closest('.table-menu')) {
+      this.closeTableMenu();
     }
   }
 

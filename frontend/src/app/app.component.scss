@@ -26,6 +26,10 @@
 // The table sizes itself against the viewport, so the shell stops scrolling and
 // hands the whole area below the header to the route.
 .app-shell.is-immersive {
+  // No site header here, so anything offset by it (toasts) starts at the top.
+  --header-height: 0px;
+  --header-height-mobile: 0px;
+
   height: 100vh;
   height: 100dvh;
   min-height: 0;

@@ -17,7 +17,7 @@ import { BRAND } from './shared/brand';
  * its page padding and stops the page scrolling for these. Everything else keeps
  * the normal scrolling document.
  */
-const IMMERSIVE_ROUTES = ['/game', '/tournaments/table'];
+const IMMERSIVE_ROUTES = [/^\/game(\/|\?|$)/, /^\/tournaments\/[^/]+\/play(\/|\?|$)/];
 
 @Component({
   selector: 'app-root',
@@ -54,7 +54,7 @@ export class AppComponent implements OnInit, OnDestroy {
   );
 
   readonly isImmersive = computed(() =>
-    IMMERSIVE_ROUTES.some((route) => this.url().startsWith(route))
+    IMMERSIVE_ROUTES.some((route) => route.test(this.url()))
   );
 
   ngOnInit(): void {

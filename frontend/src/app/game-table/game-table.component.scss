@@ -197,9 +197,61 @@
   }
 }
 
-.leave-btn:hover {
-  background: var(--danger-dim);
-  color: var(--danger-hover);
+.table-menu {
+  position: relative;
+  flex: none;
+}
+
+.table-menu-list {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  z-index: var(--z-drawer);
+  min-width: 190px;
+  padding: var(--space-1);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  animation: table-menu-in var(--duration-fast) var(--ease-out);
+}
+
+@keyframes table-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.table-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--fill-subtle);
+    color: var(--text-primary);
+  }
+
+  &.is-danger:hover {
+    background: var(--danger-dim);
+    color: var(--danger-hover);
+  }
 }
 
 // ------------------------------------------------------------------ felt --
@@ -516,19 +568,19 @@
 }
 
 // Hole cards: an opponent's pair is tucked behind the top-right of the
-// avatar, small and fanned; yours, and any shown at showdown, sit across it
+// avatar, fanned; yours, and any shown at showdown, sit across it
 // at full size.
 .hole-cards {
   position: absolute;
-  top: -6px;
-  right: -30px;
+  top: -8px;
+  right: -38px;
   z-index: 1;
   display: flex;
   min-height: 1px;
   pointer-events: none;
 
   app-playing-card {
-    --card-width: 30px;
+    --card-width: 40px;
   }
 
   app-playing-card:first-child {
@@ -536,7 +588,7 @@
   }
 
   app-playing-card:nth-child(2) {
-    margin-left: -14px;
+    margin-left: -18px;
     transform: rotate(10deg);
   }
 
@@ -572,7 +624,7 @@
   }
 
   &.is-revealed app-playing-card {
-    --card-width: clamp(38px, 4.2cqw, 54px);
+    --card-width: clamp(44px, 5cqw, 62px);
   }
 }
 
@@ -1520,10 +1572,10 @@
   }
 
   .hole-cards {
-    right: -22px;
+    right: -28px;
 
     app-playing-card {
-      --card-width: 24px;
+      --card-width: 30px;
     }
 
     &.is-hero app-playing-card {
@@ -1531,7 +1583,7 @@
     }
 
     &.is-revealed app-playing-card {
-      --card-width: 38px;
+      --card-width: 44px;
     }
   }
 

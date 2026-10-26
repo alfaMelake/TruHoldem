@@ -183,8 +183,8 @@ import {
     .tournament-play {
       display: grid;
       grid-template-rows: auto auto minmax(0, 1fr);
-      height: calc(100vh - var(--header-height));
-      min-height: 560px;
+      height: 100vh;
+      height: 100dvh;
     }
 
     .tournament-bar {
