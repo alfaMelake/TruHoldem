@@ -40,7 +40,10 @@ public record PlayerViewDto(
         int shownCards,
         /** Sitting out by choice: not dealt in until they come back. */
         boolean away,
-        /** Seconds left to refill a busted seat before it is given up; null otherwise. */
+        /**
+         * Away mode: seconds left to come back (or, for an empty stack, refill) before the
+         * seat is given up; null when the seat is not away.
+         */
         Double refillSecondsRemaining,
         /** The owner's picture, or null. */
         String avatarUrl) {

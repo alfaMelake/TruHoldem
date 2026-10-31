@@ -108,9 +108,13 @@ public class Player implements Persistable<UUID> {
     private boolean away;
 
     /**
-     * When a busted cash-table seat is given up if it has not been refilled. Null for a
-     * seat with chips, and always null at a tournament table, where a bust is decided by
-     * the tournament.
+     * The away-mode deadline: when a cash-table seat is given up if its player has not
+     * come back. Set for both ways a seat goes away -- the player sat out, or their stack
+     * ran out -- once they are no longer in a hand; cleared by "I'm back" (or a refill,
+     * for an empty stack). Null for a seat that is playing, and always null at a
+     * tournament table, where a bust is decided by the tournament.
+     *
+     * <p>The column keeps its original name, from when only a busted seat had one.
      */
     @Column(name = "refill_deadline")
     private Instant refillDeadline;

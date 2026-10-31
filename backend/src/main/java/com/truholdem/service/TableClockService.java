@@ -132,7 +132,8 @@ public class TableClockService {
     }
 
     /**
-     * Gives up busted seats whose player let the refill countdown run out.
+     * Gives up seats whose away-mode countdown ran out: a player who sat out and did not
+     * come back, or a busted stack that was not refilled.
      *
      * @return whether any seat was given up, which makes the caller's copy stale
      */
@@ -140,12 +141,12 @@ public class TableClockService {
         Instant now = Instant.now();
         List<Player> expired = table.getPlayers().stream()
                 .filter(p -> !p.isLeaving())
-                .filter(p -> p.getChips() <= 0)
+                .filter(p -> p.isAway() || p.getChips() <= 0)
                 .filter(p -> p.getRefillDeadline() != null && !now.isBefore(p.getRefillDeadline()))
                 .toList();
 
         for (Player player : expired) {
-            logger.info("Seat {} at table {} was not refilled in time -- releasing it",
+            logger.info("Seat {} at table {} stayed away past its countdown -- releasing it",
                     player.getName(), table.getId());
             pokerGameService.leaveTable(table.getId(), player.getId());
         }

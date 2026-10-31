@@ -129,7 +129,9 @@ public class TableController {
 
     @PostMapping("/{tableId}/sit-out/{playerId}")
     @Operation(summary = "Sit out or come back",
-            description = "Sitting out keeps the seat and its chips but deals the player out from the next hand.")
+            description = "Sitting out keeps the seat and its chips but deals the player out from the next hand. "
+                    + "Once out of the hand the seat is in away mode, and is given up if the player has not "
+                    + "come back within five minutes.")
     public ResponseEntity<GameViewDto> sitOut(@PathVariable UUID tableId, @PathVariable UUID playerId,
                                               @RequestBody SitOutRequest request) {
         authorizationService.validatePlayerAction(tableId, playerId);

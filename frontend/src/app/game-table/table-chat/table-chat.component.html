@@ -1,0 +1,53 @@
+<section class="chat-board" role="dialog" aria-label="Table chat" data-cy="chat-board">
+	<header class="chat-head">
+		<span class="chat-title">Table chat</span>
+		<span class="chat-status" *ngIf="!chat.connected()" data-cy="chat-status">
+			<span class="chat-status-dot"></span>Reconnecting…
+		</span>
+	</header>
+
+	<div class="chat-messages" #scroller (scroll)="onScroll()" role="log" aria-live="polite" data-cy="chat-messages">
+		<div class="chat-note" *ngIf="chat.loadingOlder()">Loading earlier messages…</div>
+
+		<p class="chat-note" *ngIf="chat.unavailable() as reason">{{ reason }}</p>
+		<p class="chat-note" *ngIf="!chat.unavailable() && !chat.hasMessages()">
+			No messages yet. Say hello to the table.
+		</p>
+
+		<!-- Text only: messages are bound as text, so markup in one is shown, never run. -->
+		<div class="chat-msg" *ngFor="let message of chat.messages(); trackBy: trackByMessage"
+			[class.is-mine]="isMine(message)" [class.is-pending]="message.status === 'pending'"
+			[class.is-failed]="message.status === 'failed'" data-cy="chat-message">
+			<span class="chat-sender" *ngIf="!isMine(message)">{{ message.senderName }}</span>
+			<div class="chat-bubble">
+				<span class="chat-text">{{ message.content }}</span>
+				<span class="chat-time">{{ message.status === 'pending' ? 'Sending…' : time(message) }}</span>
+			</div>
+			<button type="button" class="chat-retry" *ngIf="message.status === 'failed'" (click)="retry(message)"
+				data-cy="chat-retry">
+				{{ message.error }} Retry
+			</button>
+		</div>
+	</div>
+
+	<button type="button" class="chat-new" *ngIf="newBelow()" (click)="jumpToNewest()" data-cy="chat-new-below">
+		New messages
+	</button>
+
+	<form class="chat-compose" (submit)="$event.preventDefault(); send()">
+		<input #input type="text" class="chat-input" [value]="draft()" (input)="setDraft($any($event.target).value)"
+			(keydown)="onKeydown($event)" [attr.maxlength]="maxLength" placeholder="Message the table"
+			autocomplete="off" enterkeyhint="send" aria-label="Message" [disabled]="!!chat.unavailable()"
+			data-cy="chat-input" />
+		<span class="chat-count numeric" *ngIf="remaining() <= 50" [class.is-low]="remaining() <= 10">{{ remaining() }}</span>
+		<button type="submit" class="chat-send" [disabled]="!draft().trim() || !!chat.unavailable()" aria-label="Send"
+			data-cy="chat-send">
+			<app-icon name="send" [size]="16" />
+		</button>
+	</form>
+
+	<!-- The way out, on the board's right edge. -->
+	<button type="button" class="chat-close" (click)="close()" aria-label="Close chat" data-cy="chat-close">
+		<app-icon name="chevron-left" [size]="16" />
+	</button>
+</section>

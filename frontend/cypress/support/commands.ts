@@ -225,10 +225,12 @@ Cypress.Commands.add('playerAction', (action: string, amount?: number) => {
   }
 
   if (action.toLowerCase() === 'raise' && amount) {
+    // The amount is entered on the table's own keypad, then committed with Bet.
+    cy.get('[data-cy=raise-input]').click();
+    for (const key of amount.toString()) {
+      cy.get(`[data-cy="key-${key}"]`).click();
+    }
     cy.get(selector).click();
-    cy.get('[data-cy=raise-modal]').should('be.visible');
-    cy.get('[data-cy=raise-input]').clear().type(amount.toString());
-    cy.get('[data-cy=confirm-raise-btn]').click();
   } else {
     cy.get(selector).click();
   }

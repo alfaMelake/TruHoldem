@@ -1429,14 +1429,24 @@ public class PokerGameService {
         clearTurnClock(game);
         game.setRunoutNextAt(null);
 
-        // A cash player who has just lost their last chip keeps the seat for a while, to
-        // refill if they want to. A tournament bust is the tournament's business.
+        // Away mode starts now for every cash seat that will not be dealt the next hand:
+        // a player who has just lost their last chip, and one who asked to sit out while
+        // this hand was still being played. Both keep the seat for a while, to come back
+        // (or refill) if they want to. A tournament bust is the tournament's business.
         if (!game.isTournamentTable()) {
             Instant deadline = Instant.now().plusSeconds(refillSeconds);
             game.getPlayers().stream()
-                    .filter(p -> p.getChips() <= 0 && !p.isLeaving() && p.getRefillDeadline() == null)
+                    .filter(p -> isAwayMode(p) && p.getRefillDeadline() == null)
                     .forEach(p -> p.setRefillDeadline(deadline));
         }
+    }
+
+    /**
+     * Whether a cash seat belongs in away mode once no hand is holding it: its player sat
+     * out, or it has nothing left to play with.
+     */
+    private static boolean isAwayMode(Player player) {
+        return !player.isLeaving() && (player.isAway() || player.getChips() <= 0);
     }
 
     private void awardPotToSingleWinner(Game game, Player winner) {
@@ -1643,7 +1653,9 @@ public class PokerGameService {
             throw new IllegalArgumentException("Refill must be between " + min + " and " + max);
         }
 
+        // Refilling is coming back: it ends away mode whichever way the seat got there.
         player.setChips(amount);
+        player.setAway(false);
         player.setRefillDeadline(null);
 
         Game saved = gameRepository.save(game);
@@ -1659,6 +1671,17 @@ public class PokerGameService {
      * <p>Takes effect from the next deal: a hand already under way is played out (or
      * folded) as normal. A seat sitting out keeps its chips and its place, and is not
      * dealt in or charged blinds while it is out.
+     *
+     * <p>Sitting out puts the seat in away mode, whose countdown to losing the seat runs on
+     * the server ({@link Player#getRefillDeadline()}) so a reload or reconnect can neither
+     * reset nor skip it. It starts at once when the player holds no cards in a live hand,
+     * and otherwise when that hand ends. The seat row is versioned and the deal writes it
+     * too, so a sit-out racing the next deal lands either before it (not dealt in) or
+     * after it (plays that hand out, then goes away) -- the loser of the race is rejected
+     * rather than half-applied.
+     *
+     * <p>Coming back cancels the countdown, but an empty stack stays in away mode until it
+     * is refilled: there is nothing to deal it in with.
      */
     @CacheEvict(value = "games", key = "#gameId")
     public Game setSittingOut(UUID gameId, UUID playerId, boolean away) {
@@ -1667,6 +1690,15 @@ public class PokerGameService {
         Player player = findPlayerInGame(game, playerId);
 
         player.setAway(away);
+        if (away) {
+            boolean inLiveHand = game.getTableStatus() == TableStatus.RUNNING && !game.isFinished()
+                    && !player.isSittingOut();
+            if (!inLiveHand && player.getRefillDeadline() == null) {
+                player.setRefillDeadline(Instant.now().plusSeconds(refillSeconds));
+            }
+        } else if (player.getChips() > 0) {
+            player.setRefillDeadline(null);
+        }
 
         Game saved = gameRepository.save(game);
         notificationService.broadcastGameUpdate(saved);

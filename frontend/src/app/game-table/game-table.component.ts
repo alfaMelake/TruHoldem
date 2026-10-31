@@ -32,6 +32,8 @@ import { PlayingCardComponent } from '../shared/playing-card/playing-card.compon
 import { ConnectionStatus, GameStore, GameViewModel } from '../store/game.store';
 import { IconComponent } from '../shared/icon/icon.component';
 import { BRAND } from '../shared/brand';
+import { TableChatComponent } from './table-chat/table-chat.component';
+import { TableChatService } from './table-chat/table-chat.service';
 
 /**
  * How often an open table tells the server it is still being watched.
@@ -65,6 +67,15 @@ const TURN_TICK_MS = 200;
 /** A refill, like a buy-in, is between 20 and 100 big blinds; the server enforces it. */
 const MIN_REFILL_BIG_BLINDS = 20;
 const MAX_REFILL_BIG_BLINDS = 100;
+
+/** How long a seat in away mode is held before it is given up; the server's figure too. */
+const AWAY_SECONDS = 5 * 60;
+
+/** Hands a player needs on record before their VPIP stars mean anything. */
+const VPIP_MIN_HANDS = 10;
+
+/** How often every seat's VPIP is fetched again while the table is open. */
+const VPIP_REFRESH_MS = 3 * 60_000;
 
 /** How long the chips take to slide from the middle of the table to a winner. */
 const CHIP_FLIGHT_MS = 900;
@@ -105,11 +116,11 @@ interface FlyingChip {
   standalone: true,
   templateUrl: './game-table.component.html',
   styleUrls: ['./game-table.component.scss'],
-  imports: [NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent],
-  providers: [GameStore], 
+  imports: [NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent, TableChatComponent],
+  providers: [GameStore, TableChatService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    '(document:keydown.escape)': 'closeProfile(); closeTableMenu()',
+    '(document:keydown.escape)': 'closePopups()',
     '(document:click)': 'onDocumentClick($event)',
   },
 })
@@ -128,6 +139,15 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private readonly tableService = inject(TableService);
   private readonly errorHandler = inject(ErrorHandlerService);
   private readonly statistics = inject(StatisticsService);
+
+  /** This table's chat room, which lives and dies with the page. */
+  protected readonly chat = inject(TableChatService);
+
+  /** The chat tells our own messages apart by our seat. */
+  private readonly chatViewer = effect(() => {
+    const id = this.humanPlayer()?.id ?? null;
+    untracked(() => this.chat.viewerPlayerId.set(id));
+  });
 
   /** The felt; seat and pot positions for the chip animation are measured inside it. */
   private readonly felt = viewChild<ElementRef<HTMLElement>>('felt');
@@ -470,14 +490,41 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   // --------------------------------------------------------------- sit out --
 
-  /** The viewer has asked to sit out and is not being dealt in. */
+  /** The viewer has asked to sit out (the Sit Out box is ticked). */
   readonly isAway = computed(() => !!this.humanPlayer()?.away);
 
+  /**
+   * The viewer still holds cards in the hand being played. Sitting out or busting does
+   * not take a seat out of that: it plays on, and away mode starts when the hand ends.
+   */
+  private readonly inLiveHand = computed(() => {
+    const me = this.humanPlayer();
+    return !!me && this.handInProgress() && !this.isGameFinished() && !me.sittingOut;
+  });
+
+  /**
+   * Away mode: the one state both ways of going away share -- the player sat out, or
+   * their stack ran out. The action buttons give way to "I'm Back" and the server's
+   * countdown to losing the seat. Cash tables only; a tournament seat is never away.
+   */
+  readonly awayMode = computed(() => {
+    const me = this.humanPlayer();
+    if (!me || !this.isCashTable() || this.inLiveHand()) return false;
+    return !!me.away || me.chips <= 0;
+  });
+
+  /** Sit Out is ticked but the hand under way is still being played out. */
+  readonly sitOutPending = computed(() => this.isAway() && this.inLiveHand());
+
   toggleSitOut(): void {
+    this.setSitOut(!this.isAway());
+  }
+
+  private setSitOut(away: boolean): void {
     const tableId = this.currentTableId;
     const me = this.humanPlayer();
     if (!tableId || !me) return;
-    this.tableService.sitOut(tableId, me.id, !me.away)
+    this.tableService.sitOut(tableId, me.id, away)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: view => this.applyOwnView(view),
@@ -485,44 +532,121 @@ export class GameTableComponent implements OnInit, OnDestroy {
       });
   }
 
+  /**
+   * "I'm Back". A seat with chips is dealt in again from the next hand; an empty one has
+   * nothing to be dealt in with, so coming back means refilling it first.
+   */
+  comeBack(): void {
+    const me = this.humanPlayer();
+    if (!me) return;
+    if (me.chips <= 0) {
+      this.refillRequested.set(true);
+    } else {
+      this.setSitOut(false);
+    }
+  }
+
+  // --------------------------------------------------------- player menu --
+
+  /** The options menu at the right of the action dock, which holds Sit Out. */
+  readonly playerMenuOpen = signal(false);
+
+  togglePlayerMenu(): void {
+    this.playerMenuOpen.update(open => !open);
+  }
+
+  closePlayerMenu(): void {
+    this.playerMenuOpen.set(false);
+  }
+
   // ---------------------------------------------------------------- refill --
 
-  /** Seconds the viewer has left to refill a busted seat, or null when it is not busted. */
-  private readonly _refillSecondsLeft = signal<number | null>(null);
-  readonly refillSecondsLeft = this._refillSecondsLeft.asReadonly();
+  /**
+   * Seconds left on the away-mode countdown, or null when the seat is not on one.
+   * The same server deadline covers a seat sat out and a busted one.
+   */
+  private readonly _awaySecondsLeft = signal<number | null>(null);
+  readonly awaySecondsLeft = this._awaySecondsLeft.asReadonly();
 
   readonly refillMin = computed(() => (this.game()?.bigBlind ?? 0) * MIN_REFILL_BIG_BLINDS);
   readonly refillMax = computed(() => (this.game()?.bigBlind ?? 0) * MAX_REFILL_BIG_BLINDS);
   readonly refillAmount = signal(0);
   readonly refillInFlight = signal(false);
 
-  /**
-   * The refill prompt is up while the viewer's seat is busted and still being held --
-   * though not over the hand that busted them until its result has been on screen a
-   * moment, or the prompt would be the only thing they saw of how they lost.
-   */
+  /** The busted player pressed "I'm Back", which for an empty stack means refilling. */
+  readonly refillRequested = signal(false);
+
+  /** The refill prompt, opened from "I'm Back" while the seat is busted. */
   readonly refillOpen = computed(() =>
-    this.isCashTable() && (this.humanPlayer()?.chips ?? 1) <= 0 && this.refillSecondsLeft() !== null
-    && !(this.isGameFinished() && (this.nextHandIn() ?? 0) > NEXT_HAND_SECONDS - 3));
+    this.refillRequested() && this.isCashTable() && (this.humanPlayer()?.chips ?? 1) <= 0);
 
-  /** "4:59" for the countdown. */
-  readonly refillClock = computed(() => {
-    const left = Math.ceil(this.refillSecondsLeft() ?? 0);
-    return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  /** "05:00" for the away-mode countdown. */
+  readonly awayClock = computed(() => {
+    const left = Math.ceil(this.awaySecondsLeft() ?? 0);
+    return `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
   });
 
-  private refillTimer: ReturnType<typeof setInterval> | null = null;
+  private awayTimer: ReturnType<typeof setInterval> | null = null;
 
   /**
-   * Counts down the server's refill deadline, re-anchored to each figure it sends, the
+   * Counts down the server's away deadline, re-anchored to each figure it sends, the
    * same way the turn clock is: the server holds the real deadline and gives the seat up
-   * itself, so this is only ever narration.
+   * itself, so a reload or reconnect resumes the count rather than restarting it, and
+   * this is only ever narration.
    */
-  private readonly refillClockEffect = effect(() => {
-    const remaining = this.humanPlayer()?.refillSecondsRemaining ?? null;
-    const busted = (this.humanPlayer()?.chips ?? 1) <= 0;
-    untracked(() => this.restartRefillTimer(busted ? remaining : null));
+  private readonly awayClockEffect = effect(() => {
+    const me = this.humanPlayer();
+    const serverRemaining = me?.refillSecondsRemaining ?? null;
+    const away = this.awayMode();
+    untracked(() => {
+      if (!away || !me) {
+        this.forgetLocalAwayStart();
+        this.restartAwayTimer(null, false);
+      } else if (serverRemaining !== null) {
+        this.forgetLocalAwayStart();
+        this.restartAwayTimer(serverRemaining, false);
+      } else {
+        this.restartAwayTimer(this.localAwaySecondsLeft(me.id), true);
+      }
+    });
   });
+
+  // A server that predates the shared away deadline sends no countdown for a seat that
+  // sat out. Rather than show none, the table keeps one itself: started when away mode
+  // began and saved in the browser, so a reload carries on from where it was instead of
+  // starting over, and given up through the ordinary leave when it runs out. As soon as
+  // the server sends a deadline, that is used instead.
+
+  private localAwayKey(playerId: string): string {
+    return `away-since:${this.currentTableId}:${playerId}`;
+  }
+
+  /** Seconds left on the browser-kept countdown, starting it if it is not running. */
+  private localAwaySecondsLeft(playerId: string): number {
+    const key = this.localAwayKey(playerId);
+    let since = Date.now();
+    try {
+      const saved = Number(localStorage.getItem(key));
+      if (saved > 0 && saved <= since) {
+        since = saved;
+      } else {
+        localStorage.setItem(key, String(since));
+      }
+    } catch {
+      // Storage unavailable (private mode): count from now.
+    }
+    return Math.max(0, AWAY_SECONDS - (Date.now() - since) / 1000);
+  }
+
+  private forgetLocalAwayStart(): void {
+    const me = this.humanPlayer();
+    if (!me || !this.currentTableId) return;
+    try {
+      localStorage.removeItem(this.localAwayKey(me.id));
+    } catch {
+      // Nothing saved, nothing to clear.
+    }
+  }
 
   /** Seeds the refill amount when the prompt opens. */
   private readonly seedRefill = effect(() => {
@@ -549,7 +673,11 @@ export class GameTableComponent implements OnInit, OnDestroy {
       .subscribe({
         next: view => {
           this.refillInFlight.set(false);
+          this.refillRequested.set(false);
           this.applyOwnView(view);
+          // A refill is coming back. The server clears Sit Out with it; this covers a
+          // server that predates that, which would otherwise leave the seat sat out.
+          if (this.humanPlayer()?.away) this.setSitOut(false);
         },
         error: err => {
           this.refillInFlight.set(false);
@@ -558,27 +686,43 @@ export class GameTableComponent implements OnInit, OnDestroy {
       });
   }
 
-  private restartRefillTimer(remainingSeconds: number | null): void {
-    if (this.refillTimer) {
-      clearInterval(this.refillTimer);
-      this.refillTimer = null;
+  cancelRefill(): void {
+    this.refillRequested.set(false);
+  }
+
+  /**
+   * Runs the away countdown from `remainingSeconds`. When the count is the browser's own
+   * (`releaseOnExpiry`), running out gives the seat up here, since no server deadline
+   * will; a server deadline is the server's to act on.
+   */
+  private restartAwayTimer(remainingSeconds: number | null, releaseOnExpiry: boolean): void {
+    if (this.awayTimer) {
+      clearInterval(this.awayTimer);
+      this.awayTimer = null;
     }
     if (remainingSeconds === null) {
-      this._refillSecondsLeft.set(null);
+      this._awaySecondsLeft.set(null);
       return;
     }
 
     const endsAt = Date.now() + remainingSeconds * 1000;
     const draw = () => {
       const left = Math.max(0, (endsAt - Date.now()) / 1000);
-      this._refillSecondsLeft.set(left);
-      if (left <= 0 && this.refillTimer) {
-        clearInterval(this.refillTimer);
-        this.refillTimer = null;
+      this._awaySecondsLeft.set(left);
+      if (left <= 0) {
+        if (this.awayTimer) {
+          clearInterval(this.awayTimer);
+          this.awayTimer = null;
+        }
+        if (releaseOnExpiry && this.awayMode()) {
+          this.forgetLocalAwayStart();
+          this.errorHandler.addInfo('You were away too long, so your seat was given up.');
+          this.leaveTable();
+        }
       }
     };
     draw();
-    this.refillTimer = setInterval(draw, 1000);
+    this.awayTimer = setInterval(draw, 1000);
   }
 
   /**
@@ -709,8 +853,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
     if (!felt || winners.length === 0 || !this.animationsEnabled()) return;
 
     const feltBox = felt.getBoundingClientRect();
-    const originX = feltBox.width / 2;
-    const originY = feltBox.height * 0.42;
+    // From the pot itself, wherever the layout has put it.
+    const potBox = felt.querySelector<HTMLElement>('.pot')?.getBoundingClientRect();
+    const originX = potBox ? potBox.left + potBox.width / 2 - feltBox.left : feltBox.width / 2;
+    const originY = potBox ? potBox.top + potBox.height / 2 - feltBox.top : feltBox.height * 0.5;
 
     const chips: FlyingChip[] = [];
     for (const id of winners) {
@@ -810,9 +956,26 @@ export class GameTableComponent implements OnInit, OnDestroy {
   }
 
   onDocumentClick(event: MouseEvent): void {
-    if (this.tableMenuOpen() && !(event.target as Element | null)?.closest('.table-menu')) {
+    const target = event.target as Element | null;
+    if (this.tableMenuOpen() && !target?.closest('.table-menu')) {
       this.closeTableMenu();
     }
+    if (this.playerMenuOpen() && !target?.closest('.player-menu')) {
+      this.closePlayerMenu();
+    }
+    // A tap anywhere outside the keypad and its amount field puts the keypad away.
+    if (this.keypadOpen() && !target?.closest('.bet-entry')) {
+      this.closeKeypad();
+    }
+  }
+
+  /** Escape closes whatever small popup is open. */
+  closePopups(): void {
+    this.closeProfile();
+    this.closeTableMenu();
+    this.closePlayerMenu();
+    this.closeKeypad();
+    this.chat.close();
   }
 
   cancelLeave(): void {
@@ -871,26 +1034,185 @@ export class GameTableComponent implements OnInit, OnDestroy {
     return this.clampBet(target);
   }
 
-  readonly betPresets = computed(() => [
-    { label: 'Min', amount: this.clampBet(this.betMin()) },
-    { label: '½ Pot', amount: this.potRaise(0.5) },
-    { label: '¾ Pot', amount: this.potRaise(0.75) },
-    { label: 'Pot', amount: this.potRaise(1) },
-    { label: 'Max', amount: this.betMax() },
-  ]);
+  /**
+   * Quick sizings, by street. Preflop is sized in big blinds, as preflop raises are;
+   * after the flop, as shares of the pot. Every figure is worked out from the live blind
+   * and pot and then held to the legal range, so a preset never offers a bet the server
+   * would refuse.
+   */
+  readonly betPresets = computed(() => {
+    if (this.phase() === 'PRE_FLOP') {
+      const bigBlind = this.game()?.bigBlind ?? 0;
+      return [
+        { label: '2BB', amount: this.clampBet(bigBlind * 2) },
+        { label: '2.5BB', amount: this.clampBet(bigBlind * 2.5) },
+        { label: '3BB', amount: this.clampBet(bigBlind * 3) },
+        { label: 'Pot', amount: this.potRaise(1) },
+      ];
+    }
+    return [
+      { label: '33%', amount: this.potRaise(1 / 3) },
+      { label: '50%', amount: this.potRaise(0.5) },
+      { label: '75%', amount: this.potRaise(0.75) },
+      { label: 'Pot', amount: this.potRaise(1) },
+    ];
+  });
 
   private clampBet(amount: number): number {
     return Math.min(Math.max(Math.round(amount), this.betMin()), this.betMax());
   }
 
   setBet(amount: number | string): void {
+    this.betDraft.set(null);
     this.betAmount.set(this.clampBet(Number(amount) || 0));
   }
 
   /** Steps the amount by one big blind, which is how players think about sizing. */
   nudgeBet(direction: 1 | -1): void {
+    this.commitDraft();
+    this.keypadFresh = true;
     const step = this.game()?.bigBlind || 1;
     this.setBet(this.betAmount() + step * direction);
+  }
+
+  // ---------------------------------------------------------------- keypad --
+  // The amount field opens this keypad instead of the phone's own keyboard, which
+  // would cover half the table. What is typed is held as a draft and only clamped to
+  // the legal range when it is committed -- clamping each keystroke would turn the "1"
+  // of "150" into the minimum before the "5" arrived.
+
+  readonly keypadKeys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'C'] as const;
+
+  readonly keypadOpen = signal(false);
+
+  /** What has been typed on the keypad, or null when nothing is pending. */
+  readonly betDraft = signal<string | null>(null);
+
+  /** The first key after opening replaces the amount rather than appending to it. */
+  private keypadFresh = true;
+
+  /** The figure in the amount field: the draft while typing, the amount otherwise. */
+  readonly betDisplay = computed(() => {
+    const draft = this.betDraft();
+    if (draft === null) return String(this.betAmount());
+    return draft === '' ? '0' : draft;
+  });
+
+  toggleKeypad(): void {
+    if (this.keypadOpen()) {
+      this.closeKeypad();
+    } else if (this.canRaise()) {
+      this.keypadFresh = true;
+      this.keypadOpen.set(true);
+    }
+  }
+
+  pressKey(key: string): void {
+    let draft = this.keypadFresh ? '' : this.betDraft() ?? '';
+    this.keypadFresh = false;
+
+    if (key === 'C') {
+      this.betDraft.set('');
+      return;
+    }
+    if (key === '.') {
+      if (draft.includes('.')) return;
+      draft = (draft || '0') + '.';
+    } else {
+      // "07" is just 7.
+      draft = draft === '0' ? key : draft + key;
+    }
+
+    // Two decimal places, and no more digits than any stack could need.
+    const [whole, fraction = ''] = draft.split('.');
+    if (fraction.length > 2 || whole.length > 9) return;
+    this.betDraft.set(draft);
+  }
+
+  /**
+   * Turns a typed draft into the amount, held to the legal range. Chips are whole
+   * numbers at the server, so a decimal entry is rounded to the nearest chip here.
+   */
+  private commitDraft(): void {
+    const draft = this.betDraft();
+    if (draft !== null && draft !== '' && draft !== '.') {
+      this.setBet(Number(draft));
+    }
+    this.betDraft.set(null);
+  }
+
+  closeKeypad(): void {
+    if (!this.keypadOpen()) return;
+    this.commitDraft();
+    this.keypadOpen.set(false);
+  }
+
+  /** The keypad goes with the turn: a draft for a decision that has passed is dropped. */
+  private readonly closeKeypadOffTurn = effect(() => {
+    const canRaise = this.canRaise();
+    untracked(() => {
+      if (!canRaise) {
+        this.keypadOpen.set(false);
+        this.betDraft.set(null);
+      }
+    });
+  });
+
+  // ------------------------------------------------------------ VPIP stars --
+  // Each seat's nameplate rates how often its player puts money in voluntarily, out of
+  // five stars: VPIP / 100 x 5, drawn to the fraction of a star. The figures come from
+  // the statistics service by name, the same record the profile card shows.
+
+  /** VPIP by player name: a percentage, or null when there is no meaningful figure yet. */
+  private readonly vpipByName = signal<ReadonlyMap<string, number | null>>(new Map());
+
+  /** When the figures were last fetched, so they are refreshed now and then but not every hand. */
+  private vpipFetchedAt = 0;
+
+  /** Keeps a figure for every seated name, refreshing them all every few minutes. */
+  private readonly loadVpip = effect(() => {
+    const names = this.sortedPlayers().map(p => p.name);
+    this.handNumber();
+    untracked(() => {
+      const known = this.vpipByName();
+      const stale = Date.now() - this.vpipFetchedAt > VPIP_REFRESH_MS;
+      const wanted = stale ? names : names.filter(name => !known.has(name));
+      if (wanted.length === 0) return;
+      if (stale) this.vpipFetchedAt = Date.now();
+      for (const name of wanted) this.fetchVpip(name);
+    });
+  });
+
+  private fetchVpip(name: string): void {
+    this.statistics.getPlayerStatsSummary(name)
+      .pipe(catchError(() => of(null)), takeUntil(this.destroy$))
+      .subscribe(stats => {
+        const vpip = stats && stats.handsPlayed >= VPIP_MIN_HANDS && Number.isFinite(stats.vpip)
+          ? Math.min(100, Math.max(0, stats.vpip))
+          : null;
+        this.vpipByName.update(map => new Map(map).set(name, vpip));
+      });
+  }
+
+  /**
+   * Five fills per seat, each 0 to 1, keyed by player name. A seat with no figure yet
+   * reads as five empty stars rather than a rating it has not earned.
+   */
+  readonly starFills = computed(() => {
+    const vpips = this.vpipByName();
+    const fills: Record<string, number[]> = {};
+    for (const player of this.sortedPlayers()) {
+      const rating = ((vpips.get(player.name) ?? 0) / 100) * 5;
+      fills[player.name] = [0, 1, 2, 3, 4].map(i => Math.min(1, Math.max(0, rating - i)));
+    }
+    return fills;
+  });
+
+  /** "VPIP 23%, 1.2 of 5 stars", or why there is no rating. */
+  starLabel(player: Player): string {
+    const vpip = this.vpipByName().get(player.name);
+    if (vpip === null || vpip === undefined) return 'VPIP rating: not enough hands yet';
+    return `VPIP ${Math.round(vpip)}%, ${((vpip / 100) * 5).toFixed(1)} of 5 stars`;
   }
 
   /**
@@ -905,6 +1227,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const min = this.betMin();
     untracked(() => {
       if (canAct) {
+        this.betDraft.set(null);
         this.betAmount.set(this.clampBet(min));
       }
     });
@@ -912,6 +1235,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   /** Commits whatever is in the sizing control as a bet, raise or all-in. */
   confirmBet(): void {
+    this.closeKeypad();
     const amount = this.clampBet(this.betAmount());
     if (this.betIsRaise()) {
       this.raise(amount);
@@ -927,7 +1251,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.clearTimers();
-    if (this.refillTimer) clearInterval(this.refillTimer);
+    if (this.awayTimer) clearInterval(this.awayTimer);
     if (this.chipTimer) clearTimeout(this.chipTimer);
 
     if (this.currentTableId) {
@@ -961,6 +1285,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
     }
 
     this.store.setTableId(this.currentTableId);
+    this.chat.start(this.currentTableId);
     this.store.loadTable(this.currentTableId);
     this.connectToTable(this.currentTableId);
     this.reportPresence(this.currentTableId);
