@@ -405,21 +405,193 @@ describe('GameTableComponent', () => {
     }));
   });
 
-  describe('Refill', () => {
-    it('opens with a countdown once the viewer is busted at a cash table', fakeAsync(() => {
+  describe('Quick bet sizes', () => {
+    /** The viewer is on the clock, with nothing to call. */
+    const myTurn = (phase: string, overrides: Partial<Game> = {}): Partial<Game> => ({
+      tableStatus: 'RUNNING',
+      phase,
+      handNumber: 4,
+      currentBet: 0,
+      currentPlayerIndex: 0,
+      bigBlind: 20,
+      minRaiseAmount: 20,
+      ...overrides,
+    });
+
+    it('offers big-blind multiples and the pot before the flop', fakeAsync(() => {
+      seatPlayersWithChips(myTurn('PRE_FLOP', { currentPot: 30 }));
+
+      const presets = component.betPresets();
+      expect(presets.map(p => p.label)).toEqual(['2BB', '2.5BB', '3BB', 'Pot']);
+      expect(presets.slice(0, 3).map(p => p.amount)).toEqual([40, 50, 60]);
+    }));
+
+    it('offers shares of the pot after the flop', fakeAsync(() => {
+      seatPlayersWithChips(myTurn('TURN', { currentPot: 300 }));
+
+      const presets = component.betPresets();
+      expect(presets.map(p => p.label)).toEqual(['33%', '50%', '75%', 'Pot']);
+      expect(presets.map(p => p.amount)).toEqual([100, 150, 225, 300]);
+    }));
+
+    it('keeps every preset within the legal range', fakeAsync(() => {
+      seatPlayersWithChips(myTurn('RIVER', { currentPot: 50_000, minRaiseAmount: 200 }));
+
+      for (const preset of component.betPresets()) {
+        expect(preset.amount).toBeGreaterThanOrEqual(component.betMin());
+        expect(preset.amount).toBeLessThanOrEqual(component.betMax());
+      }
+    }));
+
+    describe('keypad', () => {
+      const openKeypad = () => {
+        seatPlayersWithChips(myTurn('FLOP', { minRaiseAmount: 40 }));
+        component.toggleKeypad();
+        expect(component.keypadOpen()).toBe(true);
+      };
+
+      it('replaces the amount with what is typed, then commits it on close', fakeAsync(() => {
+        openKeypad();
+        component.pressKey('1');
+        component.pressKey('5');
+        component.pressKey('0');
+        expect(component.betDisplay()).toBe('150');
+
+        component.closeKeypad();
+        expect(component.keypadOpen()).toBe(false);
+        expect(component.betAmount()).toBe(150);
+      }));
+
+      it('takes one decimal point and rounds to a whole chip', fakeAsync(() => {
+        openKeypad();
+        for (const key of ['1', '2', '0', '.', '.', '6']) component.pressKey(key);
+        expect(component.betDisplay()).toBe('120.6');
+
+        component.closeKeypad();
+        expect(component.betAmount()).toBe(121);
+      }));
+
+      it('clears with C, and an empty entry leaves the amount alone', fakeAsync(() => {
+        openKeypad();
+        const before = component.betAmount();
+        component.pressKey('9');
+        component.pressKey('C');
+        expect(component.betDisplay()).toBe('0');
+
+        component.closeKeypad();
+        expect(component.betAmount()).toBe(before);
+      }));
+
+      it('holds a typed amount to the legal range', fakeAsync(() => {
+        openKeypad();
+        component.pressKey('5');
+        component.closeKeypad();
+        expect(component.betAmount()).toBe(component.betMin());
+      }));
+
+      it('commits a draft before stepping it with plus and minus', fakeAsync(() => {
+        openKeypad();
+        component.pressKey('2');
+        component.pressKey('0');
+        component.pressKey('0');
+        component.nudgeBet(1);
+        expect(component.betAmount()).toBe(220);
+        expect(component.betDraft()).toBeNull();
+      }));
+    });
+  });
+
+  describe('Away mode', () => {
+    it('shows for a seat that sat out, with the server countdown', fakeAsync(() => {
+      const game = seatPlayersWithChips({ bigBlind: 20 });
+      game.players[0] = createMockPlayer({ id: 'p1', name: 'You', chips: 1000, away: true, refillSecondsRemaining: 299 });
+      seatPlayersWithChips({ bigBlind: 20, players: game.players });
+
+      expect(component.awayMode()).toBe(true);
+      expect(component.awayClock()).toBe('04:59');
+
+      component.ngOnDestroy();
+    }));
+
+    it('keeps its own five-minute countdown when the server sends none', fakeAsync(() => {
+      localStorage.clear();
+      const game = seatPlayersWithChips({ bigBlind: 20 });
+      game.players[0] = createMockPlayer({ id: 'p1', name: 'You', chips: 1000, away: true, refillSecondsRemaining: null });
+      seatPlayersWithChips({ bigBlind: 20, players: game.players });
+
+      expect(component.awayMode()).toBe(true);
+      expect(component.awayClock()).toBe('05:00');
+
+      component.ngOnDestroy();
+      localStorage.clear();
+    }));
+
+    it('carries its own countdown on across a reload instead of starting over', fakeAsync(() => {
+      localStorage.clear();
+      localStorage.setItem('away-since:null:p1', String(Date.now() - 61_000));
+      const game = seatPlayersWithChips({ bigBlind: 20 });
+      game.players[0] = createMockPlayer({ id: 'p1', name: 'You', chips: 1000, away: true, refillSecondsRemaining: null });
+      seatPlayersWithChips({ bigBlind: 20, players: game.players });
+
+      expect(component.awayClock()).toBe('03:59');
+
+      component.ngOnDestroy();
+      localStorage.clear();
+    }));
+
+    it('waits for a hand the player is still in to finish', fakeAsync(() => {
+      const game = seatPlayersWithChips({ bigBlind: 20 });
+      game.players[0] = createMockPlayer({ id: 'p1', name: 'You', chips: 1000, away: true });
+      seatPlayersWithChips({ bigBlind: 20, tableStatus: 'RUNNING', phase: 'FLOP', players: game.players });
+
+      expect(component.awayMode()).toBe(false);
+      expect(component.sitOutPending()).toBe(true);
+    }));
+
+    it('opens the refill prompt from "I\'m Back" once the stack is empty', fakeAsync(() => {
       const game = seatPlayersWithChips({ bigBlind: 20 });
       game.players[0] = createMockPlayer({ id: 'p1', name: 'You', chips: 0, refillSecondsRemaining: 299 });
       seatPlayersWithChips({ bigBlind: 20, players: game.players });
 
+      expect(component.awayMode()).toBe(true);
+      expect(component.refillOpen()).toBe(false);
+
+      component.comeBack();
+      tick();
+      fixture.detectChanges();
       expect(component.refillOpen()).toBe(true);
-      expect(component.refillClock()).toBe('4:59');
       expect(component.refillAmount()).toBe(2000);
 
       component.setRefill(10);
       expect(component.refillAmount()).toBe(400);
 
+      component.cancelRefill();
+      expect(component.refillOpen()).toBe(false);
+
       component['clearTimers']();
       component.ngOnDestroy();
+    }));
+  });
+
+  describe('VPIP stars', () => {
+    it('fills VPIP / 100 x 5 stars, to the fraction', fakeAsync(() => {
+      seatPlayersWithChips();
+      component['vpipByName'].set(new Map([['You', 40], ['Rival', 70]]));
+
+      expect(component.starFills()['You']).toEqual([1, 1, 0, 0, 0]);
+      const rival = component.starFills()['Rival'];
+      expect(rival.slice(0, 3)).toEqual([1, 1, 1]);
+      expect(rival[3]).toBeCloseTo(0.5);
+      expect(rival[4]).toBe(0);
+    }));
+
+    it('leaves every star empty without enough hands to rate', fakeAsync(() => {
+      seatPlayersWithChips();
+      component['vpipByName'].set(new Map([['You', null]]));
+
+      expect(component.starFills()['You']).toEqual([0, 0, 0, 0, 0]);
+      expect(component.starFills()['Rival']).toEqual([0, 0, 0, 0, 0]);
+      expect(component.starLabel(component.sortedPlayers()[0])).toContain('not enough hands');
     }));
   });
 

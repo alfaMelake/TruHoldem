@@ -81,7 +81,11 @@
 }
 
 // ------------------------------------------------------------- status bar --
+// Stacked above the away screen, so the menu, sound and leaving stay usable and
+// unblurred while the player is sitting out.
 .table-bar {
+  position: relative;
+  z-index: calc(var(--z-modal) - 1);
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -170,33 +174,6 @@
   }
 }
 
-.sit-out-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 var(--space-3);
-  background: var(--fill-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  white-space: nowrap;
-  cursor: pointer;
-
-  &:hover {
-    background: var(--fill-strong);
-    color: var(--text-primary);
-  }
-
-  &.is-active {
-    background: var(--warning-dim);
-    border-color: var(--warning);
-    color: var(--warning);
-  }
-}
-
 .table-menu {
   position: relative;
   flex: none;
@@ -269,7 +246,8 @@
 
   // Vertical room the seats need beyond the oval: half an avatar above the top
   // seat and a nameplate below the bottom one.
-  --seat-reserve: 120px;
+  // Includes the row of VPIP stars on the bottom seat's nameplate.
+  --seat-reserve: 130px;
   --felt-ratio: 1.85;
   --avatar-size: 64px;
 }
@@ -355,9 +333,11 @@
 }
 
 // ---------------------------------------------------------------- centre --
+// The board, with the pot under it rather than over it: the band between the top
+// seat and the board is where that seat's bet goes.
 .table-centre {
   position: absolute;
-  top: 42%;
+  top: 48%;
   left: 50%;
   z-index: 1;
   display: flex;
@@ -366,6 +346,18 @@
   gap: var(--space-2);
   width: 72%;
   transform: translate(-50%, -50%);
+
+  .board {
+    order: 1;
+  }
+
+  .pot {
+    order: 2;
+  }
+
+  .runout-note {
+    order: 3;
+  }
 }
 
 // The green coin Stake draws in front of every amount.
@@ -457,7 +449,14 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 128px;
+  // The seat box: nameplate width, and avatar plus nameplate height. Its bet is
+  // placed against this box, so these move with every size below.
+  --seat-w: 128px;
+  --seat-h: calc(var(--avatar-size) + 42px);
+  // Width of each of your own two cards.
+  --hero-card-w: clamp(52px, 6.6cqw, 86px);
+
+  width: var(--seat-w);
   transform: translate(-50%, calc(var(--avatar-size) / -2));
   transition: opacity var(--duration-base) var(--ease-out);
 
@@ -602,7 +601,7 @@
     transform: translateX(-50%);
 
     app-playing-card {
-      --card-width: clamp(52px, 6.6cqw, 86px);
+      --card-width: var(--hero-card-w);
 
       margin-left: 0;
       transform: none;
@@ -692,6 +691,27 @@
   }
 }
 
+// VPIP out of five stars, above the name. Each star is filled yellow from the left
+// by its share of the rating and black beyond it; the drop shadows on the row draw
+// the white outline round the clipped star shapes.
+.pod-stars {
+  display: inline-flex;
+  gap: 1px;
+  margin-bottom: 1px;
+  filter: drop-shadow(0 0 0.5px #fff) drop-shadow(0 0 0.5px #fff);
+}
+
+.star {
+  --fill: 0;
+
+  width: 9px;
+  height: 9px;
+  background: linear-gradient(90deg,
+      #f5c542 calc(var(--fill) * 100%),
+      #000 calc(var(--fill) * 100%));
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+}
+
 .pod-chips {
   display: inline-flex;
   align-items: center;
@@ -717,18 +737,32 @@
   }
 }
 
-// Chips this seat has pushed out this round. Pulled from the seat toward the
-// middle of the felt by a fixed share of the distance, so every bet lands
-// between its seat and the pot whichever side of the table the seat is on.
+// Chips this seat has pushed out this round, kept right up against the seat so
+// they never drift over the pot, the board or another seat. The bet sits where a
+// line from the middle of the seat towards the middle of the table leaves the
+// seat's own box (grown by half the pill, so the pill clears it rather than
+// straddling it): below a top seat's nameplate, beside a side seat, and so on.
 .bet-stack {
-  --pull: 0.3;
-  // Extra distance, at the top and bottom of the oval, between a seat and its bet. The
-  // pull alone is a share of the felt, which on a small felt left the hero's bet on top
-  // of the hero's cards and a top seat's bet under its nameplate.
-  --bet-clearance: 64px;
+  // Direction to the middle of the felt, in felt-width units on both axes.
+  // Vertical pull is squashed, so a seat down a side bets beside itself, level
+  // with its nameplate, rather than diagonally into the board.
+  --dx: calc(50 - var(--x));
+  --dy: calc((50 - var(--y)) / var(--felt-ratio) * var(--bet-squash, 0.35));
+  --len: max(hypot(var(--dx), var(--dy)), 0.001);
+  --ux: calc(var(--dx) / var(--len));
+  --uy: calc(var(--dy) / var(--len));
+  // The seat box plus the pill's half size, and room for the dealer button on the
+  // one seat that has it beside its nameplate.
+  --half-w: calc(var(--seat-w) / 2 + var(--pill-half-w, 34px) + var(--dealer-room, 0px));
+  --half-h: calc(var(--seat-h) / 2 + 12px);
+  // A seat in the lower half lifts its bet a little, clear of your own cards.
+  --lift: calc(min(0, 50 - var(--y)) * var(--bet-lift, 0.6px));
+  --reach: calc(min(
+    var(--half-w) / max(var(--ux), -1 * var(--ux), 0.001),
+    var(--half-h) / max(var(--uy), -1 * var(--uy), 0.001)) + 4px);
 
   position: absolute;
-  top: calc(var(--avatar-size) / 2);
+  top: 50%;
   left: 50%;
   z-index: 1;
   display: flex;
@@ -736,12 +770,19 @@
   gap: 4px;
   transform:
     translate(-50%, -50%)
-    translate(
-      calc((50 - var(--x)) * var(--pull) * 1cqw),
-      calc((50 - var(--y)) * (var(--pull) * 1cqw / var(--felt-ratio) + var(--bet-clearance) / 50))
-    );
+    translate(calc(var(--ux) * var(--reach)), calc(var(--uy) * var(--reach) + var(--lift)));
   white-space: nowrap;
   animation: fade-in var(--duration-base) var(--ease-out);
+}
+
+.seat.is-dealer .bet-stack {
+  --dealer-room: 26px;
+}
+
+// Your own bet sits just above your cards, between them and the pot.
+.seat.hero .bet-stack {
+  top: calc(var(--avatar-size) * 0.78 - var(--hero-card-w) * 1.56 - 6px);
+  transform: translate(-50%, -100%);
 }
 
 @keyframes fade-in {
@@ -829,7 +870,7 @@
   place-items: center;
   width: 20px;
   height: 20px;
-  transform: translate(-50%, -50%) translateX(calc(var(--side) * 78px));
+  transform: translate(-50%, -50%) translateX(calc(var(--side) * (var(--seat-w) / 2 + 14px)));
   background: radial-gradient(circle at 40% 35%, #fff, #cfd6dc);
   border: 2px solid #9aa6b0;
   border-radius: 50%;
@@ -896,27 +937,131 @@
 }
 
 // ------------------------------------------------------------ action dock --
+// Three fixed rows: tools (chat, hand strength, player options), then sizing over
+// actions. The felt is sized from whatever height the dock leaves, so the heights
+// here are fixed rather than minimums: whatever the rows hold -- your actions,
+// queued actions, a status line, or away mode -- the table does not move.
 .action-dock {
+  --tools-height: 28px;
+  --sizing-height: 34px;
+  --slot-height: 52px;
+  --bet-col: 200px;
+  --row-gap: var(--space-2);
+  --bar-height: calc(var(--sizing-height) + var(--row-gap) + var(--slot-height));
+
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
   flex: none;
-  padding: var(--space-3) var(--space-4) var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-4);
   background: linear-gradient(180deg, transparent, rgb(8 10 18 / 85%) 40%);
+}
+
+// ----------------------------------------------------------------- tools --
+.dock-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 760px;
+  height: var(--tools-height);
+}
+
+// Small round icon buttons, with a hit area larger than they look.
+// Lifted a little above their row, clear of the action buttons below; a transform,
+// so the dock -- and so the table -- keeps its size.
+.tool-btn {
+  position: relative;
+  transform: translateY(var(--tool-lift, -8px));
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--tools-height);
+  height: var(--tools-height);
+  min-height: 0;
+  padding: 0;
+  background: var(--fill-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+  }
+
+  &:hover {
+    background: var(--fill-strong);
+    color: var(--text-primary);
+  }
+
+  // The chat board is open.
+  &.is-on {
+    background: var(--accent-dim);
+    border-color: var(--border-accent);
+    color: var(--accent);
+  }
+
+  // Sit Out is ticked: the options button says so even while its menu is shut.
+  &.is-active {
+    background: var(--warning-dim);
+    border-color: var(--warning);
+    color: var(--warning);
+  }
+
+  // The chat placeholder: visible, but plainly not a working control yet.
+  &[aria-disabled='true'] {
+    cursor: default;
+    opacity: 0.6;
+
+    &:hover {
+      background: var(--fill-subtle);
+      color: var(--text-muted);
+    }
+  }
+}
+
+// Unread chat messages, counted on the chat button while the board is shut.
+.tool-badge {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  background: var(--danger);
+  border-radius: var(--radius-pill);
+  color: #fff;
+  font-size: 10px;
+  font-weight: var(--weight-bold);
+  line-height: 1;
+  pointer-events: none;
 }
 
 .hand-strength {
   display: inline-flex;
   box-sizing: border-box;
   height: 24px;
+  min-width: 0;
   align-items: baseline;
   gap: var(--space-2);
   padding: 3px var(--space-3);
+  overflow: hidden;
   background: var(--fill-subtle);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   font-size: var(--text-xs);
+  white-space: nowrap;
 }
 
 // Kept in the layout while empty, so the dock is the same height with or without it.
@@ -929,107 +1074,116 @@
 }
 
 .hand-strength-value {
+  overflow: hidden;
   color: var(--accent);
   font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
 }
 
-// One fixed layout: a slot for buttons or status on the left, the raise panel on the
-// right. The felt is sized from whatever height the dock leaves, so the heights here
-// are fixed rather than minimums: whatever the slot holds, the table does not move.
-.action-bar {
-  --slot-height: 52px;
-  --raise-height: 88px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  width: 100%;
-  max-width: 1000px;
-  height: var(--raise-height);
-}
-
-.action-slot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
+.player-menu {
+  position: relative;
   flex: none;
-  width: 430px;
-  height: var(--slot-height);
 }
 
-.dock-status {
+// Opens upwards: the dock is at the foot of the screen.
+.player-menu-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  z-index: var(--z-drawer);
+  min-width: 190px;
+  padding: var(--space-1);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  animation: table-menu-in var(--duration-fast) var(--ease-out);
+}
+
+.player-menu-item {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex-wrap: nowrap;
-  gap: var(--space-3);
-  width: 100%;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
   white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--fill-subtle);
+  }
+
+  input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    min-height: 0;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: inherit;
+  }
+
+  &.is-disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
 }
 
-// ---------------------------------------------------------------- sizing --
-// The sizing panel and the raise button are one control: the amount sits directly
-// against the button that bets it.
-.raise-group {
+.player-menu-hint {
+  margin-left: auto;
+  padding-left: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+}
+
+// ------------------------------------------------------------ action bar --
+// Sizing row over action row. The right-hand column is the amount over the Bet
+// button that commits it; the left holds the presets over Fold and Call/Check.
+.action-bar {
+  display: grid;
+  grid-template-areas:
+    'sizing entry'
+    'slot   bet';
+  grid-template-columns: minmax(0, 1fr) var(--bet-col);
+  grid-template-rows: var(--sizing-height) var(--slot-height);
+  gap: var(--row-gap) var(--space-2);
+  width: 100%;
+  max-width: 760px;
+  height: var(--bar-height);
+}
+
+.sizing-strip {
+  grid-area: sizing;
   display: flex;
-  align-items: stretch;
-  flex: 1;
-  box-sizing: border-box;
+  align-items: center;
+  gap: var(--space-3);
   min-width: 0;
-  max-width: 560px;
-  height: var(--raise-height);
-  margin: 0;
-  padding: 0;
   transition: opacity var(--duration-base) var(--ease-out);
 
   // Off-turn: still there, so nothing moves, but plainly not pressable.
   &.is-disabled {
     opacity: 0.4;
-
-    * {
-      cursor: not-allowed;
-    }
   }
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-
-  .act-raise {
-    border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
-    box-shadow: none;
-  }
-}
-
-.sizing {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-2);
-  flex: 1;
-  min-width: 0;
-  padding: var(--space-2) var(--space-3);
-}
-
-.sizing-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .sizing-presets {
   display: flex;
+  flex: none;
   gap: 4px;
+  height: 100%;
 }
 
 .preset {
-  flex: 1;
-  padding: var(--space-1) var(--space-2);
+  min-height: 0;
+  min-width: 54px;
+  padding: 0 var(--space-2);
   background: var(--fill-subtle);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
   white-space: nowrap;
   cursor: pointer;
@@ -1037,9 +1191,13 @@
     background var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out);
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--fill-strong);
     color: var(--text-primary);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
   }
 
   &.is-active {
@@ -1049,16 +1207,32 @@
   }
 }
 
+.sizing-slider {
+  flex: 1;
+  min-width: 0;
+}
+
+.bet-entry {
+  grid-area: entry;
+  position: relative;
+  min-width: 0;
+
+  &.is-disabled .sizing-amount {
+    opacity: 0.4;
+  }
+}
+
 .sizing-amount {
   display: flex;
-  flex: none;
-  align-items: center;
+  align-items: stretch;
+  height: 100%;
+  overflow: hidden;
   background: var(--bg-inset);
   border: 1px solid var(--border-muted);
   border-radius: var(--radius-md);
-  overflow: hidden;
+  transition: opacity var(--duration-base) var(--ease-out);
 
-  &:focus-within {
+  &.is-editing {
     border-color: var(--accent);
   }
 }
@@ -1066,8 +1240,10 @@
 .amount-step {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 32px;
+  flex: none;
+  width: 34px;
+  min-height: 0;
+  padding: 0;
   background: transparent;
   border: 0;
   color: var(--text-secondary);
@@ -1084,45 +1260,141 @@
   }
 }
 
+// A button, not a text field: tapping it opens the keypad and never the
+// phone's own keyboard.
 .amount-input {
-  width: 88px;
-  min-height: 32px;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   padding: 0;
+  overflow: hidden;
   background: transparent;
   border: 0;
-  border-radius: 0;
-  text-align: center;
+  color: var(--accent);
   font-size: var(--text-base);
   font-weight: var(--weight-bold);
-  color: var(--accent);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
 
-  &:focus {
-    box-shadow: none;
+  &:disabled {
+    color: var(--text-muted);
+    cursor: not-allowed;
   }
 }
 
-.sizing-slider {
-  flex: 1;
+// --------------------------------------------------------------- keypad --
+// Floats up out of the amount field, over the table, rather than taking room in
+// the dock: the table is never resized for it. As wide as the Bet column it sits
+// over, and never wider than half the screen.
+.keypad {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  z-index: var(--z-drawer);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 50vw;
+  padding: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  animation: keypad-in var(--duration-fast) var(--ease-out);
+}
+
+// A wide screen has room beside the action bar, so the keypad opens there, level
+// with the amount and the Bet button, and covers nothing at all.
+@media (width >= 1200px) and (height > 500px) {
+  .keypad {
+    right: auto;
+    bottom: calc(-1 * (var(--row-gap) + var(--slot-height)));
+    left: calc(100% + var(--space-3));
+    width: 200px;
+  }
+}
+
+@keyframes keypad-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.key {
+  height: var(--key-height, 32px);
+  min-height: 0;
+  padding: 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--fill-strong);
+  }
+
+  &:active {
+    transform: translateY(1px);
+  }
+
+  &.is-clear {
+    color: var(--danger-hover);
+  }
+}
+
+// ---------------------------------------------------------- action slot --
+.action-slot {
+  grid-area: slot;
+  display: flex;
+  align-items: stretch;
   min-width: 0;
+}
+
+.dock-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: var(--space-3);
+  width: 100%;
+  white-space: nowrap;
 }
 
 // --------------------------------------------------------------- buttons --
 .action-buttons {
   display: flex;
   gap: var(--space-2);
-  flex: none;
+  width: 100%;
+
+  .act {
+    flex: 1;
+    min-width: 0;
+  }
 }
 
 .act {
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  // 52px keeps the primary decisions comfortably touch-sized without turning
-  // the dock into a third of the screen.
-  min-width: 104px;
-  min-height: 52px;
+  box-sizing: border-box;
+  height: var(--slot-height);
   padding: 0 var(--space-4);
   // A label that wraps would make the button, and so the dock, taller.
   white-space: nowrap;
@@ -1134,9 +1406,10 @@
   transition:
     background var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-base) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
 
-  &:active {
+  &:active:not(:disabled) {
     transform: translateY(1px);
   }
 }
@@ -1169,15 +1442,14 @@
   }
 }
 
-// The aggressive action is the one being offered, so it is the widest and the
-// only filled control in the row.
+// The aggressive action is the one being offered, so it is the only filled
+// control in the row.
 .act-raise {
-  min-width: 148px;
   background: var(--accent);
   color: var(--accent-ink);
   box-shadow: 0 2px 10px rgb(31 127 229 / 28%);
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--accent-hover);
   }
 
@@ -1186,21 +1458,35 @@
   }
 }
 
-// Fold is a decision, not a call to action, so it sits narrowest of the three.
-.act-fold {
-  min-width: 88px;
+.bet-btn {
+  grid-area: bet;
+  min-width: 0;
+  width: 100%;
+
+  &:disabled {
+    opacity: 0.4;
+    box-shadow: none;
+    cursor: not-allowed;
+  }
 }
 
 // Actions queued for your turn. Same footprint as the live buttons, so nothing
 // jumps when the turn arrives; a tick box says which one is armed.
 .pre-actions {
   display: flex;
-  gap: var(--space-2);
+  gap: 6px;
+  width: 100%;
+
+  .act {
+    flex: 1;
+    min-width: 0;
+  }
 }
 
 .act-pre {
   flex-direction: row;
   gap: var(--space-2);
+  padding: 0 var(--space-2);
   background: var(--bg-secondary);
   border-color: var(--border-subtle);
   color: var(--text-secondary);
@@ -1235,20 +1521,11 @@
   }
 }
 
-.show-cards {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.show-label {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
-.chip-btn {
-  height: 32px;
-  padding: 0 var(--space-3);
+// Small buttons between hands: Show (both cards) and Rabbit (the rabbit hunt).
+.text-chip {
+  height: 36px;
+  min-height: 0;
+  padding: 0 var(--space-4);
   background: var(--bg-raised);
   border: 1px solid var(--border-muted);
   border-radius: var(--radius-pill);
@@ -1257,34 +1534,19 @@
   font-weight: var(--weight-semibold);
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 
-  &:hover:not(:disabled) {
+  &:hover {
     background: var(--fill-strong);
   }
 
-  &:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
-  &.is-primary {
-    background: var(--accent);
-    border-color: transparent;
-    color: var(--accent-ink);
-  }
-
   &.is-active {
+    background: var(--accent-dim);
     border-color: var(--border-accent);
     color: var(--accent);
   }
-}
-
-.away-note {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--warning);
-  font-size: var(--text-sm);
 }
 
 .waiting-message,
@@ -1292,8 +1554,69 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  overflow: hidden;
   color: var(--text-muted);
   font-size: var(--text-base);
+  text-overflow: ellipsis;
+}
+
+// ------------------------------------------------------------ away mode --
+// The action bar's place is held at the same height, so the table stays put.
+.away-panel {
+  width: 100%;
+  max-width: 760px;
+  height: var(--bar-height);
+}
+
+// Drawn over the table and the dock -- the top bar stays above it, usable -- and
+// blurs and dims all of it; only the state, the countdown and the way back stand
+// out, in the middle.
+// Under the refill prompt, which "I'm Back" opens for an empty stack.
+.away-screen {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--z-modal) - 2);
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgb(8 10 18 / 45%);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  animation: fade-in var(--duration-base) var(--ease-out);
+}
+
+.away-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  text-align: center;
+}
+
+.away-title {
+  color: var(--warning);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  text-shadow: 0 1px 6px rgb(0 0 0 / 60%);
+}
+
+.away-clock {
+  color: var(--text-primary);
+  font-size: clamp(56px, 16vw, 96px);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.02em;
+  line-height: 1;
+  text-shadow: 0 2px 16px rgb(0 0 0 / 55%);
+
+  &.is-urgent {
+    color: var(--danger-hover);
+  }
+}
+
+.away-back {
+  min-width: 180px;
+  height: 50px;
+  font-size: var(--text-md);
 }
 
 // ----------------------------------------------------------- leave modal --
@@ -1458,11 +1781,7 @@
 // Below this the seat pods start colliding on the oval's flanks, so they shrink.
 @media (width <= 1100px) {
   .seat {
-    width: 112px;
-  }
-
-  .act {
-    min-width: 92px;
+    --seat-w: 112px;
   }
 }
 
@@ -1497,51 +1816,22 @@
     display: none;
   }
 
-  // Slot over raise panel; still a fixed total, so the felt keeps its size.
-  .action-bar {
-    flex-direction: column;
-    gap: var(--space-2);
-    height: calc(var(--slot-height) + var(--space-2) + var(--raise-height));
-  }
-
-  .raise-group {
-    max-width: none;
-    width: 100%;
-  }
-
-  .action-slot {
-    justify-content: center;
-    width: 100%;
-  }
-
-  .pre-actions {
-    width: 100%;
-
-    .act {
-      flex: 1;
-      min-width: 0;
-    }
-  }
-
-  .action-buttons {
-    width: 100%;
-
-    .act {
-      flex: 1;
-      min-width: 0;
-    }
+  // The Bet column takes a share of the width rather than a fixed one.
+  .action-dock {
+    --bet-col: 34%;
   }
 }
 
 // Phones: the oval turns upright so the seats have somewhere to go, and the
 // felt takes whatever the bar and dock leave.
-@media (width <= 680px) {
+@media (width <= 680px) and (orientation: portrait), (width <= 680px) and (height > 500px) {
   // Phones get Stake's mobile table: the oval stands upright and the seats
   // run down its two long sides.
   .table-stage {
     --felt-ratio: 0.64;
     --avatar-size: 46px;
-    --seat-reserve: 96px;
+    // Includes the row of VPIP stars on the bottom seat's nameplate.
+    --seat-reserve: 100px;
 
     padding: var(--space-2) var(--space-2);
   }
@@ -1551,7 +1841,8 @@
   }
 
   .seat {
-    width: 88px;
+    --seat-w: 88px;
+    --hero-card-w: 50px;
   }
 
   .pod-name {
@@ -1563,7 +1854,7 @@
   }
 
   .table-centre {
-    top: 45%;
+    top: 52%;
     width: 92%;
   }
 
@@ -1576,10 +1867,6 @@
 
     app-playing-card {
       --card-width: 30px;
-    }
-
-    &.is-hero app-playing-card {
-      --card-width: 50px;
     }
 
     &.is-revealed app-playing-card {
@@ -1646,8 +1933,67 @@
     .seat-5 { --x: 94; --y: 72; }
   }
 
+  // A slimmer dock, so the table gets the height: smaller rows and gaps, no slider
+  // (the presets, the steppers and the keypad cover sizing), and the presets
+  // sharing the row evenly. Buttons stay 44px, a comfortable touch target.
   .action-dock {
-    padding: var(--space-2) var(--space-2) var(--space-3);
+    --tools-height: 26px;
+    --sizing-height: 30px;
+    --slot-height: 44px;
+    --bet-col: 36%;
+    --row-gap: 6px;
+    --key-height: 30px;
+
+    gap: 6px;
+    padding: 6px var(--space-2) var(--space-2);
+  }
+
+  .sizing-slider {
+    display: none;
+  }
+
+  .sizing-presets {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .preset {
+    flex: 1;
+    min-width: 0;
+    padding: 0 2px;
+  }
+
+  .amount-step {
+    width: 28px;
+  }
+
+  .star {
+    width: 8px;
+    height: 8px;
+  }
+
+  // A narrow oval leaves little room between the seats, so the bet is a slim pill
+  // with just its coin, and lower seats lift theirs clear of your own bet.
+  .bet-stack {
+    --pill-half-w: 28px;
+    --bet-lift: 0.4px;
+  }
+
+  .seat.is-dealer .bet-stack {
+    --dealer-room: 0px;
+  }
+
+  .chip-stack {
+    display: none;
+  }
+
+  .bet-pill {
+    gap: 4px;
+    padding: 1px 6px 1px 3px;
+  }
+
+  .bet-amount {
+    font-size: var(--text-xs);
   }
 
   // Hand number is reference information, not something acted on; the phase and
@@ -1657,9 +2003,22 @@
   }
 
   .act {
-    min-height: 48px;
     padding: 0 var(--space-2);
     font-size: var(--text-sm);
+  }
+
+  // Three queued actions share two-thirds of a phone, so their labels may wrap.
+  .act-pre {
+    gap: 4px;
+    padding: 0 4px;
+    font-size: var(--text-xs);
+    line-height: 1.1;
+    white-space: normal;
+  }
+
+  .pre-box {
+    width: 12px;
+    height: 12px;
   }
 
   // The show-cards row has to fit one line of a phone, since the slot cannot grow.
@@ -1667,19 +2026,165 @@
     gap: var(--space-2);
   }
 
-  .show-label {
-    display: none;
-  }
 
-  .sit-out-btn span {
-    display: none;
-  }
-
-  .amount-input {
-    width: 72px;
+  .away-back {
+    min-width: 140px;
   }
 
   .hand-strength {
     font-size: var(--text-2xs);
+  }
+}
+
+// Phones on their side: too short for a table above a dock, so the dock moves to
+// a column on the right and the felt takes the rest. Seats shrink to the phone
+// sizes so a short oval still has room for them.
+@media (orientation: landscape) and (height <= 500px) {
+  .table-screen {
+    display: grid;
+    grid-template-areas:
+      'bar   bar'
+      'stage dock';
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 40%);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .table-bar {
+    grid-area: bar;
+    padding-block: 2px;
+  }
+
+  .table-stage {
+    grid-area: stage;
+    --avatar-size: 40px;
+    --seat-reserve: 84px;
+
+    padding: var(--space-2);
+  }
+
+  .felt {
+    width: min(100% - 96px, 1300px, calc((100cqh - var(--seat-reserve)) * var(--felt-ratio)));
+  }
+
+  .seat {
+    --seat-w: 92px;
+    --hero-card-w: 42px;
+  }
+
+  .pod-name {
+    font-size: var(--text-xs);
+  }
+
+  .pod-chips {
+    font-size: var(--text-sm);
+  }
+
+  .hole-cards {
+    right: -26px;
+
+    app-playing-card {
+      --card-width: 26px;
+    }
+
+    &.is-revealed app-playing-card {
+      --card-width: 36px;
+    }
+  }
+
+  .board app-playing-card {
+    --card-width: clamp(28px, 7cqw, 48px);
+  }
+
+  .star {
+    width: 8px;
+    height: 8px;
+  }
+
+  .action-dock {
+    --tools-height: 26px;
+    --sizing-height: 30px;
+    --slot-height: 44px;
+    --bet-col: 40%;
+    --row-gap: 6px;
+    --key-height: 28px;
+
+    grid-area: dock;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: var(--space-2);
+  }
+
+  .sizing-slider {
+    display: none;
+  }
+
+  .sizing-presets {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .preset {
+    flex: 1;
+    min-width: 0;
+    padding: 0 2px;
+  }
+
+  .act {
+    padding: 0 var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .act-pre {
+    gap: 4px;
+    padding: 0 4px;
+    font-size: var(--text-xs);
+    line-height: 1.1;
+    white-space: normal;
+  }
+
+
+  // A short oval puts the top seat's nameplate where the pot sits; the middle of
+  // the table moves down into the room between it and your own cards.
+  .table-centre {
+    top: 54%;
+  }
+}
+
+// The smallest phones: the upright oval is too narrow for full-size seats, which
+// end up covering each other and the pot, so the seats and their cards shrink.
+@media (width <= 360px) and (orientation: portrait) {
+  .table-stage {
+    --avatar-size: 38px;
+    --seat-reserve: 88px;
+  }
+
+  .seat {
+    --seat-w: 74px;
+    --hero-card-w: 40px;
+  }
+
+  .pod-name {
+    font-size: var(--text-2xs);
+  }
+
+  .pod-chips {
+    font-size: var(--text-xs);
+  }
+
+  .hole-cards {
+    right: -20px;
+
+    app-playing-card {
+      --card-width: 22px;
+    }
+
+    &.is-revealed app-playing-card {
+      --card-width: 34px;
+    }
+  }
+
+  .star {
+    width: 7px;
+    height: 7px;
   }
 }

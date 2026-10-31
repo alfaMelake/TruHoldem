@@ -44,7 +44,6 @@ const ICON_PATHS: Record<string, string> = {
   // All-in or fold: everything, or nothing.
   allin:
     '<path d="M4 20 9 4l5 16"/><path d="M5.6 15h6.8"/><path d="M17 20V4h4"/><path d="M17 12h3.5"/>',
-
   // -- chrome --
   user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
   settings:
@@ -76,6 +75,9 @@ const ICON_PATHS: Record<string, string> = {
   minus: '<path d="M5 12h14"/>',
   check: '<path d="m4 12.5 5 5L20 6.5"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  'chevron-right': '<path d="m9 6 6 6-6 6"/>',
+  'chevron-left': '<path d="m15 6-6 6 6 6"/>',
+  send: '<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4 18-7Z"/>',
   back: '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
   refresh:
     '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>',

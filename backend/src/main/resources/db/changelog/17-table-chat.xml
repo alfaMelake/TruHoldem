@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Table chat: one room per table, its messages kept so a player opening the chat
+        (or coming back after a dropped connection) sees the recent conversation.
+
+        table_id         - the table, and so the room; messages go when the table does.
+        sender_user_id   - the signed-in account that sent it. Never sent to clients.
+        sender_player_id - the sender's seat, which is what clients know them by.
+        sender_name      - the seat's name at the time.
+        client_id        - the sender's own id for the message, so a send retried after
+                           a dropped connection is stored once, not twice.
+    -->
+    <changeSet id="create-table-chat-messages" author="truholdem">
+        <createTable tableName="table_chat_messages">
+            <column name="id" type="uuid">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="table_id" type="uuid">
+                <constraints nullable="false"
+                             foreignKeyName="fk_table_chat_messages_table"
+                             references="poker_games(id)"
+                             deleteCascade="true"/>
+            </column>
+            <column name="sender_user_id" type="uuid">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sender_player_id" type="uuid">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sender_name" type="varchar(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="content" type="varchar(300)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="client_id" type="varchar(64)"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <createIndex tableName="table_chat_messages" indexName="idx_table_chat_table_created">
+            <column name="table_id"/>
+            <column name="created_at"/>
+        </createIndex>
+
+        <addUniqueConstraint tableName="table_chat_messages"
+                             columnNames="table_id, sender_user_id, client_id"
+                             constraintName="uq_table_chat_client_id"/>
+    </changeSet>
+
+</databaseChangeLog>

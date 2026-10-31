@@ -187,8 +187,14 @@ describe('TruHoldem Poker E2E Test Suite', () => {
     // amount is always on screen next to the button that commits it.
     it('PA-04: should size and perform a RAISE from the action bar', () => {
       cy.get('[data-cy=bet-sizing]').should('be.visible');
-      cy.get('[data-cy=raise-input]').clear().type('100');
+      // The amount opens a keypad rather than the phone's keyboard.
+      cy.get('[data-cy=raise-input]').click();
+      cy.get('[data-cy=bet-keypad]').should('be.visible');
+      cy.get('[data-cy=key-1]').click();
+      cy.get('[data-cy=key-0]').click();
+      cy.get('[data-cy=key-0]').click();
       cy.get('[data-cy=raise-btn]').click();
+      cy.get('[data-cy=bet-keypad]').should('not.exist');
 
       // The panel stays put once the turn passes; it is disabled rather than removed.
       cy.get('[data-cy=raise-btn]').should('be.disabled');
@@ -485,8 +491,13 @@ describe('TruHoldem Poker E2E Test Suite', () => {
       cy.get('[data-cy=bet-sizing]').should('be.visible');
       cy.get('[data-cy=raise-slider]').should('exist');
 
-      // Presets move the committed amount, which the raise button reflects.
-      cy.get('[data-cy=bet-sizing] .preset').contains('Max').click();
+      // Presets move the committed amount, which the Bet button reflects. A typed
+      // amount past the stack is held to it, which is an all-in.
+      cy.get('[data-cy=bet-sizing] .preset').contains('Pot').click();
+      cy.get('[data-cy=raise-btn]').should('contain', 'Bet');
+      cy.get('[data-cy=raise-input]').click();
+      for (let i = 0; i < 7; i++) cy.get('[data-cy=key-9]').click();
+      cy.get('[data-cy=poker-table]').click('topLeft');
       cy.get('[data-cy=raise-btn]').should('contain', 'All-In');
     });
 

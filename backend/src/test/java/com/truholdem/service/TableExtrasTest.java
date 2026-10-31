@@ -311,6 +311,93 @@ class TableExtrasTest {
 
             assertThat(alice.getHand()).hasSize(2);
         }
+
+        @Test
+        @DisplayName("between hands, starts the away countdown at once")
+        void startsTheCountdownBetweenHands() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            seat(instant, table, "bob", bobUser);
+
+            instant.setSittingOut(table.getId(), alice.getId(), true);
+
+            assertThat(alice.getRefillDeadline()).isAfter(Instant.now().plusSeconds(290));
+            assertThat(broadcastSeat(table, alice).refillSecondsRemaining()).isGreaterThan(290.0);
+        }
+
+        @Test
+        @DisplayName("during a hand, lets it play out and starts the countdown when it ends")
+        void waitsForTheHandToEnd() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+            instant.startTableHand(table.getId());
+
+            instant.setSittingOut(table.getId(), alice.getId(), true);
+
+            // Still in the hand, cards and all, with no countdown yet.
+            assertThat(alice.getHand()).hasSize(2);
+            assertThat(alice.isFolded()).isFalse();
+            assertThat(alice.getRefillDeadline()).isNull();
+
+            rig(table, alice, bob);
+            allInAndCall(instant, table);
+
+            assertThat(table.isFinished()).isTrue();
+            assertThat(alice.getRefillDeadline()).isAfter(Instant.now().plusSeconds(290));
+        }
+
+        @Test
+        @DisplayName("coming back cancels the countdown, but not for an empty stack")
+        void comingBackCancelsTheCountdown() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+
+            instant.setSittingOut(table.getId(), alice.getId(), true);
+            instant.setSittingOut(table.getId(), alice.getId(), false);
+            assertThat(alice.getRefillDeadline()).isNull();
+
+            bob.setChips(0);
+            bob.setRefillDeadline(Instant.now().plusSeconds(300));
+            instant.setSittingOut(table.getId(), bob.getId(), false);
+            assertThat(bob.getRefillDeadline()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("gives the seat up when the away countdown runs out, and not before")
+        void givesTheSeatUpWhenTheCountdownRunsOut() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+            seat(instant, table, "carol", carolUser);
+            when(gameRepository.findByTableStatusInOrderByCreatedAtDesc(any())).thenReturn(List.of(table));
+            TableClockService clock = new TableClockService(instant, new TablePresenceService(), 5, 180);
+
+            instant.setSittingOut(table.getId(), alice.getId(), true);
+            instant.setSittingOut(table.getId(), bob.getId(), true);
+            bob.setRefillDeadline(Instant.now().minusSeconds(1));
+
+            clock.tick();
+
+            assertThat(table.getPlayers()).contains(alice).doesNotContain(bob);
+        }
+
+        @Test
+        @DisplayName("refilling an empty stack also brings a sat-out player back")
+        void refillingBringsThePlayerBack() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            seat(instant, table, "bob", bobUser);
+
+            instant.setSittingOut(table.getId(), alice.getId(), true);
+            alice.setChips(0);
+            instant.refill(table.getId(), alice.getId(), 1000);
+
+            assertThat(alice.isAway()).isFalse();
+            assertThat(alice.getRefillDeadline()).isNull();
+            assertThat(instant.readyPlayerCount(table)).isEqualTo(2);
+        }
     }
 
     @Nested

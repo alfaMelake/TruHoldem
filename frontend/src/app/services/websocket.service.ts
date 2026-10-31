@@ -273,6 +273,19 @@ export class WebSocketService {
   
   
 
+  /**
+   * Subscribes to one destination on the live connection, for a feature that manages its
+   * own subscription (table chat). Returns null when not connected. A dropped connection
+   * takes the subscription with it, so callers subscribe again whenever
+   * {@link connectionStatus$} reports the connection back.
+   */
+  subscribeToDestination(destination: string, onMessage: (body: string) => void): StompSubscription | null {
+    if (!this.stompClient?.connected) {
+      return null;
+    }
+    return this.stompClient.subscribe(destination, (message: { body: string }) => onMessage(message.body));
+  }
+
   private onConnected(frame: unknown): void {
     console.log('[WebSocket] Connected successfully:', frame);
     
