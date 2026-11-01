@@ -2,11 +2,16 @@ import { TestBed } from '@angular/core/testing';
 import { UrlTree, ActivatedRouteSnapshot, convertToParamMap } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
 import { gameGuard, replayGuard } from './game.guard';
+import { OpenTablesService } from '../services/open-tables.service';
+
+/** Whether the player has tables open from before, for the guard to send them back to. */
+let savedTables = false;
 
 describe('Game Guards', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
-      imports: [RouterTestingModule]
+      imports: [RouterTestingModule],
+      providers: [{ provide: OpenTablesService, useValue: { hasSaved: () => savedTables } }]
     });
   });
 
@@ -47,6 +52,18 @@ describe('Game Guards', () => {
 
       expect(result instanceof UrlTree).toBe(true);
       expect((result as UrlTree).toString()).toBe('/tables');
+    });
+
+    it('should let a player with tables open from before back to them', () => {
+      savedTables = true;
+      try {
+        const result = TestBed.runInInjectionContext(() =>
+          gameGuard(createRouteSnapshot(null), {} as never)
+        );
+        expect(result).toBe(true);
+      } finally {
+        savedTables = false;
+      }
     });
   });
 

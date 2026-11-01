@@ -103,6 +103,49 @@ class TablePresenceTest {
 
             assertThat(presence.isWatching(table.getId(), "alice")).isTrue();
         }
+
+        @Test
+        @DisplayName("counts at every table one socket has open at once")
+        void countsAtEveryTableOneSocketHasOpen() {
+            UUID secondTable = UUID.randomUUID();
+            presence.watch("session-alice", table.getId(), "alice");
+            presence.watch("session-alice", secondTable, "alice");
+
+            assertThat(presence.isWatching(table.getId(), "alice")).isTrue();
+            assertThat(presence.isWatching(secondTable, "alice")).isTrue();
+        }
+
+        @Test
+        @DisplayName("closing one table's tab leaves the socket's other tables open")
+        void closingOneTabLeavesTheOthers() {
+            UUID secondTable = UUID.randomUUID();
+            presence.watch("session-alice", table.getId(), "alice");
+            presence.watch("session-alice", secondTable, "alice");
+
+            presence.stopWatching("session-alice", table.getId());
+
+            assertThat(presence.isWatching(table.getId(), "alice")).isFalse();
+            assertThat(presence.isWatching(secondTable, "alice")).isTrue();
+
+            // The socket closing takes the rest with it.
+            presence.stopWatching("session-alice");
+            assertThat(presence.isWatching(secondTable, "alice")).isFalse();
+        }
+
+        @Test
+        @DisplayName("hearing from a socket keeps every table on it alive")
+        void hearingKeepsEveryTableAlive() {
+            UUID secondTable = UUID.randomUUID();
+            presence.watch("session-alice", table.getId(), "alice");
+            presence.watch("session-alice", secondTable, "alice");
+            presence.silenceForTesting("session-alice", java.time.Duration.ofMinutes(5));
+            assertThat(presence.isWatching(secondTable, "alice")).isFalse();
+
+            presence.heard("session-alice");
+
+            assertThat(presence.isWatching(table.getId(), "alice")).isTrue();
+            assertThat(presence.isWatching(secondTable, "alice")).isTrue();
+        }
     }
 
     @Nested
@@ -180,8 +223,11 @@ class TablePresenceTest {
         void stopsCountingTheSocketAsPresentAtTheTableItLeft() {
             UUID other = UUID.randomUUID();
 
+            // Opening another table is not leaving this one -- players keep several open --
+            // so moving is opening the new one and closing (unsubscribing) the old.
             presence.watch("session-alice", table.getId(), "alice");
             presence.watch("session-alice", other, "alice");
+            presence.stopWatching("session-alice", table.getId());
 
             assertThat(presence.isWatching(table.getId(), "alice")).isFalse();
             assertThat(presence.isWatching(other, "alice")).isTrue();

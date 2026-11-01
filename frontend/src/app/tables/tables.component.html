@@ -74,12 +74,8 @@
             placeholder="e.g. Addis High Roller" maxlength="50" />
         </div>
         <div class="field-group">
-          <label class="field-label" for="new-table-seats">Seats</label>
-          <select id="new-table-seats" [(ngModel)]="newTable.maxSeats">
-            @for (seats of seatOptions; track seats) {
-              <option [ngValue]="seats">{{ seats }}-handed</option>
-            }
-          </select>
+          <span class="field-label">Seats</span>
+          <span class="field-static">6-handed</span>
         </div>
         <div class="field-group">
           <label class="field-label" for="new-table-sb">Small blind</label>
@@ -91,7 +87,7 @@
         </div>
       </div>
       <button class="btn-primary" (click)="createTable()" data-cy="confirm-create-btn">
-        Create &amp; sit down
+        Create table
       </button>
     </section>
   }
@@ -134,22 +130,6 @@
         aria-label="Show empty tables" />
       <span class="switch"></span>
     </label>
-
-    <div class="buyin-control" data-cy="buyin-control">
-      <span class="buyin-label">Buy-in</span>
-      <div class="buyin-field">
-        <button type="button" class="buyin-step" (click)="buyIn = buyIn - 500"
-          [disabled]="buyIn <= 500" aria-label="Decrease buy-in">
-          <app-icon name="minus" [size]="14" />
-        </button>
-        <input type="number" [(ngModel)]="buyIn" min="1" step="100"
-          aria-label="Buy-in amount" data-cy="buyin-input" />
-        <button type="button" class="buyin-step" (click)="buyIn = buyIn + 500"
-          aria-label="Increase buy-in">
-          <app-icon name="plus" [size]="14" />
-        </button>
-      </div>
-    </div>
 
     @if (hasActiveFilters()) {
       <button class="btn-quiet btn-sm" (click)="clearFilters()" data-cy="clear-filters-btn">Clear</button>
@@ -263,14 +243,17 @@
               </td>
 
               <td class="col-action">
-                @if (isSeated(table)) {
+                @if (isOpen(table)) {
+                  <button class="btn-secondary btn-sm join-btn" (click)="openTable(table)"
+                    data-cy="open-table-btn">Show</button>
+                } @else if (isSeated(table)) {
                   <button class="btn-secondary btn-sm join-btn" (click)="openTable(table)"
                     data-cy="open-table-btn">Return</button>
                 } @else {
-                  <button class="btn-primary btn-sm join-btn"
-                    [disabled]="!table.joinable || busyTableId() === table.id"
-                    (click)="join(table)" data-cy="join-table-btn">
-                    {{ busyTableId() === table.id ? 'Joining…' : (table.joinable ? 'Join Table' : 'Full') }}
+                  <!-- Opens the table to watch; the seat and buy-in are chosen there. -->
+                  <button class="btn-primary btn-sm join-btn" (click)="openTable(table)"
+                    data-cy="join-table-btn">
+                    {{ table.joinable ? 'Open' : 'Watch' }}
                   </button>
                 }
 

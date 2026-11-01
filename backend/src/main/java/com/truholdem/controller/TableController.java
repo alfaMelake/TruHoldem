@@ -8,6 +8,7 @@ import com.truholdem.dto.TableSummaryDto;
 import com.truholdem.model.Game;
 import com.truholdem.service.GameAuthorizationService;
 import com.truholdem.service.PokerGameService;
+import com.truholdem.service.TableSeatingService;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -49,11 +50,14 @@ public class TableController {
 
     private final PokerGameService pokerGameService;
     private final GameAuthorizationService authorizationService;
+    private final TableSeatingService seatingService;
 
     public TableController(PokerGameService pokerGameService,
-                           GameAuthorizationService authorizationService) {
+                           GameAuthorizationService authorizationService,
+                           TableSeatingService seatingService) {
         this.pokerGameService = pokerGameService;
         this.authorizationService = authorizationService;
+        this.seatingService = seatingService;
     }
 
     @GetMapping
@@ -85,7 +89,9 @@ public class TableController {
     }
 
     @PostMapping("/{tableId}/join")
-    @Operation(summary = "Join a table", description = "Takes a free seat under your own account name. Joining mid-hand seats you for the next hand.")
+    @Operation(summary = "Join a table",
+            description = "Buys in for 40 to 100 big blinds and takes the seat asked for (or the first free one) "
+                    + "under your own account name. Joining mid-hand seats you for the next hand.")
     public ResponseEntity<GameViewDto> joinTable(@PathVariable UUID tableId,
                                           @Valid @RequestBody JoinTableRequest request) {
         UUID userId = authorizationService.getCurrentUserId()
@@ -93,7 +99,8 @@ public class TableController {
         String username = authorizationService.getCurrentUsername()
                 .orElseThrow(() -> new AccessDeniedException("You must be signed in to take a seat"));
 
-        Game table = pokerGameService.joinTable(tableId, username, request.getStartingChips(), userId);
+        Game table = seatingService.takeSeat(
+                tableId, username, request.getStartingChips(), userId, request.getSeatPosition());
         logger.info("{} joined table {}", username, tableId);
         return ResponseEntity.ok(viewFor(table));
     }
@@ -107,6 +114,10 @@ public class TableController {
 
     /** How much to refill a busted seat to. */
     public record RefillRequest(int amount) {
+    }
+
+    /** How many chips to add to a stack. */
+    public record TopUpRequest(int amount) {
     }
 
     /** True to sit out from the next hand, false to be dealt in again. */
@@ -125,6 +136,16 @@ public class TableController {
                                               @RequestBody RefillRequest request) {
         authorizationService.validatePlayerAction(tableId, playerId);
         return ResponseEntity.ok(viewFor(pokerGameService.refill(tableId, playerId, request.amount())));
+    }
+
+    @PostMapping("/{tableId}/top-up/{playerId}")
+    @Operation(summary = "Add chips to a stack",
+            description = "Adds chips to a stack that is not empty, up to 100 big blinds in all. During a hand "
+                    + "the player is in, the chips join the stack when the hand ends.")
+    public ResponseEntity<GameViewDto> topUp(@PathVariable UUID tableId, @PathVariable UUID playerId,
+                                             @RequestBody TopUpRequest request) {
+        authorizationService.validatePlayerAction(tableId, playerId);
+        return ResponseEntity.ok(viewFor(pokerGameService.topUp(tableId, playerId, request.amount())));
     }
 
     @PostMapping("/{tableId}/sit-out/{playerId}")

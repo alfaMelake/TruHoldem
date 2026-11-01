@@ -272,6 +272,89 @@ class TableExtrasTest {
     }
 
     @Nested
+    @DisplayName("Adding chips")
+    class AddingChips {
+
+        @Test
+        @DisplayName("between hands, puts the chips straight onto the stack")
+        void addsBetweenHands() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            seat(instant, table, "bob", bobUser);
+
+            instant.topUp(table.getId(), alice.getId(), 500);
+
+            assertThat(alice.getChips()).isEqualTo(1500);
+            assertThat(alice.getPendingTopUp()).isZero();
+        }
+
+        @Test
+        @DisplayName("keeps the stack within 100 big blinds, and leaves an empty stack to a refill")
+        void keepsTheStackInRange() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+
+            // 1000 chips at a 20 big blind: room for 1000 more.
+            assertThatThrownBy(() -> instant.topUp(table.getId(), alice.getId(), 1001))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("at most 1000");
+            assertThatThrownBy(() -> instant.topUp(table.getId(), alice.getId(), 0))
+                    .isInstanceOf(IllegalArgumentException.class);
+
+            instant.topUp(table.getId(), alice.getId(), 1000);
+            assertThatThrownBy(() -> instant.topUp(table.getId(), alice.getId(), 1))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("maximum");
+
+            bob.setChips(0);
+            assertThatThrownBy(() -> instant.topUp(table.getId(), bob.getId(), 100))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("refill");
+        }
+
+        @Test
+        @DisplayName("during a hand, holds the chips back until it ends")
+        void waitsForTheHandToEnd() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+            instant.startTableHand(table.getId());
+            int stackInHand = alice.getChips();
+
+            instant.topUp(table.getId(), alice.getId(), 300);
+
+            assertThat(alice.getChips()).isEqualTo(stackInHand);
+            assertThat(alice.getPendingTopUp()).isEqualTo(300);
+            assertThat(broadcastSeat(table, alice).pendingTopUp()).isEqualTo(300);
+
+            rig(table, alice, bob);
+            allInAndCall(instant, table);
+
+            assertThat(table.isFinished()).isTrue();
+            assertThat(alice.getPendingTopUp()).isZero();
+            // Alice won bob's stack too; the top-up only adds what still fits under 2000.
+            assertThat(alice.getChips()).isEqualTo(2000);
+        }
+
+        @Test
+        @DisplayName("keeps a player who added chips mid-hand and then lost it in the game")
+        void keepsAToppedUpLoserPlaying() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+            instant.startTableHand(table.getId());
+            instant.topUp(table.getId(), bob.getId(), 400);
+
+            rig(table, alice, bob);
+            allInAndCall(instant, table);
+
+            assertThat(bob.getChips()).isEqualTo(400);
+            assertThat(bob.getRefillDeadline()).isNull();
+        }
+    }
+
+    @Nested
     @DisplayName("Sitting out")
     class SittingOut {
 

@@ -107,6 +107,88 @@ class TableSeatingTest {
     }
 
     @Nested
+    @DisplayName("Buying in")
+    class BuyingIn {
+
+        @Test
+        @DisplayName("seats a player in the seat they picked, with the stack they chose")
+        void seatsInThePickedSeat() {
+            Game table = table();
+
+            pokerGameService.takeSeat(table.getId(), "alice", 1600, aliceUser, 4);
+
+            Player alice = table.getPlayers().get(0);
+            assertThat(alice.getSeatPosition()).isEqualTo(4);
+            assertThat(alice.getChips()).isEqualTo(1600);
+        }
+
+        @Test
+        @DisplayName("takes the first free seat when none is picked")
+        void takesTheFirstFreeSeat() {
+            Game table = table();
+            pokerGameService.takeSeat(table.getId(), "alice", 1000, aliceUser, 0);
+
+            pokerGameService.takeSeat(table.getId(), "bob", 1000, bobUser, null);
+
+            assertThat(table.getPlayers()).extracting(Player::getSeatPosition).containsExactlyInAnyOrder(0, 1);
+        }
+
+        @Test
+        @DisplayName("keeps a buy-in between 40 and 100 big blinds")
+        void keepsTheBuyInInRange() {
+            Game table = table();
+
+            assertThatThrownBy(() -> pokerGameService.takeSeat(table.getId(), "alice", 799, aliceUser, null))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("between 800 and 2000");
+            assertThatThrownBy(() -> pokerGameService.takeSeat(table.getId(), "alice", 2001, aliceUser, null))
+                    .isInstanceOf(IllegalArgumentException.class);
+
+            pokerGameService.takeSeat(table.getId(), "alice", 800, aliceUser, null);
+            pokerGameService.takeSeat(table.getId(), "bob", 2000, bobUser, null);
+            assertThat(table.getPlayers()).hasSize(2);
+        }
+
+        @Test
+        @DisplayName("refuses a seat that is taken, or that the table does not have")
+        void refusesATakenOrMissingSeat() {
+            Game table = table();
+            pokerGameService.takeSeat(table.getId(), "alice", 1000, aliceUser, 2);
+
+            assertThatThrownBy(() -> pokerGameService.takeSeat(table.getId(), "bob", 1000, bobUser, 2))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("taken");
+            assertThatThrownBy(() -> pokerGameService.takeSeat(table.getId(), "bob", 1000, bobUser, 6))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> pokerGameService.takeSeat(table.getId(), "bob", 1000, bobUser, -1))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
+        @DisplayName("refuses a second seat for a player already seated")
+        void refusesASecondSeat() {
+            Game table = table();
+            pokerGameService.takeSeat(table.getId(), "alice", 1000, aliceUser, 0);
+
+            assertThatThrownBy(() -> pokerGameService.takeSeat(table.getId(), "alice", 1000, aliceUser, 3))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("already seated");
+        }
+
+        @Test
+        @DisplayName("writes the table row on every seating, so simultaneous ones conflict")
+        void touchesTheTableRow() throws InterruptedException {
+            Game table = table();
+            java.time.Instant before = table.getUpdatedAt();
+            Thread.sleep(2);
+
+            pokerGameService.takeSeat(table.getId(), "alice", 1000, aliceUser, 1);
+
+            assertThat(table.getUpdatedAt()).isNotNull().isNotEqualTo(before);
+        }
+    }
+
+    @Nested
     @DisplayName("Dealing")
     class Dealing {
 

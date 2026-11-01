@@ -10,10 +10,11 @@ export const routes: Routes = [
   },
 
   {
+    // Every table the player has open, one tab each.
     path: 'game',
     loadComponent: () =>
-      import('./game-table/game-table.component').then(
-        (m) => m.GameTableComponent
+      import('./game-table/multi-table/multi-table.component').then(
+        (m) => m.MultiTableComponent
       ),
     canActivate: [gameGuard],
     title: 'Game Table - TruHoldem',

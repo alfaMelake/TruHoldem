@@ -1,5 +1,6 @@
 import { CanActivateFn, Router } from '@angular/router';
 import { inject } from '@angular/core';
+import { OpenTablesService } from '../services/open-tables.service';
 
 /**
  * A game is always a seat at a server-side table, so the route needs to say which one.
@@ -11,7 +12,8 @@ import { inject } from '@angular/core';
 export const gameGuard: CanActivateFn = (route) => {
   const router = inject(Router);
 
-  if (route.queryParamMap.get('tableId')) {
+  // A table to open, or tables this player already had open to come back to.
+  if (route.queryParamMap.get('tableId') || inject(OpenTablesService).hasSaved()) {
     return true;
   }
 

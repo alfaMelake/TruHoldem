@@ -273,73 +273,6 @@
   outline-offset: 2px;
 }
 
-// --------------------------------------------------------------- buy-in --
-.buyin-control {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--border-subtle);
-}
-
-.buyin-label {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.buyin-field {
-  display: flex;
-  align-items: center;
-  background: var(--bg-inset);
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-
-  &:focus-within {
-    border-color: var(--accent);
-  }
-
-  input {
-    width: 84px;
-    min-height: 32px;
-    padding: 0 var(--space-1);
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    text-align: center;
-    font-weight: var(--weight-semibold);
-
-    &:focus {
-      box-shadow: none;
-    }
-  }
-}
-
-.buyin-step {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 32px;
-  background: transparent;
-  border: 0;
-  color: var(--text-secondary);
-  cursor: pointer;
-
-  &:hover:not(:disabled) {
-    background: var(--fill-muted);
-    color: var(--text-primary);
-  }
-
-  &:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
-}
-
 // ----------------------------------------------------------- table list --
 .table-wrap {
   background: var(--bg-surface);
@@ -531,14 +464,6 @@
 }
 
 // ------------------------------------------------------------ responsive --
-@media (width <= 1100px) {
-  .buyin-control {
-    margin-left: 0;
-    padding-left: 0;
-    border-left: 0;
-  }
-}
-
 // Below this the seven columns stop fitting, so each table becomes a stacked
 // record with its values labelled. The same rows, not a different screen.
 @media (width <= 860px) {
@@ -676,8 +601,16 @@
     gap: var(--space-2);
   }
 
-  .filter-select,
-  .buyin-control {
+  .filter-select {
     flex: 1 1 140px;
   }
+}
+
+// A fixed property shown in the create form where a field would be, e.g. the seat count.
+.field-static {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
 }

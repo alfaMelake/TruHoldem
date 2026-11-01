@@ -58,9 +58,16 @@ public class PokerGameService {
     private final GameMetricsService metricsService;
     private final TablePresenceService presenceService;
 
-    /** A refill, like a buy-in, is between 20 and 100 big blinds. */
-    static final int MIN_REFILL_BIG_BLINDS = 20;
-    static final int MAX_REFILL_BIG_BLINDS = 100;
+    /** A cash buy-in is between 40 and 100 big blinds. */
+    public static final int MIN_BUY_IN_BIG_BLINDS = 40;
+    public static final int MAX_BUY_IN_BIG_BLINDS = 100;
+
+    /** A refill is a buy-in, so it has the same range. */
+    static final int MIN_REFILL_BIG_BLINDS = MIN_BUY_IN_BIG_BLINDS;
+    static final int MAX_REFILL_BIG_BLINDS = MAX_BUY_IN_BIG_BLINDS;
+
+    /** The most seats a cash table can have. Tournament tables have their own limit. */
+    public static final int MAX_CASH_SEATS = 6;
 
     /** How long a seat has to act. The same figure the table clock enforces. */
     private final int turnSeconds;
@@ -340,8 +347,42 @@ public class PokerGameService {
      */
     @CacheEvict(value = "games", key = "#gameId")
     public Game joinTable(UUID gameId, String playerName, int startingChips, UUID userId) {
-        Game game = findGameById(gameId);
+        return seatPlayer(findGameById(gameId), playerName, startingChips, userId, null);
+    }
 
+    /**
+     * A cash player buying in, from the table: the stack they chose, in the seat they
+     * picked (or the first free one when they did not pick).
+     *
+     * <p>This is the door players come through, so the cash-game rules live here rather
+     * than in {@link #joinTable}: a buy-in is between {@value #MIN_BUY_IN_BIG_BLINDS} and
+     * {@value #MAX_BUY_IN_BIG_BLINDS} big blinds, and a seat asked for has to exist and be
+     * free. Seating writes the table row too, so its version moves: of two players
+     * reaching for the same seat at the same moment, the second one's write is refused
+     * rather than both being seated in it.
+     *
+     * @param seatPosition the seat asked for, or null for any free one
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game takeSeat(UUID gameId, String playerName, int buyIn, UUID userId, Integer seatPosition) {
+        Game game = findGameById(gameId);
+        rejectTournamentTable(game, "Tournament seats are assigned by the tournament");
+
+        int min = game.getBigBlind() * MIN_BUY_IN_BIG_BLINDS;
+        int max = game.getBigBlind() * MAX_BUY_IN_BIG_BLINDS;
+        if (buyIn < min || buyIn > max) {
+            throw new IllegalArgumentException("Buy-in must be between " + min + " and " + max
+                    + " (" + MIN_BUY_IN_BIG_BLINDS + " to " + MAX_BUY_IN_BIG_BLINDS + " big blinds)");
+        }
+        if (seatPosition != null && (seatPosition < 0 || seatPosition >= game.getMaxSeats())) {
+            throw new IllegalArgumentException("This table has no seat " + (seatPosition + 1));
+        }
+
+        return seatPlayer(game, playerName, buyIn, userId, seatPosition);
+    }
+
+    private Game seatPlayer(Game game, String playerName, int startingChips, UUID userId, Integer requestedSeat) {
+        UUID gameId = game.getId();
         rejectTournamentTable(game, "Tournament seats are assigned by the tournament");
         if (game.getTableStatus() == TableStatus.CLOSED) {
             throw new IllegalStateException("This table is closed");
@@ -383,14 +424,27 @@ public class PokerGameService {
             throw new IllegalStateException("A player called '" + trimmedName + "' is already at this table");
         }
 
-        int seat = game.findFreeSeat()
-                .orElseThrow(() -> new IllegalStateException("This table is full"));
+        int seat;
+        if (requestedSeat != null) {
+            boolean taken = game.getPlayers().stream().anyMatch(p -> p.getSeatPosition() == requestedSeat);
+            if (taken) {
+                throw new IllegalStateException("Seat " + (requestedSeat + 1) + " has just been taken. Pick another seat.");
+            }
+            seat = requestedSeat;
+        } else {
+            seat = game.findFreeSeat()
+                    .orElseThrow(() -> new IllegalStateException("This table is full"));
+        }
 
         Player player = new Player(trimmedName, startingChips);
         player.setSeatPosition(seat);
         player.setUserId(userId);
         player.setAvatarUrl(avatarFor(userId));
         game.addPlayer(player);
+        // The seat list lives on the player rows, so taking a seat would not otherwise
+        // touch the table row or its version. Touching it is what makes two players
+        // seated in the same seat at the same moment a conflict rather than a double booking.
+        game.markSeatingChanged();
 
         // A player arriving mid-hand watches the rest of it from their seat and is dealt
         // in from the next hand. `folded` is how the engine skips them; `sittingOut` is
@@ -496,7 +550,9 @@ public class PokerGameService {
      * see them in. They buy in again, because the stack they left with went with them.
      */
     private Game reclaimSeat(Game game, Player seat, int startingChips) {
+        game.markSeatingChanged();
         seat.setLeaving(false);
+        seat.setPendingTopUp(0);
         seat.setAway(false);
         seat.setRefillDeadline(null);
         seat.setAvatarUrl(avatarFor(seat.getUserId()));
@@ -1423,6 +1479,19 @@ public class PokerGameService {
             game.setTableStatus(TableStatus.WAITING);
         }
 
+        // Chips added during the hand join their stacks now that it is over -- before
+        // busted stacks are counted, so a player who topped up and then lost the hand
+        // plays on with what they added. Never past the table maximum: a stack that won
+        // big in the meantime takes only what still fits.
+        int maxStack = game.getBigBlind() * MAX_BUY_IN_BIG_BLINDS;
+        for (Player p : game.getPlayers()) {
+            if (p.getPendingTopUp() > 0) {
+                int fits = Math.max(0, maxStack - p.getChips());
+                p.setChips(p.getChips() + Math.min(p.getPendingTopUp(), fits));
+                p.setPendingTopUp(0);
+            }
+        }
+
         // Nobody is being asked to act between hands. Leaving the last turn's deadline
         // on the table is what had a timer draining away over the winner's seat while
         // the result was being shown.
@@ -1662,6 +1731,55 @@ public class PokerGameService {
         presenceService.touch(gameId, playerId);
         notificationService.broadcastGameUpdate(saved);
         logger.info("{} refilled to {} at table {}", player.getName(), amount, gameId);
+        return saved;
+    }
+
+    /**
+     * Adds chips to a stack that is not empty, up to the table maximum of
+     * {@value #MAX_BUY_IN_BIG_BLINDS} big blinds. An empty stack is refilled instead
+     * ({@link #refill}), as a new buy-in.
+     *
+     * <p>Between hands the chips go straight onto the stack. During a hand the player is
+     * in, they wait for it to end: chips cannot join a stack mid-hand, where they would
+     * change what an all-in is worth. Either way the stack and anything already waiting
+     * may not come to more than the maximum.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game topUp(UUID gameId, UUID playerId, int amount) {
+        Game game = findGameById(gameId);
+        rejectTournamentTable(game, "Chips cannot be added at a tournament table");
+        Player player = findPlayerInGame(game, playerId);
+
+        if (player.isLeaving()) {
+            throw new IllegalStateException("This seat has been given up");
+        }
+        if (player.getChips() <= 0) {
+            throw new IllegalStateException("Your stack is empty: refill it instead");
+        }
+        if (amount <= 0) {
+            throw new IllegalArgumentException("Add at least one chip");
+        }
+        int room = game.getBigBlind() * MAX_BUY_IN_BIG_BLINDS - player.getChips() - player.getPendingTopUp();
+        if (room <= 0) {
+            throw new IllegalStateException("Your stack is already at the table maximum of "
+                    + MAX_BUY_IN_BIG_BLINDS + " big blinds");
+        }
+        if (amount > room) {
+            throw new IllegalArgumentException("You can add at most " + room + " chips");
+        }
+
+        boolean inLiveHand = game.getTableStatus() == TableStatus.RUNNING && !game.isFinished()
+                && !player.isSittingOut();
+        if (inLiveHand) {
+            player.setPendingTopUp(player.getPendingTopUp() + amount);
+        } else {
+            player.setChips(player.getChips() + amount);
+        }
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        logger.info("{} added {} chips at table {}{}", player.getName(), amount, gameId,
+                inLiveHand ? " (after this hand)" : "");
         return saved;
     }
 

@@ -259,16 +259,60 @@ describe('WebSocketService', () => {
       expect(errors.length).toBe(1);
     }));
 
-    it('should drop both subscriptions when moving to another table', () => {
+    // Several tables can be open at once, each followed on its own.
+    it('should keep following the first table when a second one is opened', () => {
       const client = connect();
       service.subscribeToGame(GAME_ID);
 
       service.subscribeToGame('game-456');
 
-      expect(client.unsubscribes.get(PUBLIC_TOPIC)).toHaveBeenCalled();
-      expect(client.unsubscribes.get(PRIVATE_QUEUE)).toHaveBeenCalled();
-      expect(service.getCurrentGameId()).toBe('game-456');
+      expect(client.unsubscribes.get(PUBLIC_TOPIC)).not.toHaveBeenCalled();
+      expect(client.unsubscribes.get(PRIVATE_QUEUE)).not.toHaveBeenCalled();
+      expect(client.handlers.has('/topic/game/game-456')).toBe(true);
+      expect(service.followedTables()).toEqual([GAME_ID, 'game-456']);
     });
+
+    it('should replace a table\'s feed when it subscribes again, so nothing arrives twice', () => {
+      const client = connect();
+      service.subscribeToGame(GAME_ID);
+      const firstUnsubscribe = client.unsubscribes.get(PUBLIC_TOPIC);
+
+      service.subscribeToGame(GAME_ID);
+
+      expect(firstUnsubscribe).toHaveBeenCalledTimes(1);
+      expect(client.subscribe.mock.calls.filter(([d]) => d === PUBLIC_TOPIC).length).toBe(2);
+      expect(service.followedTables()).toEqual([GAME_ID]);
+    });
+
+    it('should stop following one table and leave the others alone', () => {
+      const client = connect();
+      service.subscribeToGame(GAME_ID);
+      service.subscribeToGame('game-456');
+
+      service.unsubscribeFromGame(GAME_ID);
+
+      expect(client.unsubscribes.get(PUBLIC_TOPIC)).toHaveBeenCalled();
+      expect(client.unsubscribes.get('/topic/game/game-456')).not.toHaveBeenCalled();
+      expect(service.followedTables()).toEqual(['game-456']);
+    });
+
+    it('should name the table on every message, and number each table\'s events apart', fakeAsync(() => {
+      const client = connect();
+      service.subscribeToGame(GAME_ID);
+      service.subscribeToGame('game-456');
+
+      const received: GameUpdateMessage[] = [];
+      service.gameUpdates$.subscribe(u => received.push(u));
+
+      client.deliver(PUBLIC_TOPIC, { type: 'GAME_STATE', message: 'a', sequenceNumber: 9 });
+      // A lower number from another table is that table's own sequence, not a stale event.
+      client.deliver('/topic/game/game-456', { type: 'GAME_STATE', message: 'b', sequenceNumber: 1 });
+      // A repeat from the first table is.
+      client.deliver(PUBLIC_TOPIC, { type: 'GAME_STATE', message: 'c', sequenceNumber: 9 });
+      tick();
+
+      expect(received.map(u => [u.tableId, u.message])).toEqual([[GAME_ID, 'a'], ['game-456', 'b']]);
+    }));
 
     it('should clear the current game on unsubscribe', () => {
       connect();

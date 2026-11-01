@@ -126,6 +126,14 @@ public class Player implements Persistable<UUID> {
     @Column(name = "shown_cards", columnDefinition = "integer not null default 0")
     private int shownCards;
 
+    /**
+     * Chips the player has added to a stack that is in a hand being played. They are
+     * not in play in that hand -- adding chips mid-hand would change what an all-in is
+     * worth -- and join the stack when the hand ends.
+     */
+    @Column(name = "pending_top_up", columnDefinition = "integer not null default 0")
+    private int pendingTopUp;
+
     /** The owning account's picture, copied on when the seat is taken. */
     @Column(name = "avatar_url")
     private String avatarUrl;
@@ -355,6 +363,14 @@ public class Player implements Persistable<UUID> {
 
     public int getShownCards() {
         return shownCards;
+    }
+
+    public int getPendingTopUp() {
+        return pendingTopUp;
+    }
+
+    public void setPendingTopUp(int pendingTopUp) {
+        this.pendingTopUp = pendingTopUp;
     }
 
     public void setShownCards(int shownCards) {

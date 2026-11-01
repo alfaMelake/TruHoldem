@@ -22,5 +22,6 @@
     <include file="db/changelog/15-playable-tournaments.xml"/>
     <include file="db/changelog/16-table-ui-features.xml"/>
     <include file="db/changelog/17-table-chat.xml"/>
+    <include file="db/changelog/18-pending-top-up.xml"/>
 
 </databaseChangeLog>

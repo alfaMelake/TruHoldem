@@ -38,6 +38,9 @@ export class Game {
 	 * has many recipients and so cannot name any one of them.
 	 */
 	viewerPlayerId?: string;
+
+	/** How many seats the table has; every one of them is drawn, empty or not. */
+	maxSeats?: number;
 	
 	
 	isFinished?: boolean;

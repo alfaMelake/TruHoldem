@@ -236,6 +236,7 @@ public record GameViewDto(
                 shownCards,
                 player.isAway(),
                 refillSecondsRemaining,
+                player.getPendingTopUp(),
                 player.getAvatarUrl());
     }
 }

@@ -33,7 +33,10 @@ export interface CreateTableRequest {
  * username, which is also what your private card messages are addressed to.
  */
 export interface JoinTableRequest {
+  /** The buy-in: 40 to 100 big blinds, checked by the server. */
   startingChips: number;
+  /** The seat picked, counted from 0; omitted for the first free one. */
+  seatPosition?: number | null;
 }
 
 /**
@@ -65,9 +68,13 @@ export class TableService {
     return this.http.delete(`${this.API_URL}/${tableId}`);
   }
 
-  /** Takes a free seat. Joining a table mid-hand seats you for the next hand. */
-  joinTable(tableId: string, request: JoinTableRequest): Observable<unknown> {
-    return this.http.post(`${this.API_URL}/${tableId}/join`, request);
+  /**
+   * Buys in and takes a seat -- the one asked for, or the first free one. Joining a
+   * table mid-hand seats you for the next hand. Answers with the table as the new seat
+   * sees it, hole cards and all.
+   */
+  joinTable(tableId: string, request: JoinTableRequest): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/join`, request);
   }
 
   leaveTable(tableId: string, playerId: string): Observable<unknown> {
@@ -89,6 +96,14 @@ export class TableService {
   /** Buys a busted seat back in. The server holds it for five minutes, then gives it up. */
   refill(tableId: string, playerId: string, amount: number): Observable<Game> {
     return this.http.post<Game>(`${this.API_URL}/${tableId}/refill/${playerId}`, { amount });
+  }
+
+  /**
+   * Adds chips to a stack that is not empty, up to 100 big blinds in all. During a hand
+   * the player is in, the chips join the stack when it ends.
+   */
+  topUp(tableId: string, playerId: string, amount: number): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/top-up/${playerId}`, { amount });
   }
 
   /** Sits out from the next hand (`away`), or comes back. */

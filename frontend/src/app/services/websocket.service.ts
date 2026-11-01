@@ -25,6 +25,11 @@ export enum ConnectionState {
 }
 
 export interface GameUpdateMessage {
+  /**
+   * The table the message came from: the feed it arrived on, stamped by this service.
+   * Several tables can be open at once, and every message names its own.
+   */
+  tableId?: string;
   type: string;
   /**
    * The backend's WebSocketGameUpdateMessage record names this field `game`.
@@ -69,6 +74,17 @@ export interface GameStateSnapshot {
 
 
 
+/** One open table's feed: its two subscriptions and where its event sequence has got to. */
+interface TableFeed {
+  gameId: string;
+  /** The table's shared topic, which every watcher receives. */
+  shared: StompSubscription | null;
+  /** The player's own queue for this table, which carries their hole cards. */
+  own: StompSubscription | null;
+  lastSequence: number;
+  lastPhase: string | null;
+}
+
 const RECONNECT_CONFIG = {
   INITIAL_DELAY_MS: 1000,      
   MAX_DELAY_MS: 30000,         
@@ -91,9 +107,13 @@ export class WebSocketService {
   
   
   private stompClient: Client | null = null;
-  private gameSubscription: StompSubscription | null = null;
-  /** The player's own view of the table, which nobody else receives. */
-  private privateGameSubscription: StompSubscription | null = null;
+
+  /**
+   * One feed per open table -- a player can have several open at once -- each with its
+   * shared topic, its private queue (where the player's own cards arrive), and its own
+   * place in that table's event sequence.
+   */
+  private readonly tableFeeds = new Map<string, TableFeed>();
   private userQueueSubscription: StompSubscription | null = null;
   private stateRecoverySubscription: StompSubscription | null = null;
 
@@ -295,15 +315,23 @@ export class WebSocketService {
     this.attachTournamentSubscription();
 
     
-    const gameId = this.currentGameId();
-    if (gameId && this.disconnectedAt) {
-      this.requestStateRecovery(gameId);
+    if (this.disconnectedAt) {
+      for (const gameId of this.tableFeeds.keys()) {
+        this.requestStateRecovery(gameId);
+      }
     }
   }
 
   private onDisconnected(): void {
     console.log('[WebSocket] Connection lost');
-    
+    // The subscriptions went with the connection; the tables re-subscribe when it is back.
+    for (const feed of this.tableFeeds.values()) {
+      feed.shared = null;
+      feed.own = null;
+    }
+    this.userQueueSubscription = null;
+    this.stateRecoverySubscription = null;
+
     this.disconnectedAt = new Date();
     this.connectionStatusSubject.next(false);
     
@@ -378,45 +406,56 @@ export class WebSocketService {
   
 
   
+  /**
+   * Follows one table, alongside any others already followed. Following a table that is
+   * already followed replaces its feed rather than adding a second one, so a table that
+   * re-subscribes after a reconnect never receives each message twice.
+   */
   subscribeToGame(gameId: string): void {
     if (this.connectionState() !== ConnectionState.CONNECTED || !this.stompClient) {
       console.warn('[WebSocket] Cannot subscribe: Not connected');
       return;
     }
 
-    
-    const currentGame = this.currentGameId();
-    if (currentGame && currentGame !== gameId) {
-      this.unsubscribeFromGame();
+    const existing = this.tableFeeds.get(gameId);
+    if (existing) {
+      this.detachFeed(existing);
     }
-
+    const feed: TableFeed = existing ?? { gameId, shared: null, own: null, lastSequence: 0, lastPhase: null };
+    this.tableFeeds.set(gameId, feed);
     this.currentGameId.set(gameId);
     console.log(`[WebSocket] Subscribing to game: ${gameId}`);
 
-    
-    this.gameSubscription = this.stompClient.subscribe(
+    feed.shared = this.stompClient.subscribe(
       `/topic/game/${gameId}`,
-      (message: { body: string }) => this.handleGameUpdate(message)
+      (message: { body: string }) => this.handleGameUpdate(feed, message)
     );
 
     // The server addresses one of these to each seated player. It is where our own two
     // cards arrive -- the shared topic above never carries them, for anyone.
-    this.privateGameSubscription = this.stompClient.subscribe(
+    feed.own = this.stompClient.subscribe(
       `/user/queue/game/${gameId}`,
-      (message: { body: string }) => this.handlePrivateGameUpdate(message)
+      (message: { body: string }) => this.handlePrivateGameUpdate(feed, message)
     );
 
-    
-    this.userQueueSubscription = this.stompClient.subscribe(
-      '/user/queue/messages',
-      (message: { body: string }) => this.handleUserMessage(message)
-    );
+    // The account-wide queues serve every table, so they are subscribed once.
+    if (!this.userQueueSubscription) {
+      this.userQueueSubscription = this.stompClient.subscribe(
+        '/user/queue/messages',
+        (message: { body: string }) => this.handleUserMessage(message)
+      );
+    }
+    if (!this.stateRecoverySubscription) {
+      this.stateRecoverySubscription = this.stompClient.subscribe(
+        '/user/queue/state',
+        (message: { body: string }) => this.handleStateRecovery(message)
+      );
+    }
+  }
 
-    
-    this.stateRecoverySubscription = this.stompClient.subscribe(
-      '/user/queue/state',
-      (message: { body: string }) => this.handleStateRecovery(message)
-    );
+  /** The tables currently followed. */
+  followedTables(): string[] {
+    return [...this.tableFeeds.keys()];
   }
 
   
@@ -476,23 +515,45 @@ export class WebSocketService {
     }
   }
 
-  unsubscribeFromGame(): void {
-    this.cleanupSubscriptions();
-    this.currentGameId.set(null);
-    this.lastEventSequence.set(0);
-    this.lastKnownPhase = null;
-    console.log('[WebSocket] Unsubscribed from game');
+  /**
+   * Stops following one table, leaving the others open; with no table named, stops
+   * following every table.
+   */
+  unsubscribeFromGame(gameId?: string): void {
+    const feeds = gameId === undefined
+      ? [...this.tableFeeds.values()]
+      : [this.tableFeeds.get(gameId)].filter((f): f is TableFeed => !!f);
+    for (const feed of feeds) {
+      this.detachFeed(feed);
+      this.tableFeeds.delete(feed.gameId);
+    }
+    if (this.tableFeeds.size === 0) {
+      this.detachAccountQueues();
+      this.currentGameId.set(null);
+      this.lastEventSequence.set(0);
+      this.lastKnownPhase = null;
+    } else if (gameId !== undefined && this.currentGameId() === gameId) {
+      this.currentGameId.set([...this.tableFeeds.keys()].at(-1) ?? null);
+    }
+    console.log('[WebSocket] Unsubscribed from game', gameId ?? '(all)');
+  }
+
+  private detachFeed(feed: TableFeed): void {
+    for (const subscription of [feed.shared, feed.own]) {
+      try { subscription?.unsubscribe(); } catch { /* the connection it belonged to may be gone */ }
+    }
+    feed.shared = null;
+    feed.own = null;
   }
 
   private cleanupSubscriptions(): void {
-    if (this.gameSubscription) {
-      try { this.gameSubscription.unsubscribe(); } catch { /* ignore unsubscribe errors */ }
-      this.gameSubscription = null;
+    for (const feed of this.tableFeeds.values()) {
+      this.detachFeed(feed);
     }
-    if (this.privateGameSubscription) {
-      try { this.privateGameSubscription.unsubscribe(); } catch { /* ignore unsubscribe errors */ }
-      this.privateGameSubscription = null;
-    }
+    this.detachAccountQueues();
+  }
+
+  private detachAccountQueues(): void {
     if (this.userQueueSubscription) {
       try { this.userQueueSubscription.unsubscribe(); } catch { /* ignore unsubscribe errors */ }
       this.userQueueSubscription = null;
@@ -507,27 +568,28 @@ export class WebSocketService {
   
   
 
-  private handleGameUpdate(message: { body: string }): void {
+  private handleGameUpdate(feed: TableFeed, message: { body: string }): void {
     try {
       const gameUpdate: GameUpdateMessage = JSON.parse(message.body);
+      gameUpdate.tableId = feed.gameId;
 
       // The wire format calls it `game`; normalise before anything reads it.
       if (!gameUpdate.gameState && gameUpdate.game) {
         gameUpdate.gameState = gameUpdate.game;
       }
 
-
+      // Each table numbers its own events: one table's sequence says nothing about another's.
       if (gameUpdate.sequenceNumber !== undefined) {
-        const lastSequence = this.lastEventSequence();
-        if (lastSequence > 0 && gameUpdate.sequenceNumber <= lastSequence) {
-          console.warn('[WebSocket] Ignoring out-of-order event:', gameUpdate.sequenceNumber, '<=', lastSequence);
+        if (feed.lastSequence > 0 && gameUpdate.sequenceNumber <= feed.lastSequence) {
+          console.warn('[WebSocket] Ignoring out-of-order event:', gameUpdate.sequenceNumber, '<=', feed.lastSequence);
           return;
         }
+        feed.lastSequence = gameUpdate.sequenceNumber;
         this.lastEventSequence.set(gameUpdate.sequenceNumber);
       }
 
-
       if (gameUpdate.gameState?.phase) {
+        feed.lastPhase = gameUpdate.gameState.phase;
         this.lastKnownPhase = gameUpdate.gameState.phase;
       }
 
@@ -545,15 +607,17 @@ export class WebSocketService {
    * are numbered on their own destination, and dropping one would leave the player
    * looking at a hand whose cards never arrived.
    */
-  private handlePrivateGameUpdate(message: { body: string }): void {
+  private handlePrivateGameUpdate(feed: TableFeed, message: { body: string }): void {
     try {
       const update: GameUpdateMessage = JSON.parse(message.body);
+      update.tableId = feed.gameId;
 
       if (!update.gameState && update.game) {
         update.gameState = update.game;
       }
 
       if (update.gameState?.phase) {
+        feed.lastPhase = update.gameState.phase;
         this.lastKnownPhase = update.gameState.phase;
       }
 
@@ -583,8 +647,9 @@ export class WebSocketService {
         this.lastEventSequence.set(snapshot.lastEventSequence);
         
         
+        const tableId = snapshot.game?.id;
         for (const event of snapshot.missedEvents) {
-          this.gameUpdatesSubject.next(event);
+          this.gameUpdatesSubject.next({ ...event, tableId: event.tableId ?? tableId });
         }
         
         
@@ -614,10 +679,11 @@ export class WebSocketService {
       return;
     }
 
+    const feed = this.tableFeeds.get(gameId);
     const request: ReconnectRequest = {
       gameId: gameId,
-      lastEventSequence: this.lastEventSequence(),
-      lastKnownPhase: this.lastKnownPhase,
+      lastEventSequence: feed?.lastSequence ?? this.lastEventSequence(),
+      lastKnownPhase: feed?.lastPhase ?? this.lastKnownPhase,
       disconnectedAt: this.disconnectedAt?.toISOString() || new Date().toISOString()
     };
 

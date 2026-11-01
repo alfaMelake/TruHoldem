@@ -135,6 +135,27 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
     }
 
+    /**
+     * Two requests changed the same table at the same moment -- two players taking the
+     * same seat, typically -- and this one lost. Nothing of it was applied, so it is safe
+     * to try again against the table as it now stands.
+     */
+    @ExceptionHandler(org.springframework.orm.ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleConcurrentUpdate(
+            org.springframework.orm.ObjectOptimisticLockingFailureException ex, WebRequest request) {
+        logger.info("Concurrent update refused: {}", ex.getMessage());
+
+        ErrorResponse error = new ErrorResponse(
+            HttpStatus.CONFLICT.value(),
+            "Conflict",
+            "The table changed at the same moment. Please try again.",
+            getPath(request),
+            getCorrelationId()
+        );
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
+
     @ExceptionHandler(ChatRateLimitedException.class)
     public ResponseEntity<ErrorResponse> handleChatRateLimited(
             ChatRateLimitedException ex, WebRequest request) {

@@ -53,7 +53,7 @@ public class Tournament {
 
     public static final int DEFAULT_SEATS_PER_TABLE = 9;
     public static final int MIN_SEATS_PER_TABLE = 2;
-    public static final int MAX_SEATS_PER_TABLE = 10;
+    public static final int MAX_SEATS_PER_TABLE = 9;
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
