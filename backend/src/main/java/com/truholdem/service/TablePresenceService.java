@@ -74,8 +74,12 @@ public class TablePresenceService {
     /** Last HTTP check-in per seat, keyed by table and seat. */
     private final Map<UUID, Map<UUID, Instant>> lastSeenByTable = new ConcurrentHashMap<>();
 
-    /** Which table each live WebSocket session is watching, as whom, and when last heard. */
-    private final Map<String, Watcher> watchersBySession = new ConcurrentHashMap<>();
+    /**
+     * The tables each live WebSocket session is watching, as whom, and when last heard.
+     * One session can watch several: a player can have several tables open at once, all
+     * on the one socket.
+     */
+    private final Map<String, Map<UUID, Watcher>> watchersBySession = new ConcurrentHashMap<>();
 
     /**
      * One open table page: a STOMP session, the table it is watching, whose it is, and
@@ -96,15 +100,18 @@ public class TablePresenceService {
     // WebSocket presence -- the signal that leads
     // ------------------------------------------------------------------
 
-    /** Records that a socket has opened a table and is watching it. */
+    /**
+     * Records that a socket has opened a table and is watching it, alongside any other
+     * tables it already has open.
+     */
     public void watch(String sessionId, UUID tableId, String username) {
         if (sessionId == null || tableId == null || username == null) {
             return;
         }
 
-        // One socket watches one table; moving to another table replaces the old entry
-        // rather than leaving this session counted as present at a table it has left.
-        watchersBySession.put(sessionId, new Watcher(tableId, username, Instant.now()));
+        watchersBySession
+                .computeIfAbsent(sessionId, id -> new ConcurrentHashMap<>())
+                .put(tableId, new Watcher(tableId, username, Instant.now()));
         logger.debug("{} is watching table {} on session {}", username, tableId, sessionId);
     }
 
@@ -119,7 +126,10 @@ public class TablePresenceService {
         if (sessionId == null) {
             return;
         }
-        watchersBySession.computeIfPresent(sessionId, (id, watcher) -> watcher.heardNow());
+        Map<UUID, Watcher> watchers = watchersBySession.get(sessionId);
+        if (watchers != null) {
+            watchers.replaceAll((table, watcher) -> watcher.heardNow());
+        }
     }
 
     /**
@@ -127,16 +137,34 @@ public class TablePresenceService {
      * silent without waiting out the real grace period.
      */
     void silenceForTesting(String sessionId, Duration silence) {
-        watchersBySession.computeIfPresent(sessionId, (id, watcher) ->
-                new Watcher(watcher.tableId(), watcher.username(), Instant.now().minus(silence)));
+        Map<UUID, Watcher> watchers = watchersBySession.get(sessionId);
+        if (watchers != null) {
+            watchers.replaceAll((table, watcher) ->
+                    new Watcher(watcher.tableId(), watcher.username(), Instant.now().minus(silence)));
+        }
     }
 
-    /** Forgets a socket, whether it closed or merely unsubscribed. */
+    /** Forgets a socket and every table it was watching: it has closed. */
     public void stopWatching(String sessionId) {
-        Watcher watcher = watchersBySession.remove(sessionId);
-        if (watcher != null) {
-            logger.debug("Session {} stopped watching table {}", sessionId, watcher.tableId());
+        Map<UUID, Watcher> watchers = watchersBySession.remove(sessionId);
+        if (watchers != null) {
+            logger.debug("Session {} stopped watching tables {}", sessionId, watchers.keySet());
         }
+    }
+
+    /**
+     * Forgets one table a socket was watching -- the player closed that table's tab --
+     * leaving any others it still has open.
+     */
+    public void stopWatching(String sessionId, UUID tableId) {
+        if (sessionId == null || tableId == null) {
+            return;
+        }
+        watchersBySession.computeIfPresent(sessionId, (id, watchers) -> {
+            watchers.remove(tableId);
+            return watchers.isEmpty() ? null : watchers;
+        });
+        logger.debug("Session {} stopped watching table {}", sessionId, tableId);
     }
 
     /**
@@ -149,7 +177,8 @@ public class TablePresenceService {
     public boolean isWatching(UUID tableId, String username) {
         Instant now = Instant.now();
         return watchersBySession.values().stream()
-                .anyMatch(w -> w.tableId().equals(tableId)
+                .map(watchers -> watchers.get(tableId))
+                .anyMatch(w -> w != null
                         && w.username().equals(username)
                         && w.isAudible(now));
     }
@@ -195,6 +224,7 @@ public class TablePresenceService {
     /** Drops everything remembered about a table. */
     public void forgetTable(UUID tableId) {
         lastSeenByTable.remove(tableId);
-        watchersBySession.values().removeIf(w -> w.tableId().equals(tableId));
+        watchersBySession.values().forEach(watchers -> watchers.remove(tableId));
+        watchersBySession.values().removeIf(Map::isEmpty);
     }
 }

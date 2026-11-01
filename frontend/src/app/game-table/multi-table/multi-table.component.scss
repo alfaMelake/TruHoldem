@@ -1,0 +1,462 @@
+// The multi-table page: one header for every open table, and the tables beneath it,
+// one on screen at a time.
+
+:host {
+  display: block;
+  height: 100%;
+}
+
+.mt {
+  // Header controls are round buttons of this size; a tab is as tall, and half again
+  // as wide.
+  --mt-size: 40px;
+  --mt-tab-w: calc(var(--mt-size) * 1.5);
+  --mt-btn-bg: #24333f;
+  --mt-tab-bg: #1f2c36;
+  --mt-tab-active-bg: #2f4553;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #18232c;
+}
+
+// ------------------------------------------------------------------ header --
+.mt-bar {
+  position: relative;
+  // Above a table's away screen, so the menu and tabs stay usable while sitting out.
+  z-index: calc(var(--z-modal) - 1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-2) var(--space-3);
+  background: rgb(11 13 22 / 70%);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.mt-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--mt-size);
+  height: var(--mt-size);
+  min-height: 0;
+  padding: 0;
+  background: var(--mt-btn-bg);
+  border: 1px solid rgb(255 255 255 / 6%);
+  border-radius: 50%;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+
+  &:hover:not(:disabled) {
+    background: var(--mt-tab-active-bg);
+    color: var(--text-primary);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+// --------------------------------------------------------------------- menu --
+.mt-menu {
+  position: relative;
+  flex: none;
+}
+
+.mt-menu-list {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  z-index: var(--z-drawer);
+  min-width: 190px;
+  padding: var(--space-1);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.mt-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 0;
+  padding: var(--space-2) var(--space-3);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--fill-subtle);
+    color: var(--text-primary);
+  }
+
+  &.is-danger:hover {
+    background: var(--danger-dim);
+    color: var(--danger-hover);
+  }
+}
+
+// --------------------------------------------------------------------- tabs --
+// The tabs take the room between the menu and Add Stack. The strip is only as wide as
+// its tabs, so the plus sits right after the last one; when they no longer fit, the
+// strip shrinks and scrolls and the plus is left at the end of the room, beside Add
+// Stack, never covered by a tab.
+.mt-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mt-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  // Room for the turn ring drawn just outside each tab.
+  padding: 3px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.mt-tab {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--mt-tab-w);
+  height: var(--mt-size);
+  min-height: 0;
+  padding: 0 4px;
+  background: var(--mt-tab-bg);
+  border: 1px solid rgb(255 255 255 / 5%);
+  border-radius: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  scroll-snap-align: center;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+
+  &:hover {
+    background: var(--mt-btn-bg);
+    color: var(--text-secondary);
+  }
+
+  &.is-active {
+    background: var(--mt-tab-active-bg);
+    border-color: rgb(255 255 255 / 22%);
+    color: var(--text-primary);
+  }
+}
+
+.mt-tab-label {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Unread chat at that table.
+.mt-unread {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  background: var(--danger);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--mt-tab-bg);
+
+  .is-active & {
+    box-shadow: 0 0 0 2px var(--mt-tab-active-bg);
+  }
+}
+
+// At the limit the plus still answers -- with why it cannot open another -- but looks spent.
+.mt-plus.is-full {
+  opacity: 0.45;
+}
+
+// --------------------------------------------------------------- add stack --
+.mt-stack {
+  margin-left: auto;
+  color: var(--money, #1fd13a);
+
+  .mt-stack-plus {
+    position: absolute;
+    right: 5px;
+    bottom: 4px;
+    font-size: 12px;
+    font-weight: var(--weight-bold);
+    line-height: 1;
+  }
+}
+
+// ------------------------------------------------------------------ notice --
+.mt-notice {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 50%;
+  z-index: var(--z-toast);
+  max-width: min(92vw, 420px);
+  padding: var(--space-2) var(--space-3);
+  transform: translateX(-50%);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+// ------------------------------------------------------------------ tables --
+.mt-tables {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+
+  app-game-table {
+    display: block;
+    height: 100%;
+  }
+
+  // Out of sight, still playing.
+  .is-hidden {
+    display: none;
+  }
+}
+
+// ------------------------------------------------------------------ picker --
+.mt-picker {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-primary, #0f1820);
+  animation: mt-picker-in var(--duration-base) var(--ease-out);
+}
+
+@keyframes mt-picker-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.mt-picker-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.mt-picker-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.mt-picker-count {
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.mt-picker-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+// ------------------------------------------------------------------ phones --
+@media (width <= 680px) {
+  .mt {
+    --mt-size: 38px;
+  }
+
+  .mt-bar {
+    gap: 6px;
+    padding: 6px var(--space-2);
+  }
+}
+
+// ------------------------------------------------------------ tab content --
+// The player's own two cards at the table, side by side and as large as the tab
+// allows, with the stakes on a strip along the foot so the table stays identifiable.
+.mt-cards {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 11px;
+}
+
+// More specific than the card's own size rule, which would otherwise win and draw a
+// table-sized card cropped to the tab.
+.mt-cards app-playing-card.mt-card {
+  --card-width: 24px;
+
+  animation: none;
+}
+
+.mt-tab-stakes {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 1px 0;
+  background: rgb(10 14 20 / 72%);
+  color: rgb(255 255 255 / 82%);
+  font-size: 8.5px;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.mt-tab.has-cards {
+  padding: 0;
+}
+
+// ----------------------------------------------------------- turn ring --
+// Drawn just outside the tab's edge: the bright part drains round the tab as the
+// player's time runs down, reddening for the last quarter.
+.mt-ring {
+  position: absolute;
+  inset: -2px;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  overflow: visible;
+  pointer-events: none;
+
+  rect {
+    fill: none;
+    stroke-width: 2.5px;
+    vector-effect: non-scaling-stroke;
+  }
+}
+
+.mt-ring-track {
+  stroke: rgb(255 255 255 / 10%);
+}
+
+.mt-ring-time {
+  stroke: var(--turn, #8a2be2);
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: 0;
+  stroke-linecap: round;
+  animation-name: mt-ring-drain;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+@keyframes mt-ring-drain {
+  0% {
+    stroke: #a855f7;
+    stroke-dashoffset: 0;
+  }
+
+  74% {
+    stroke: #a855f7;
+  }
+
+  75% {
+    stroke: var(--danger, #e5484d);
+  }
+
+  100% {
+    stroke: var(--danger, #e5484d);
+    stroke-dashoffset: 100;
+  }
+}
+
+// On the clock: the tab lifts a touch too, so a waiting decision is found at a glance.
+.mt-tab.is-turn {
+  border-color: rgb(168 85 247 / 45%);
+  box-shadow: 0 0 10px rgb(168 85 247 / 35%);
+}
+
+// --------------------------------------------------------------- folded --
+// A faint blur and three thin diagonal lines: plainly out of this hand, but the tab is
+// still a working tab, and its cards and stakes still read.
+.mt-tab.is-folded {
+  .mt-cards,
+  .mt-tab-label {
+    filter: blur(0.5px);
+    opacity: 0.8;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(135deg,
+        transparent 0 27%,
+        rgb(255 255 255 / 30%) 27% 28.5%,
+        transparent 28.5% 49.25%,
+        rgb(255 255 255 / 30%) 49.25% 50.75%,
+        transparent 50.75% 71.5%,
+        rgb(255 255 255 / 30%) 71.5% 73%,
+        transparent 73% 100%);
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  // The ring still tells the time, by jumping rather than gliding.
+  .mt-ring-time {
+    animation-timing-function: steps(10, end);
+  }
+}
+
+@media (width <= 680px) {
+  .mt-cards app-playing-card.mt-card {
+    --card-width: 22px;
+  }
+}

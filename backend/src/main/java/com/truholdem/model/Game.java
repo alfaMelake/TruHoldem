@@ -760,4 +760,16 @@ public class Game {
     public Instant getUpdatedAt() {
         return updatedAt;
     }
+
+    /**
+     * Marks the table row itself as changed when only its seats did.
+     *
+     * <p>Seats are rows of their own, so taking or reclaiming one leaves this row -- and
+     * its optimistic-lock version -- untouched, and two players could each be given the
+     * same seat at the same moment. Writing this row as well puts every seating change
+     * through the version check: the second of two simultaneous ones is refused.
+     */
+    public void markSeatingChanged() {
+        this.updatedAt = Instant.now();
+    }
 }

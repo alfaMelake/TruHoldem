@@ -12,8 +12,9 @@
 		<span class="close-btn" data-cy="close-error-btn" aria-hidden="true">×</span>
 	</div>
 
-	<!-- Status strip: what table this is, what the hand is doing, and the way out. -->
-	<div class="table-bar" data-cy="game-info-bar">
+	<!-- Status strip: what table this is, what the hand is doing, and the way out. Among
+	     several open tables the page draws one header for all of them instead. -->
+	<div class="table-bar" *ngIf="!hosted()" data-cy="game-info-bar">
 		<div class="table-menu">
 			<button type="button" class="btn-icon" (click)="toggleTableMenu()"
 				[attr.aria-expanded]="tableMenuOpen()" aria-haspopup="menu" aria-label="Table menu"
@@ -25,7 +26,7 @@
 				<button type="button" role="menuitem" class="table-menu-item is-danger" (click)="leaveFromMenu()"
 					data-cy="leave-table-btn">
 					<app-icon name="logout" [size]="16" />
-					{{ tournamentMode() ? 'Back to tournament' : 'Leave table' }}
+					{{ tournamentMode() ? 'Back to tournament' : (isSpectator() ? 'Back to lobby' : 'Leave table') }}
 				</button>
 			</div>
 		</div>
@@ -139,10 +140,12 @@
 				<div class="runout-note" *ngIf="runningOut()" data-cy="runout-note">All in · running the board</div>
 			</div>
 
-			<!-- Seats ring. seat-N is a CSS-positioned point on the oval. -->
-			<div *ngFor="let player of seatedPlayers(); let i = index; trackBy: trackByPlayerId"
+			<!-- Seats ring: every seat the table has, by seat number. seat-N is a CSS-positioned
+			     point on the oval, turned so the viewer's own seat is at the bottom. -->
+			<ng-container *ngFor="let slot of seatSlots(); trackBy: trackBySeat">
+			<div *ngIf="slot.player as player; else emptySeat"
 				class="seat"
-				[ngClass]="'seat-' + i"
+				[ngClass]="'seat-' + slot.display"
 				[class.hero]="isHero(player)"
 				[class.active-turn]="isPlayerTurn(player)"
 				[class.folded]="player.folded && !player.sittingOut"
@@ -208,6 +211,11 @@
 					<span class="pod-chips">
 						<span class="coin" aria-hidden="true"></span>
 						<span class="numeric" data-cy="player-chips">{{ player.chips | number }}</span>
+						<!-- Chips added mid-hand, joining the stack when it ends. -->
+						<span class="pod-pending numeric" *ngIf="(player.pendingTopUp ?? 0) > 0"
+							[title]="'+' + player.pendingTopUp + ' after this hand'" data-cy="pending-top-up">
+							+{{ player.pendingTopUp | number }}
+						</span>
 					</span>
 
 					<!-- Drawn only while this seat actually owes the table a decision, and
@@ -242,6 +250,22 @@
 
 				<div *ngIf="isDealer(player)" class="dealer-button" title="Dealer" data-cy="dealer-button">D</div>
 			</div>
+
+			<!-- An empty seat: a place to sit, for a spectator at a cash table. -->
+			<ng-template #emptySeat>
+				<div class="seat seat-empty" [ngClass]="'seat-' + slot.display" [attr.data-cy]="'empty-seat-' + slot.seat">
+					<div class="avatar-wrap">
+						<button type="button" class="seat-take" *ngIf="isCashTable(); else vacantSeat"
+							[disabled]="!canTakeSeat()" (click)="openBuyIn(slot.seat)"
+							[attr.aria-label]="canTakeSeat() ? 'Sit in seat ' + (slot.seat + 1) : 'Seat ' + (slot.seat + 1) + ', empty'"
+							[title]="canTakeSeat() ? 'Sit here' : 'Empty seat'" data-cy="take-seat-btn">
+							<app-icon name="chevron" [size]="16" [strokeWidth]="2.25" />
+						</button>
+						<ng-template #vacantSeat><span class="seat-vacant" aria-hidden="true"></span></ng-template>
+					</div>
+				</div>
+			</ng-template>
+			</ng-container>
 
 			<!-- The pot being pushed: chips sliding from the middle to each winner. -->
 			<div class="flying-chip" *ngFor="let chip of flyingChips(); trackBy: trackByChip"
@@ -309,7 +333,22 @@
 
 		<!-- Away mode holds the action bar's place at the same height, so the table does not
 		     move; what the player sees is the away screen drawn over everything below. -->
-		<div class="away-panel" *ngIf="awayMode(); else actionBar" aria-hidden="true"></div>
+		<!-- A spectator holds no seat: their dock says so and offers the way in, at the
+		     action bar's height so the table does not move when they sit down. -->
+		<div class="spectate-panel" *ngIf="isSpectator(); else seatedDock" data-cy="spectator-panel">
+			<span class="spectate-label">
+				<app-icon name="eye" [size]="16" />
+				Watching
+			</span>
+			<button type="button" class="act act-raise spectate-join" *ngIf="canTakeSeat()" [disabled]="!hasFreeSeat()"
+				(click)="openBuyIn(null)" data-cy="join-table-btn">
+				{{ hasFreeSeat() ? 'Join Table' : 'Table full' }}
+			</button>
+		</div>
+
+		<ng-template #seatedDock>
+			<div class="away-panel" *ngIf="awayMode(); else actionBar" aria-hidden="true"></div>
+		</ng-template>
 
 		<ng-template #actionBar>
 		<div class="action-bar" data-cy="actions-section" role="toolbar" aria-label="Player actions">
@@ -493,6 +532,104 @@
 		</div>
 	</div>
 
+	<!-- Buying in: how much to sit down with, between 40 and 100 big blinds, and the seat. -->
+	<div class="modal-backdrop" *ngIf="buyInOpen()" role="dialog" aria-modal="true" aria-labelledby="buyin-title"
+		tabindex="-1" (click)="$event.target === $event.currentTarget && closeBuyIn()" (keydown.escape)="closeBuyIn()"
+		data-cy="buyin-modal">
+		<div class="modal-panel buyin-panel">
+			<div class="modal-header">
+				<h2 class="modal-title" id="buyin-title">Buy in</h2>
+				<span class="buyin-seat" data-cy="buyin-seat">{{ buyInSeatLabel() }}</span>
+			</div>
+			<div class="modal-body">
+				<div class="buyin-amount" data-cy="buyin-amount">
+					<strong class="buyin-bb numeric">{{ buyInBb() }} BB</strong>
+					<span class="buyin-chips">
+						<span class="coin" aria-hidden="true"></span>
+						<span class="numeric" data-cy="buyin-chips">{{ buyInChips() | number }}</span>
+					</span>
+				</div>
+
+				<div class="buyin-presets" role="group" aria-label="Quick amounts">
+					<button type="button" class="preset" *ngFor="let preset of buyInPresets()"
+						[class.is-active]="buyInBb() === preset.bb" [disabled]="preset.bb > buyInMaxBb() || !canAffordBuyIn()"
+						(click)="setBuyInBb(preset.bb)" [attr.data-cy]="'buyin-preset-' + preset.label">
+						{{ preset.label }}
+					</button>
+				</div>
+
+				<input type="range" class="modal-slider buyin-slider"
+					[min]="buyInMinBb" [max]="buyInMaxBb()" step="1"
+					[value]="buyInBb()" [disabled]="!canAffordBuyIn()"
+					(input)="setBuyInBb($any($event.target).value)"
+					aria-label="Buy-in in big blinds" data-cy="buyin-slider" />
+				<div class="buyin-range numeric">
+					<span>{{ buyInMinBb }} BB</span>
+					<span>{{ buyInMaxBb() }} BB</span>
+				</div>
+
+				<p class="buyin-note" *ngIf="walletBalance() !== null">
+					Balance: <span class="numeric">{{ walletBalance() | number }}</span>
+				</p>
+				<p class="buyin-error" *ngIf="buyInError() as message" role="alert" data-cy="buyin-error">{{ message }}</p>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn-secondary" (click)="closeBuyIn()" [disabled]="buyInBusy()">Cancel</button>
+				<button type="button" class="btn-primary buyin-join" (click)="confirmBuyIn()"
+					[disabled]="buyInBusy() || !canAffordBuyIn()" data-cy="buyin-join-btn">
+					{{ buyInBusy() ? 'Joining…' : 'Join Table' }}
+				</button>
+			</div>
+		</div>
+	</div>
+
+	<!-- Add Stack: chips onto a stack that is not empty, up to the table maximum. -->
+	<div class="modal-backdrop" *ngIf="topUpOpen()" role="dialog" aria-modal="true" aria-labelledby="topup-title"
+		tabindex="-1" (click)="$event.target === $event.currentTarget && closeTopUp()" (keydown.escape)="closeTopUp()"
+		data-cy="topup-modal">
+		<div class="modal-panel buyin-panel">
+			<div class="modal-header">
+				<h2 class="modal-title" id="topup-title">Add chips</h2>
+				<span class="buyin-seat">Up to {{ maxStackBb }} BB</span>
+			</div>
+			<div class="modal-body">
+				<div class="buyin-amount">
+					<strong class="buyin-bb numeric">+{{ topUpAmount() | number }}</strong>
+					<span class="buyin-chips" title="Your stack afterwards">
+						<span class="coin" aria-hidden="true"></span>
+						<span class="numeric" data-cy="topup-after">{{ topUpStackAfter() | number }}</span>
+					</span>
+				</div>
+
+				<div class="buyin-presets" role="group" aria-label="Quick amounts">
+					<button type="button" class="preset" *ngFor="let preset of topUpPresets()"
+						[class.is-active]="topUpAmount() === preset.amount" (click)="setTopUp(preset.amount)"
+						[attr.data-cy]="'topup-preset-' + preset.label">
+						{{ preset.label }}
+					</button>
+				</div>
+
+				<input type="range" class="modal-slider buyin-slider" min="1" [max]="topUpRoom()" step="1"
+					[value]="topUpAmount()" (input)="setTopUp($any($event.target).value)"
+					aria-label="Chips to add" data-cy="topup-slider" />
+				<div class="buyin-range numeric">
+					<span>1</span>
+					<span>{{ topUpRoom() | number }}</span>
+				</div>
+
+				<p class="buyin-note" *ngIf="topUpWaits()">You're in this hand: the chips join your stack when it ends.</p>
+				<p class="buyin-error" *ngIf="topUpError() as message" role="alert" data-cy="topup-error">{{ message }}</p>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn-secondary" (click)="closeTopUp()" [disabled]="topUpBusy()">Cancel</button>
+				<button type="button" class="btn-primary buyin-join" (click)="confirmTopUp()" [disabled]="topUpBusy()"
+					data-cy="topup-confirm-btn">
+					{{ topUpBusy() ? 'Adding…' : 'Add chips' }}
+				</button>
+			</div>
+		</div>
+	</div>
+
 	<!-- A busted stack coming back: refill it, or the seat goes when the countdown does.
 	     Opened from "I'm Back". -->
 	<div class="modal-backdrop" *ngIf="refillOpen()" role="dialog" aria-modal="true"
@@ -509,7 +646,7 @@
 					Refill to keep your seat. If you don't, it's given up when the timer runs out.
 				</p>
 				<div class="refill-amount">
-					<input type="range" class="sizing-slider"
+					<input type="range" class="modal-slider"
 						[min]="refillMin()" [max]="refillMax()" [step]="game()?.bigBlind || 1"
 						[value]="refillAmount()"
 						(input)="setRefill($any($event.target).value)"

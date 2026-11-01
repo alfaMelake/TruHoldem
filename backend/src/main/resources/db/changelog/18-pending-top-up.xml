@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Adding chips to a stack mid-hand.
+
+        pending_top_up - chips added while the player was in a hand, which join the stack
+                         when that hand ends (they cannot be in play in it).
+    -->
+    <changeSet id="add-pending-top-up-to-players" author="truholdem">
+        <addColumn tableName="players">
+            <column name="pending_top_up" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

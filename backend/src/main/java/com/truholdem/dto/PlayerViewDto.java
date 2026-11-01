@@ -45,6 +45,8 @@ public record PlayerViewDto(
          * seat is given up; null when the seat is not away.
          */
         Double refillSecondsRemaining,
+        /** Chips added during a hand, joining the stack when it ends. */
+        int pendingTopUp,
         /** The owner's picture, or null. */
         String avatarUrl) {
 }

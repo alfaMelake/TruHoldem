@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
@@ -64,6 +64,18 @@ export class TablesComponent implements OnInit, OnDestroy {
 
   protected readonly wallet = inject(WalletService);
 
+  /**
+   * Shown over the open tables, to pick one more: choosing a table hands it to the
+   * multi-table page instead of navigating to it.
+   */
+  readonly picker = input(false);
+
+  /** Picker: the tables already open, which are shown rather than opened again. */
+  readonly openIds = input<readonly string[]>([]);
+
+  /** Picker: the table chosen. */
+  readonly picked = output<TableSummary>();
+
   readonly tables = signal<TableSummary[]>([]);
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
@@ -82,8 +94,8 @@ export class TablesComponent implements OnInit, OnDestroy {
    */
   readonly confirmingRemoveId = signal<string | null>(null);
 
+  /** Cash tables are six-handed; the seat count is not a choice. */
   newTable = { name: '', maxSeats: 6, smallBlind: 25, bigBlind: 50 };
-  buyIn = 5000;
 
   /** Seat count options offered when creating a table. */
   readonly seatOptions = [2, 4, 6, 8, 9];
@@ -222,26 +234,13 @@ export class TablesComponent implements OnInit, OnDestroy {
 
   // --------------------------------------------------------------- buy-in --
 
-  /**
-   * What this table will accept as a buy-in.
-   *
-   * Blinds are the only sizing the lobby knows about, so the range follows the
-   * usual cash-game convention of 20-100 big blinds. There is no server-side
-   * minimum or maximum to read.
-   */
+  /** What this table accepts as a buy-in: 40 to 100 big blinds, which the server enforces. */
   minBuyIn(table: TableSummary): number {
-    return table.bigBlind * 20;
+    return table.bigBlind * 40;
   }
 
   maxBuyIn(table: TableSummary): number {
     return this.wallet.maxBuyIn(table.bigBlind * 100);
-  }
-
-  setBuyInPreset(table: TableSummary, preset: 'min' | 'half' | 'max'): void {
-    const min = this.minBuyIn(table);
-    const max = this.maxBuyIn(table);
-    this.buyIn =
-      preset === 'min' ? min : preset === 'max' ? max : Math.round((min + max) / 2);
   }
 
   protected readonly gameTabs = GAME_TABS;
@@ -310,27 +309,10 @@ export class TablesComponent implements OnInit, OnDestroy {
       next: (table) => {
         this.showCreate.set(false);
         this.tables.update((list) => [table, ...list]);
-        this.join(table);
+        this.openTable(table);
       },
       error: (err) => this.error.set(this.messageFor(err)),
     });
-  }
-
-  join(table: TableSummary): void {
-    this.error.set(null);
-    this.busyTableId.set(table.id);
-    this.tableService
-      .joinTable(table.id, { startingChips: this.buyIn })
-      .subscribe({
-        next: () => {
-          this.busyTableId.set(null);
-          this.router.navigate(['/game'], { queryParams: { tableId: table.id } });
-        },
-        error: (err) => {
-          this.busyTableId.set(null);
-          this.error.set(this.messageFor(err));
-        },
-      });
   }
 
   /** First press of Remove: ask, rather than delete a table out from under people. */
@@ -368,9 +350,21 @@ export class TablesComponent implements OnInit, OnDestroy {
     });
   }
 
-  /** Opens a table you are already seated at without trying to take another seat. */
+  /**
+   * Opens a table. Nobody is seated by this: a player who is not at the table already
+   * watches it, and picks a seat and a buy-in from there.
+   */
   openTable(table: TableSummary): void {
+    if (this.picker()) {
+      this.picked.emit(table);
+      return;
+    }
     this.router.navigate(['/game'], { queryParams: { tableId: table.id } });
+  }
+
+  /** Picker: this table already has a tab. */
+  isOpen(table: TableSummary): boolean {
+    return this.openIds().includes(table.id);
   }
 
   isSeated(table: TableSummary): boolean {

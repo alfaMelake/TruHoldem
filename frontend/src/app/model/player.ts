@@ -35,6 +35,8 @@ export class Player {
 	away?: boolean;
 	/** Seconds left to refill a busted seat before it is given up; absent otherwise. */
 	refillSecondsRemaining?: number | null;
+	/** Chips added during a hand, which join the stack when it ends. */
+	pendingTopUp?: number;
 	/** The owner's profile picture, if they have one. */
 	avatarUrl?: string | null;
 	chips: number;

@@ -56,9 +56,9 @@ public record CreateTournamentRequest(
     /** Percentages for 1st, 2nd, ...; absent to size the payout to the field. */
     List<Integer> payoutStructure,
 
-    /** Seats at each table: 2 (heads-up) to 10. Defaults to 9, or fewer for a small field. */
+    /** Seats at each table: 2 (heads-up) to 9. Defaults to 9, or fewer for a small field. */
     @Min(value = 2, message = "A table needs at least 2 seats")
-    @Max(value = 10, message = "A table has at most 10 seats")
+    @Max(value = 9, message = "A tournament table has at most 9 seats")
     Integer seatsPerTable,
 
     /** When the tournament starts by itself. Ignored for a Sit & Go. */

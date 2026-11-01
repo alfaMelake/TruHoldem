@@ -456,6 +456,9 @@
   // Width of each of your own two cards.
   --hero-card-w: clamp(52px, 6.6cqw, 86px);
 
+  // +1 for a seat on the left half of the table, -1 on the right: which way is in.
+  --side: clamp(-1, (50.01 - var(--x)) * 1000, 1);
+
   width: var(--seat-w);
   transform: translate(-50%, calc(var(--avatar-size) / -2));
   transition: opacity var(--duration-base) var(--ease-out);
@@ -517,6 +520,60 @@
   .seat-5 { --x: 91; --y: 78; }
 }
 
+// An empty seat: a faint ring where the avatar would be, and -- at a cash table -- a
+// small arrow to sit down in it. Drawn for every free seat, so the table always shows
+// all of its seats.
+.seat-empty .avatar-wrap {
+  display: grid;
+  place-items: center;
+  border: 2px dashed rgb(255 255 255 / 16%);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 14%);
+}
+
+.seat-take {
+  display: grid;
+  place-items: center;
+  width: calc(var(--avatar-size) * 0.5);
+  height: calc(var(--avatar-size) * 0.5);
+  min-height: 0;
+  padding: 0;
+  background: var(--accent);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 45%);
+  color: var(--accent-ink);
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+
+  // Taps land on the whole ring, not just the arrow.
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--accent-hover);
+    transform: translateY(1px);
+  }
+
+  // Shown on every empty seat; only pressable for somebody who can sit down.
+  &:disabled {
+    background: rgb(255 255 255 / 10%);
+    box-shadow: none;
+    color: rgb(255 255 255 / 35%);
+    cursor: default;
+  }
+}
+
+.seat-vacant {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .avatar-wrap {
   position: relative;
   width: var(--avatar-size);
@@ -569,11 +626,18 @@
 // Hole cards: an opponent's pair is tucked behind the top-right of the
 // avatar, fanned; yours, and any shown at showdown, sit across it
 // at full size.
+// An opponent's cards are tucked against the side of the avatar that faces the
+// middle of the table -- right of it on the left of the table, left of it on the right --
+// so the seats down the right-hand side never push their cards off the screen.
 .hole-cards {
+  // How far past the avatar's edge the cards reach.
+  --hole-reach: 38px;
+
   position: absolute;
   top: -8px;
-  right: -38px;
+  left: calc(50% + var(--side) * (var(--avatar-size) / 2 + var(--hole-reach)));
   z-index: 1;
+  transform: translateX(calc(-50% - var(--side) * 50%));
   display: flex;
   min-height: 1px;
   pointer-events: none;
@@ -1562,6 +1626,37 @@
 
 // ------------------------------------------------------------ away mode --
 // The action bar's place is held at the same height, so the table stays put.
+// The spectator's dock: the action bar's place, at its height.
+.spectate-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 760px;
+  height: var(--bar-height);
+}
+
+.spectate-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.spectate-join {
+  min-width: 180px;
+  font-size: var(--text-md);
+
+  &:disabled {
+    opacity: 0.45;
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+}
+
 .away-panel {
   width: 100%;
   max-width: 760px;
@@ -1637,6 +1732,85 @@
   }
 }
 
+// ---------------------------------------------------------- buy-in modal --
+.buyin-panel .modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.buyin-seat {
+  padding: 3px var(--space-3);
+  background: var(--fill-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.buyin-amount {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.buyin-bb {
+  color: var(--text-primary);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+}
+
+.buyin-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.buyin-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: var(--space-4);
+
+  .preset {
+    height: 36px;
+  }
+}
+
+.buyin-slider {
+  display: block;
+  width: 100%;
+}
+
+.buyin-range {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.buyin-note {
+  margin: var(--space-3) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.buyin-error {
+  margin: var(--space-3) 0 0;
+  color: var(--danger-hover);
+  font-size: var(--text-sm);
+}
+
+.buyin-join {
+  min-width: 140px;
+}
+
 // ---------------------------------------------------------- refill modal --
 .refill-panel .modal-header {
   display: flex;
@@ -1664,8 +1838,9 @@
   gap: var(--space-3);
   margin-top: var(--space-4);
 
-  .sizing-slider {
+  .modal-slider {
     flex: 1;
+    min-width: 0;
   }
 
   .amount-input {
@@ -1830,14 +2005,26 @@
   .table-stage {
     --felt-ratio: 0.64;
     --avatar-size: 46px;
-    // Includes the row of VPIP stars on the bottom seat's nameplate.
-    --seat-reserve: 100px;
+    // What the top and bottom seats stick out beyond the oval, VPIP stars included.
+    --seat-reserve: 68px;
 
     padding: var(--space-2) var(--space-2);
   }
 
+  // As big as the phone allows: the side margin is half what it was, and the oval
+  // stands as tall as the space between the bar and the dock lets it -- between 0.58 and
+  // 0.72 wide for each unit of height, so it is never squashed or stretched out of shape.
+  //
+  // The bottom seat's nameplate hangs 42px further below the oval than the top seat's
+  // avatar rises above it, so a centred oval left a band of empty felt-coloured space
+  // under the bar and crowded the dock. It sits half that difference higher instead.
   .felt {
-    width: min(100% - 72px, calc((100cqh - var(--seat-reserve)) * var(--felt-ratio)));
+    --felt-w: min(100cqw - 34px, (100cqh - var(--seat-reserve)) * 0.72);
+
+    top: -21px;
+    width: var(--felt-w);
+    height: min(100cqh - var(--seat-reserve), var(--felt-w) / 0.58);
+    aspect-ratio: auto;
   }
 
   .seat {
@@ -1863,7 +2050,7 @@
   }
 
   .hole-cards {
-    right: -28px;
+    --hole-reach: 28px;
 
     app-playing-card {
       --card-width: 30px;
@@ -1890,12 +2077,12 @@
 
   .seat-0 { --x: 50; --y: 97; }
   .seat-1 { --x: 10; --y: 83; }
-  .seat-2 { --x: 4; --y: 62; }
-  .seat-3 { --x: 4; --y: 26; }
+  .seat-2 { --x: 6; --y: 62; }
+  .seat-3 { --x: 6; --y: 26; }
   .seat-4 { --x: 24; --y: 6; }
   .seat-5 { --x: 76; --y: 6; }
-  .seat-6 { --x: 96; --y: 26; }
-  .seat-7 { --x: 96; --y: 62; }
+  .seat-6 { --x: 94; --y: 26; }
+  .seat-7 { --x: 94; --y: 62; }
   .seat-8 { --x: 90; --y: 83; }
 
   .table-screen[data-seats='2'] {
@@ -1936,10 +2123,12 @@
   // A slimmer dock, so the table gets the height: smaller rows and gaps, no slider
   // (the presets, the steppers and the keypad cover sizing), and the presets
   // sharing the row evenly. Buttons stay 44px, a comfortable touch target.
+  // The Fold, Check, Call and Bet buttons are 31px -- 70% of the 44 they were -- and
+  // the room goes to the table.
   .action-dock {
     --tools-height: 26px;
     --sizing-height: 30px;
-    --slot-height: 44px;
+    --slot-height: 31px;
     --bet-col: 36%;
     --row-gap: 6px;
     --key-height: 30px;
@@ -2080,7 +2269,7 @@
   }
 
   .hole-cards {
-    right: -26px;
+    --hole-reach: 26px;
 
     app-playing-card {
       --card-width: 26px;
@@ -2155,7 +2344,7 @@
 @media (width <= 360px) and (orientation: portrait) {
   .table-stage {
     --avatar-size: 38px;
-    --seat-reserve: 88px;
+    --seat-reserve: 62px;
   }
 
   .seat {
@@ -2172,7 +2361,7 @@
   }
 
   .hole-cards {
-    right: -20px;
+    --hole-reach: 20px;
 
     app-playing-card {
       --card-width: 22px;
@@ -2187,4 +2376,13 @@
     width: 7px;
     height: 7px;
   }
+}
+
+// Chips added mid-hand, waiting beside the stack for the hand to end.
+.pod-pending {
+  margin-left: 2px;
+  color: var(--money);
+  font-size: 0.75em;
+  font-weight: var(--weight-semibold);
+  opacity: 0.85;
 }

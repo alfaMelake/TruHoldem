@@ -27,7 +27,9 @@ import { TableService } from '../services/table.service';
 import { UiStateService } from '../services/ui-state.service';
 import { SoundService } from '../services/sound.service';
 import { PlayerStatsSummary, StatisticsService } from '../services/statistics.service';
-import { WebSocketService } from '../services/websocket.service';
+import { WalletService } from '../services/wallet.service';
+import { OpenTablesService, TableTabState } from '../services/open-tables.service';
+import { GameUpdateMessage, WebSocketService } from '../services/websocket.service';
 import { PlayingCardComponent } from '../shared/playing-card/playing-card.component';
 import { ConnectionStatus, GameStore, GameViewModel } from '../store/game.store';
 import { IconComponent } from '../shared/icon/icon.component';
@@ -64,9 +66,14 @@ const NEXT_HAND_SECONDS = 5;
  */
 const TURN_TICK_MS = 200;
 
-/** A refill, like a buy-in, is between 20 and 100 big blinds; the server enforces it. */
-const MIN_REFILL_BIG_BLINDS = 20;
-const MAX_REFILL_BIG_BLINDS = 100;
+/** A cash buy-in -- and so a refill -- is between 40 and 100 big blinds; the server enforces it. */
+const MIN_BUY_IN_BIG_BLINDS = 40;
+const MAX_BUY_IN_BIG_BLINDS = 100;
+const MIN_REFILL_BIG_BLINDS = MIN_BUY_IN_BIG_BLINDS;
+const MAX_REFILL_BIG_BLINDS = MAX_BUY_IN_BIG_BLINDS;
+
+/** The quick buy-in amounts offered, in big blinds; Max is added after them. */
+const BUY_IN_PRESETS = [40, 60, 80] as const;
 
 /** How long a seat in away mode is held before it is given up; the server's figure too. */
 const AWAY_SECONDS = 5 * 60;
@@ -98,6 +105,15 @@ export type PreAction = 'CHECK_FOLD' | 'CHECK' | 'CALL' | 'CALL_ANY';
 /** One hole-card position: the card when the viewer can see it, null for a back. */
 interface CardSlot {
   card: Card | null;
+}
+
+/** One seat at the table: its number, where on the oval it is drawn, and who sits there. */
+interface SeatSlot {
+  /** The seat's own number, counted from 0, as the server knows it. */
+  seat: number;
+  /** Its place on the oval, 0 at the bottom, going round clockwise. */
+  display: number;
+  player: Player | null;
 }
 
 /** A chip in flight from the pot to a winner, positioned in px within the felt. */
@@ -139,6 +155,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private readonly tableService = inject(TableService);
   private readonly errorHandler = inject(ErrorHandlerService);
   private readonly statistics = inject(StatisticsService);
+  private readonly wallet = inject(WalletService);
+  private readonly openTables = inject(OpenTablesService);
 
   /** This table's chat room, which lives and dies with the page. */
   protected readonly chat = inject(TableChatService);
@@ -173,6 +191,19 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   /** Tournament mode: this table was closed underneath the page. */
   readonly tableClosed = output<void>();
+
+  /**
+   * Held by the multi-table page, which draws the header and the tabs. Leaving, or the
+   * table being removed, is reported to it rather than navigating away -- that would
+   * take every other open table down with this one.
+   */
+  readonly hosted = input(false);
+
+  /** The table on screen. The others keep playing, out of sight. */
+  readonly active = input(true);
+
+  /** Hosted: this table is done with -- left, or removed -- and its tab can close. */
+  readonly closeTab = output<string | null>();
 
   
   
@@ -326,10 +357,44 @@ export class GameTableComponent implements OnInit, OnDestroy {
    */
   private readonly turnClock = effect(() => {
     const game = this.game();
-    const remaining = game?.turnSecondsRemaining;
-    const total = game?.turnSeconds;
-    untracked(() => this.restartTurnTimer(remaining ?? null, total ?? null));
+    const remaining = game?.turnSecondsRemaining ?? null;
+    const total = game?.turnSeconds ?? null;
+    untracked(() => {
+      this.turnAnchor = remaining !== null && total ? { remaining, total, at: Date.now() } : null;
+      this.drawTurnClock();
+    });
   });
+
+  /**
+   * The last turn figure the server sent, and when it arrived. Kept so a table brought
+   * back on screen can pick its clock up where the server's actually is.
+   */
+  private turnAnchor: { remaining: number; total: number; at: number } | null = null;
+
+  /** A table out of sight draws no clock; brought back, it re-anchors to the server's. */
+  private readonly turnClockOnScreen = effect(() => {
+    this.active();
+    untracked(() => this.drawTurnClock());
+  });
+
+  private drawTurnClock(): void {
+    const anchor = this.turnAnchor;
+    if (!anchor) {
+      this.restartTurnTimer(null, null);
+      return;
+    }
+    if (!this.active()) {
+      // Out of sight: nothing redraws five times a second for nobody. The tab's own
+      // countdown, drawn by the header from the same figure, carries on meanwhile.
+      if (this.turnTimer) {
+        clearInterval(this.turnTimer);
+        this.turnTimer = null;
+      }
+      return;
+    }
+    const elapsed = (Date.now() - anchor.at) / 1000;
+    this.restartTurnTimer(Math.max(0, anchor.remaining - elapsed), anchor.total);
+  }
 
   /** True once the server has told us which seat at this table is ours. */
   readonly isSeated = computed(() => !!this.vm().game?.viewerPlayerId);
@@ -339,6 +404,272 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   /** The cards are face up and the board is coming out with no more betting. */
   readonly runningOut = computed(() => !!this.game()?.runningOut);
+
+  // -------------------------------------------------------------- tab state --
+
+  /**
+   * What this table's tab shows when several tables are open: the player's own cards,
+   * whether they are on the clock and until when, and whether they folded. Built from
+   * the table's own state, so it is exactly as current as the table is.
+   */
+  readonly tabState = computed<TableTabState>(() => {
+    const me = this.humanPlayer();
+    const game = this.game();
+    const heroTurn = !!me && this.isHumanTurn() && this.canPlayerAct();
+    const remaining = heroTurn ? game?.turnSecondsRemaining ?? null : null;
+    return {
+      name: this.tableName(),
+      stakes: this.blinds(),
+      seated: !!me,
+      // Only ever the viewer's own seat's cards: nobody else's are in this list.
+      heroCards: me && !me.sittingOut ? this.humanHand() : [],
+      heroTurn,
+      // The server sends time left, not a deadline (clocks differ), so the deadline is
+      // anchored to this browser's clock the moment the figure arrived.
+      turnEndsAt: remaining !== null ? Date.now() + remaining * 1000 : null,
+      turnSeconds: heroTurn ? game?.turnSeconds ?? null : null,
+      folded: !!me && me.folded && !me.sittingOut && this.handInProgress() && !this.isGameFinished(),
+      unreadChat: this.chat.unread(),
+    };
+  });
+
+  private readonly reportTab = effect(() => {
+    const state = this.tabState();
+    const id = this.tableId();
+    if (this.hosted() && id) {
+      untracked(() => this.openTables.report(id, state));
+    }
+  });
+
+  // -------------------------------------------------------------- spectating --
+
+  /**
+   * The viewer is watching, not playing: the table has loaded and holds no seat of
+   * theirs. This is the server's verdict, not a display choice -- a seat is only ever
+   * the viewer's when the server says so (`viewerPlayerId`), and without one it sends no
+   * hole cards and accepts no actions.
+   */
+  readonly isSpectator = computed(() => !!this.game() && !this.humanPlayer());
+
+  /** A spectator at a cash table, who can buy in and sit down. */
+  readonly canTakeSeat = computed(() =>
+    this.isSpectator() && this.isCashTable() && this.game()?.tableStatus !== 'CLOSED');
+
+  readonly hasFreeSeat = computed(() => this.seatSlots().some(slot => !slot.player));
+
+  // ------------------------------------------------------------------ buy-in --
+
+  readonly buyInOpen = signal(false);
+
+  /** The seat picked, or null to take the first free one. */
+  readonly buyInSeat = signal<number | null>(null);
+
+  /** The buy-in chosen, in big blinds. */
+  readonly buyInBb = signal(MAX_BUY_IN_BIG_BLINDS);
+  readonly buyInBusy = signal(false);
+  readonly buyInError = signal<string | null>(null);
+
+  readonly buyInMinBb = MIN_BUY_IN_BIG_BLINDS;
+
+  /**
+   * The most the viewer can buy in for, in big blinds: the table's 100, or less when an
+   * account balance exists and covers less.
+   */
+  readonly buyInMaxBb = computed(() => {
+    const bigBlind = this.game()?.bigBlind ?? 0;
+    if (bigBlind <= 0) return MAX_BUY_IN_BIG_BLINDS;
+    const affordable = this.wallet.maxBuyIn(bigBlind * MAX_BUY_IN_BIG_BLINDS);
+    return Math.min(MAX_BUY_IN_BIG_BLINDS, Math.floor(affordable / bigBlind));
+  });
+
+  /** Whether the viewer can afford even the smallest buy-in. */
+  readonly canAffordBuyIn = computed(() => this.buyInMaxBb() >= MIN_BUY_IN_BIG_BLINDS);
+
+  readonly buyInChips = computed(() => this.buyInBb() * (this.game()?.bigBlind ?? 0));
+
+  readonly buyInPresets = computed(() => [
+    ...BUY_IN_PRESETS.map(bb => ({ label: `${bb} BB`, bb })),
+    { label: 'Max', bb: this.buyInMaxBb() },
+  ]);
+
+  /** The spendable balance, when the account has one. */
+  readonly walletBalance = this.wallet.balance;
+
+  /** Opens the buy-in for a seat (or for whichever is free), when one can be taken. */
+  openBuyIn(seat: number | null): void {
+    if (!this.canTakeSeat()) return;
+    if (seat !== null && this.seatSlots().some(slot => slot.seat === seat && slot.player)) return;
+    this.buyInSeat.set(seat);
+    this.buyInBb.set(Math.max(MIN_BUY_IN_BIG_BLINDS, this.buyInMaxBb()));
+    this.buyInError.set(null);
+    this.buyInOpen.set(true);
+  }
+
+  closeBuyIn(): void {
+    if (this.buyInBusy()) return;
+    this.buyInOpen.set(false);
+  }
+
+  /** Sets the buy-in from a preset or the slider, held to what is allowed. */
+  setBuyInBb(value: number | string): void {
+    const bb = Math.round(Number(value) || 0);
+    this.buyInBb.set(Math.min(Math.max(bb, MIN_BUY_IN_BIG_BLINDS), Math.max(MIN_BUY_IN_BIG_BLINDS, this.buyInMaxBb())));
+  }
+
+  /**
+   * Takes the seat. The server decides everything that matters -- that the amount is in
+   * range, that the seat is free, that the viewer holds no other seat here -- and seats
+   * them only if all of it holds; until it answers, the button cannot be pressed again.
+   */
+  confirmBuyIn(): void {
+    const tableId = this.currentTableId;
+    if (!tableId || this.buyInBusy() || !this.canTakeSeat()) return;
+    if (!this.canAffordBuyIn()) {
+      this.buyInError.set('Your balance does not cover the smallest buy-in.');
+      return;
+    }
+
+    const seat = this.buyInSeat();
+    this.buyInBusy.set(true);
+    this.buyInError.set(null);
+    this.tableService.joinTable(tableId, { startingChips: this.buyInChips(), seatPosition: seat })
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: view => {
+          this.buyInBusy.set(false);
+          this.buyInOpen.set(false);
+          this.applyOwnView(view);
+        },
+        error: (err: { status?: number; error?: { message?: string } }) => {
+          this.buyInBusy.set(false);
+          // Somebody else got there first: show the table as it is now, and let the next
+          // press take whichever seat is free rather than the same one again.
+          if (err?.status === 409) {
+            this.buyInSeat.set(null);
+            this.store.loadTable(tableId);
+          }
+          this.buyInError.set(err?.error?.message ?? 'Could not take the seat. Please try again.');
+        },
+      });
+  }
+
+  // --------------------------------------------------------------- add stack --
+
+  readonly topUpOpen = signal(false);
+
+  /** The chips chosen to add. */
+  readonly topUpAmount = signal(0);
+  readonly topUpBusy = signal(false);
+  readonly topUpError = signal<string | null>(null);
+
+  /** The largest stack a cash table allows, in big blinds. */
+  readonly maxStackBb = MAX_BUY_IN_BIG_BLINDS;
+
+  /** How many chips still fit under the table maximum, counting any already waiting. */
+  readonly topUpRoom = computed(() => {
+    const me = this.humanPlayer();
+    const bigBlind = this.game()?.bigBlind ?? 0;
+    if (!me || bigBlind <= 0) return 0;
+    const room = bigBlind * MAX_BUY_IN_BIG_BLINDS - me.chips - (me.pendingTopUp ?? 0);
+    return Math.max(0, this.wallet.maxBuyIn(room));
+  });
+
+  /** The quick amounts, in big blinds, that still fit; Max fills the stack. */
+  readonly topUpPresets = computed(() => {
+    const bigBlind = this.game()?.bigBlind ?? 0;
+    const room = this.topUpRoom();
+    const steps = [10, 25, 50]
+      .map(bb => ({ label: `+${bb} BB`, amount: bb * bigBlind }))
+      .filter(p => p.amount > 0 && p.amount < room);
+    return [...steps, { label: 'Max', amount: room }];
+  });
+
+  /** During a hand the player is in, added chips wait for it to end. */
+  readonly topUpWaits = computed(() => {
+    const me = this.humanPlayer();
+    return !!me && this.handInProgress() && !this.isGameFinished() && !me.sittingOut;
+  });
+
+  /** The stack once the chips are on it. */
+  readonly topUpStackAfter = computed(() =>
+    (this.humanPlayer()?.chips ?? 0) + (this.humanPlayer()?.pendingTopUp ?? 0) + this.topUpAmount());
+
+  /**
+   * The Add Stack button, for this table by its own rules: a spectator buys in, an empty
+   * stack is refilled as a new buy-in, a stack with chips is topped up to the maximum,
+   * and a tournament stack is the tournament's business.
+   */
+  openAddStack(): void {
+    if (this.isSpectator()) {
+      if (this.canTakeSeat() && this.hasFreeSeat()) {
+        this.openBuyIn(null);
+      } else {
+        this.errorHandler.addInfo(this.isCashTable()
+          ? 'This table is full: there is no seat to buy in for.'
+          : 'Chips cannot be added at a tournament table.');
+      }
+      return;
+    }
+    const me = this.humanPlayer();
+    if (!me) return;
+    if (!this.isCashTable()) {
+      this.errorHandler.addInfo('Chips cannot be added at a tournament table.');
+      return;
+    }
+    if (me.chips <= 0) {
+      this.refillRequested.set(true);
+      return;
+    }
+    if (this.topUpRoom() <= 0) {
+      this.errorHandler.addInfo(`Your stack is already at the table maximum of ${MAX_BUY_IN_BIG_BLINDS} big blinds.`);
+      return;
+    }
+    this.topUpAmount.set(this.topUpRoom());
+    this.topUpError.set(null);
+    this.topUpOpen.set(true);
+  }
+
+  closeTopUp(): void {
+    if (this.topUpBusy()) return;
+    this.topUpOpen.set(false);
+  }
+
+  setTopUp(value: number | string): void {
+    const amount = Math.round(Number(value) || 0);
+    this.topUpAmount.set(Math.min(Math.max(amount, 1), this.topUpRoom()));
+  }
+
+  confirmTopUp(): void {
+    const tableId = this.currentTableId;
+    const me = this.humanPlayer();
+    if (!tableId || !me || this.topUpBusy() || this.topUpAmount() <= 0) return;
+
+    const waits = this.topUpWaits();
+    this.topUpBusy.set(true);
+    this.topUpError.set(null);
+    this.tableService.topUp(tableId, me.id, this.topUpAmount())
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: view => {
+          this.topUpBusy.set(false);
+          this.topUpOpen.set(false);
+          this.applyOwnView(view);
+          if (waits) {
+            this.errorHandler.addInfo('Your chips will be added when this hand ends.');
+          }
+        },
+        error: (err: { error?: { message?: string } }) => {
+          this.topUpBusy.set(false);
+          this.topUpError.set(err?.error?.message ?? 'Could not add chips. Please try again.');
+        },
+      });
+  }
+
+  /** "Seat 3", or "first free seat", for the buy-in heading. */
+  readonly buyInSeatLabel = computed(() => {
+    const seat = this.buyInSeat();
+    return seat === null ? 'First free seat' : `Seat ${seat + 1}`;
+  });
 
   
   
@@ -356,23 +687,39 @@ export class GameTableComponent implements OnInit, OnDestroy {
   });
 
   /**
-   * Players in display order, rotated so the viewer is always at the bottom of the
-   * table. Every real poker client does this: you look at your own seat head-on and
-   * read opponents around you, rather than hunting for yourself among the seats.
+   * Number of seats the felt is laid out for: every seat the table has, whether anyone
+   * is in it or not -- six at a cash table, nine at a tournament one.
    */
-  readonly seatedPlayers = computed(() => {
-    const players = this.sortedPlayers();
-    if (players.length === 0) return [];
-
-    const me = this.humanPlayer();
-    const myIndex = me ? players.findIndex((p) => p.id === me.id) : -1;
-    if (myIndex <= 0) return players;
-
-    return [...players.slice(myIndex), ...players.slice(0, myIndex)];
+  readonly seatCount = computed(() => {
+    const game = this.game();
+    const highestTaken = Math.max(-1, ...(game?.players ?? []).map(p => p.seatPosition ?? 0));
+    return Math.max(game?.maxSeats ?? 0, highestTaken + 1, 2);
   });
 
-  /** Number of seats the felt is laid out for, used to pick a seat-ring layout. */
-  readonly seatCount = computed(() => Math.max(this.seatedPlayers().length, 2));
+  /**
+   * Every seat at the table, in the order they are drawn, each with whoever sits in it.
+   *
+   * <p>Drawn by seat number, so a player keeps their place on the oval as others come and
+   * go, and an empty seat is somewhere to sit. The ring is turned so the viewer's own
+   * seat is at the bottom -- every real poker client does this: you look at your own
+   * seat head-on and read opponents around you. A spectator sees seat 1 there.
+   */
+  readonly seatSlots = computed<SeatSlot[]>(() => {
+    const count = this.seatCount();
+    const bySeat = new Map(this.sortedPlayers().map(p => [p.seatPosition ?? 0, p]));
+    const turn = this.humanPlayer()?.seatPosition ?? 0;
+    return Array.from({ length: count }, (_, seat) => ({
+      seat,
+      display: (((seat - turn) % count) + count) % count,
+      player: bySeat.get(seat) ?? null,
+    }));
+  });
+
+  /** Players around the table, the viewer first: the slots that are taken. */
+  readonly seatedPlayers = computed(() =>
+    [...this.seatSlots()]
+      .sort((a, b) => a.display - b.display)
+      .flatMap(slot => (slot.player ? [slot.player] : [])));
 
   isHero(player: { id?: string }): boolean {
     return !!player?.id && player.id === this.humanPlayer()?.id;
@@ -740,7 +1087,13 @@ export class GameTableComponent implements OnInit, OnDestroy {
       }
       if (this.hadSeat && game && !this.tournamentMode()) {
         this.hadSeat = false;
-        this.returnToLobby('Your seat was given up.');
+        if (this.hosted()) {
+          // Among other open tables, losing a seat is not leaving the table: it stays
+          // open, to watch or to sit down at again.
+          this.errorHandler.addInfo(`Your seat at ${this.tableName()} was given up.`);
+        } else {
+          this.returnToLobby('Your seat was given up.');
+        }
       }
     });
   });
@@ -850,7 +1203,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private launchChipsToWinners(): void {
     const felt = this.felt()?.nativeElement;
     const winners = this.winnerIds();
-    if (!felt || winners.length === 0 || !this.animationsEnabled()) return;
+    // Nobody sees a table that is out of sight, so it does not animate.
+    if (!felt || winners.length === 0 || !this.animationsEnabled() || !this.active()) return;
 
     const feltBox = felt.getBoundingClientRect();
     // From the pot itself, wherever the layout has put it.
@@ -908,9 +1262,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
     initialValue: 'disconnected' as ConnectionStatus,
   });
 
-  readonly tableName = computed(
-    () => this.route.snapshot.queryParamMap.get('tableName') ?? this.game()?.name ?? 'Table'
-  );
+  readonly tableName = computed(() =>
+    (this.hosted() ? null : this.route.snapshot.queryParamMap.get('tableName')) ?? this.game()?.name ?? 'Table');
 
   readonly blinds = computed(() => {
     const game = this.game();
@@ -976,6 +1329,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.closePlayerMenu();
     this.closeKeypad();
     this.chat.close();
+    this.closeBuyIn();
+    this.closeTopUp();
   }
 
   cancelLeave(): void {
@@ -1254,12 +1609,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
     if (this.awayTimer) clearInterval(this.awayTimer);
     if (this.chipTimer) clearTimeout(this.chipTimer);
 
+    // Only this table's feed goes: other tables may be open alongside it, and the
+    // socket is the whole app's, not this table's to close.
     if (this.currentTableId) {
-      this.websocket.unsubscribeFromGame();
-      // A tournament page keeps the socket for its own feed; only a cash table owns it.
-      if (!this.tournamentMode()) {
-        this.websocket.disconnect();
-      }
+      this.websocket.unsubscribeFromGame(this.currentTableId);
     }
     this.destroy$.next();
     this.destroy$.complete();
@@ -1349,8 +1702,11 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
     // The shared feed: what everyone at the table can see. It carries no hole cards at
     // all, so it is merged over what we already hold rather than replacing it.
+    // Messages for every open table arrive on the one socket; each table takes its own.
+    const forThisTable = (update: GameUpdateMessage) => (update.tableId ?? update.gameState?.id) === tableId;
+
     this.websocket.gameUpdates$
-      .pipe(takeUntil(this.destroy$))
+      .pipe(takeUntil(this.destroy$), filter(forThisTable))
       .subscribe(update => {
         // The table itself can be removed out from under this page. Nothing here is
         // worth showing after that, and reloading would only ask for a table the server
@@ -1373,7 +1729,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
     // Our own view, which nobody else receives. This is where our two cards arrive, so
     // it is authoritative and replaces state outright.
     this.websocket.privateGameUpdates$
-      .pipe(takeUntil(this.destroy$))
+      .pipe(takeUntil(this.destroy$), filter(forThisTable))
       .subscribe(update => {
         if (update.gameState) {
           this.store.setGameFromPrivateView(update.gameState);
@@ -1387,7 +1743,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
       takeUntil(this.destroy$),
       filter(action => action !== null),
       tap(action => {
-        if (this.soundEnabled() && action) {
+        // Only the table on screen makes a sound: six tables at once would be a din.
+        if (this.soundEnabled() && this.active() && action) {
           this.soundService.playActionSound(action.type);
         }
       })
@@ -1511,7 +1868,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const playerId = this.humanPlayer()?.id;
 
     this.clearTimers();
-    this.websocket.unsubscribeFromGame();
+    if (tableId) {
+      this.websocket.unsubscribeFromGame(tableId);
+    }
 
     // Navigate either way. A failed request is not a reason to trap somebody at a table
     // they have asked to leave -- the server drops a silent seat on its own before long.
@@ -1521,6 +1880,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
         .subscribe();
     }
 
+    if (this.hosted()) {
+      this.closeTab.emit(null);
+      return;
+    }
     this.router.navigate(['/tables']);
   }
 
@@ -1535,10 +1898,16 @@ export class GameTableComponent implements OnInit, OnDestroy {
    */
   private returnToLobby(reason: string): void {
     this.clearTimers();
-    this.websocket.unsubscribeFromGame();
+    if (this.currentTableId) {
+      this.websocket.unsubscribeFromGame(this.currentTableId);
+    }
     this.currentTableId = null;
     if (this.tournamentMode()) {
       this.tableClosed.emit();
+      return;
+    }
+    if (this.hosted()) {
+      this.closeTab.emit(reason);
       return;
     }
     this.errorHandler.addInfo(reason);
@@ -1572,7 +1941,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
     // After the seats have re-rendered as winners, so their positions are final.
     setTimeout(() => this.launchChipsToWinners());
 
-    if (this.soundEnabled()) {
+    if (this.soundEnabled() && this.active()) {
       const human = this.humanPlayer();
       if (human && this.winnerName() === human.name) {
         this.soundService.playWinSound();
@@ -1746,6 +2115,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   getPlayerStatus(player: Player): string {
     return this.store.getPlayerStatus(player);
+  }
+
+  trackBySeat(index: number, slot: SeatSlot): string {
+    return `${slot.seat}-${slot.player?.id ?? 'empty'}`;
   }
 
   trackByPlayerId(index: number, player: Player): string {

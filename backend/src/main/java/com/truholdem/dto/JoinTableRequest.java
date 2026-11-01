@@ -17,6 +17,21 @@ public class JoinTableRequest {
     @Max(value = 1_000_000, message = "Starting chips must be at most 1,000,000")
     private int startingChips = 1000;
 
+    /**
+     * The seat asked for, counted from 0; absent for the first free one. The server
+     * checks it is a real seat and still free.
+     */
+    @Min(value = 0, message = "Seat must be 0 or more")
+    private Integer seatPosition;
+
+    public Integer getSeatPosition() {
+        return seatPosition;
+    }
+
+    public void setSeatPosition(Integer seatPosition) {
+        this.seatPosition = seatPosition;
+    }
+
     public int getStartingChips() {
         return startingChips;
     }

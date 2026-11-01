@@ -13,7 +13,7 @@ public class CreateTableRequest {
     private String name;
 
     @Min(value = 2, message = "A table needs at least 2 seats")
-    @Max(value = 10, message = "A table seats at most 10")
+    @Max(value = 6, message = "A cash table seats at most 6")
     private int maxSeats = Game.DEFAULT_MAX_SEATS;
 
     @Min(value = 1, message = "Small blind must be positive")

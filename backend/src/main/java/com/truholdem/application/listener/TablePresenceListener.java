@@ -9,9 +9,12 @@ import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 import org.springframework.web.socket.messaging.SessionSubscribeEvent;
+import org.springframework.web.socket.messaging.SessionUnsubscribeEvent;
 
 import java.security.Principal;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -43,8 +46,19 @@ public class TablePresenceListener {
 
     private final TablePresenceService presenceService;
 
+    /**
+     * Which table each table subscription is for, by session and subscription id. An
+     * unsubscribe names only the subscription, so this is how closing one table's tab --
+     * with others still open on the same socket -- is told apart from leaving them all.
+     */
+    private final Map<String, UUID> tableBySubscription = new ConcurrentHashMap<>();
+
     public TablePresenceListener(TablePresenceService presenceService) {
         this.presenceService = presenceService;
+    }
+
+    private static String subscriptionKey(String sessionId, String subscriptionId) {
+        return sessionId + " " + subscriptionId;
     }
 
     @EventListener
@@ -66,9 +80,29 @@ public class TablePresenceListener {
         try {
             UUID tableId = UUID.fromString(matcher.group(1));
             presenceService.watch(sessionId, tableId, principal.getName());
+            String subscriptionId = headers.getSubscriptionId();
+            if (subscriptionId != null) {
+                tableBySubscription.put(subscriptionKey(sessionId, subscriptionId), tableId);
+            }
             logger.debug("{} opened table {}", principal.getName(), tableId);
         } catch (IllegalArgumentException e) {
             logger.warn("Ignoring subscription to malformed table destination {}", destination);
+        }
+    }
+
+    /** One table's tab closed: that table only, the session's others stay open. */
+    @EventListener
+    public void onUnsubscribe(SessionUnsubscribeEvent event) {
+        StompHeaderAccessor headers = StompHeaderAccessor.wrap(event.getMessage());
+        String sessionId = headers.getSessionId();
+        String subscriptionId = headers.getSubscriptionId();
+        if (sessionId == null || subscriptionId == null) {
+            return;
+        }
+
+        UUID tableId = tableBySubscription.remove(subscriptionKey(sessionId, subscriptionId));
+        if (tableId != null) {
+            presenceService.stopWatching(sessionId, tableId);
         }
     }
 
@@ -79,6 +113,7 @@ public class TablePresenceListener {
 
         if (sessionId != null) {
             presenceService.stopWatching(sessionId);
+            tableBySubscription.keySet().removeIf(key -> key.startsWith(sessionId + " "));
         }
     }
 }

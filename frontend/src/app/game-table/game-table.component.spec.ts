@@ -3,12 +3,15 @@ import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testin
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
+import { Card } from '../model/card';
 import { Game } from '../model/game';
 import { Player } from '../model/player';
 import { SoundService } from '../services/sound.service';
 import { UiStateService } from '../services/ui-state.service';
 import { GameTableComponent } from './game-table.component';
 import { GameStore } from '../store/game.store';
+import { TableService } from '../services/table.service';
+import { of, throwError } from 'rxjs';
 
 describe('GameTableComponent', () => {
   let component: GameTableComponent;
@@ -562,14 +565,255 @@ describe('GameTableComponent', () => {
       expect(component.refillOpen()).toBe(true);
       expect(component.refillAmount()).toBe(2000);
 
+      // A refill is a buy-in: 40 big blinds at the least.
       component.setRefill(10);
-      expect(component.refillAmount()).toBe(400);
+      expect(component.refillAmount()).toBe(800);
 
       component.cancelRefill();
       expect(component.refillOpen()).toBe(false);
 
       component['clearTimers']();
       component.ngOnDestroy();
+    }));
+  });
+
+  describe('Seats and spectating', () => {
+    const sixMax = (players: Player[], extra: Partial<Game> = {}): Game =>
+      seatPlayersWithChips({ maxSeats: 6, bigBlind: 50, players, ...extra });
+
+    it('draws every seat the table has, the empty ones included', fakeAsync(() => {
+      sixMax([
+        createMockPlayer({ id: 'p1', name: 'You', seatPosition: 2 }),
+        createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 4 }),
+      ]);
+
+      const slots = component.seatSlots();
+      expect(slots.length).toBe(6);
+      expect(slots.filter(s => s.player).map(s => s.seat)).toEqual([2, 4]);
+    }));
+
+    it("turns the ring so the viewer's own seat is at the bottom", fakeAsync(() => {
+      sixMax([
+        createMockPlayer({ id: 'p1', name: 'You', seatPosition: 2 }),
+        createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 4 }),
+      ]);
+
+      const display = (seat: number) => component.seatSlots().find(s => s.seat === seat)!.display;
+      expect(display(2)).toBe(0);
+      expect(display(4)).toBe(2);
+      expect(display(1)).toBe(5);
+      expect(component.seatedPlayers().map(p => p.id)).toEqual(['p1', 'p2']);
+    }));
+
+    it('makes a viewer with no seat a spectator, who can take any empty seat', fakeAsync(() => {
+      sixMax(
+        [createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 3 })],
+        { viewerPlayerId: undefined });
+
+      expect(component.isSpectator()).toBe(true);
+      expect(component.canTakeSeat()).toBe(true);
+      expect(component.seatSlots().find(s => s.seat === 0)!.display).toBe(0);
+    }));
+
+    it('lets nobody pick a seat at a tournament table, which has nine', fakeAsync(() => {
+      seatPlayersWithChips({ maxSeats: 9, tournamentId: 't-1', viewerPlayerId: undefined });
+
+      expect(component.seatCount()).toBe(9);
+      expect(component.canTakeSeat()).toBe(false);
+    }));
+  });
+
+  describe('Buying in', () => {
+    const spectating = () => {
+      seatPlayersWithChips({
+        maxSeats: 6,
+        bigBlind: 50,
+        viewerPlayerId: undefined,
+        players: [createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1 })],
+      });
+      component['currentTableId'] = 't1';
+    };
+
+    it('offers 40, 60 and 80 BB and Max, and opens at the most allowed', fakeAsync(() => {
+      spectating();
+      component.openBuyIn(3);
+
+      expect(component.buyInOpen()).toBe(true);
+      expect(component.buyInPresets().map(p => p.label)).toEqual(['40 BB', '60 BB', '80 BB', 'Max']);
+      expect(component.buyInBb()).toBe(100);
+      expect(component.buyInChips()).toBe(5000);
+      expect(component.buyInSeatLabel()).toBe('Seat 4');
+    }));
+
+    it('keeps the amount between 40 and 100 big blinds', fakeAsync(() => {
+      spectating();
+      component.openBuyIn(null);
+
+      component.setBuyInBb(10);
+      expect(component.buyInBb()).toBe(40);
+      component.setBuyInBb('250');
+      expect(component.buyInBb()).toBe(100);
+      component.setBuyInBb(63);
+      expect(component.buyInChips()).toBe(3150);
+    }));
+
+    it('will not open for a taken seat, nor for a player already seated', fakeAsync(() => {
+      spectating();
+      component.openBuyIn(1);
+      expect(component.buyInOpen()).toBe(false);
+
+      seatPlayersWithChips({ maxSeats: 6, bigBlind: 50 });
+      component.openBuyIn(4);
+      expect(component.buyInOpen()).toBe(false);
+    }));
+
+    it('asks the server for the seat and stack, and shows the table it answers with', fakeAsync(() => {
+      spectating();
+      const tables = TestBed.inject(TableService);
+      const seated = new Game();
+      seated.players = [createMockPlayer({ id: 'me', name: 'You', seatPosition: 3, chips: 3000 })];
+      seated.viewerPlayerId = 'me';
+      const join = spyOn(tables, 'joinTable').and.returnValue(of(seated));
+      const apply = spyOn(component['store'], 'setGameFromPrivateView');
+
+      component.openBuyIn(3);
+      component.setBuyInBb(60);
+      component.confirmBuyIn();
+
+      expect(join).toHaveBeenCalledWith('t1', { startingChips: 3000, seatPosition: 3 });
+      expect(apply).toHaveBeenCalledWith(seated);
+      expect(component.buyInOpen()).toBe(false);
+    }));
+
+    it('when the seat was taken first, reloads the table and offers the next free seat', fakeAsync(() => {
+      spectating();
+      const tables = TestBed.inject(TableService);
+      spyOn(tables, 'joinTable').and.returnValue(
+        throwError(() => ({ status: 409, error: { message: 'Seat 4 has just been taken. Pick another seat.' } })));
+
+      component.openBuyIn(3);
+      component.confirmBuyIn();
+
+      expect(component['store'].loadTable).toHaveBeenCalledWith('t1');
+      expect(component.buyInSeat()).toBeNull();
+      expect(component.buyInError()).toContain('taken');
+      expect(component.buyInOpen()).toBe(true);
+      expect(component.buyInBusy()).toBe(false);
+    }));
+  });
+
+  describe('Add Stack', () => {
+    const seated = (chips: number, overrides: Partial<Game> = {}) => {
+      seatPlayersWithChips({
+        maxSeats: 6,
+        bigBlind: 50,
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', chips, seatPosition: 0 }),
+          createMockPlayer({ id: 'p2', name: 'Rival', chips: 3000, seatPosition: 1 }),
+        ],
+        ...overrides,
+      });
+      component['currentTableId'] = 't1';
+    };
+
+    it('tops a stack up to the 100 big blind maximum', fakeAsync(() => {
+      seated(3000);
+      component.openAddStack();
+
+      expect(component.topUpOpen()).toBe(true);
+      expect(component.topUpRoom()).toBe(2000);
+      expect(component.topUpAmount()).toBe(2000);
+      expect(component.topUpPresets().map(p => p.label)).toEqual(['+10 BB', '+25 BB', 'Max']);
+
+      component.setTopUp(99_999);
+      expect(component.topUpAmount()).toBe(2000);
+    }));
+
+    it('sends the chips for this table, and says when they wait for the hand to end', fakeAsync(() => {
+      seated(3000, { tableStatus: 'RUNNING', phase: 'FLOP' });
+      const tables = TestBed.inject(TableService);
+      const topUp = spyOn(tables, 'topUp').and.returnValue(of(new Game()));
+      spyOn(component['store'], 'setGameFromPrivateView');
+
+      component.openAddStack();
+      component.setTopUp(500);
+      expect(component.topUpWaits()).toBe(true);
+      component.confirmTopUp();
+
+      expect(topUp).toHaveBeenCalledWith('t1', 'p1', 500);
+      expect(component.topUpOpen()).toBe(false);
+    }));
+
+    it('refills an empty stack instead, as a new buy-in', fakeAsync(() => {
+      seated(0);
+      component.openAddStack();
+
+      expect(component.topUpOpen()).toBe(false);
+      expect(component.refillRequested()).toBe(true);
+    }));
+
+    it('has nothing to add to a stack already at the maximum', fakeAsync(() => {
+      seated(5000);
+      component.openAddStack();
+      expect(component.topUpOpen()).toBe(false);
+    }));
+
+    it('offers a spectator the buy-in, not chips', fakeAsync(() => {
+      seatPlayersWithChips({
+        maxSeats: 6,
+        bigBlind: 50,
+        viewerPlayerId: undefined,
+        players: [createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1 })],
+      });
+      component.openAddStack();
+
+      expect(component.topUpOpen()).toBe(false);
+      expect(component.buyInOpen()).toBe(true);
+    }));
+  });
+
+  describe('Tab state', () => {
+    it("reports the player's own cards and folded state for the table's tab", fakeAsync(() => {
+      const hand = [{ suit: 'HEARTS', value: 'ACE' }, { suit: 'SPADES', value: 'KING' }] as Card[];
+      seatPlayersWithChips({
+        tableStatus: 'RUNNING',
+        phase: 'FLOP',
+        bigBlind: 50,
+        smallBlind: 25,
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', hand, folded: true }),
+          createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1 }),
+        ],
+      });
+
+      const tab = component.tabState();
+      expect(tab.heroCards).toEqual(hand);
+      expect(tab.folded).toBe(true);
+      expect(tab.seated).toBe(true);
+      expect(tab.stakes).toBe('25 / 50');
+    }));
+
+    it("puts nobody's cards on a spectator's tab", fakeAsync(() => {
+      seatPlayersWithChips({ viewerPlayerId: undefined, tableStatus: 'RUNNING' });
+      expect(component.tabState().heroCards).toEqual([]);
+      expect(component.tabState().seated).toBe(false);
+    }));
+
+    it("anchors the player's turn to the server's time left", fakeAsync(() => {
+      const before = Date.now();
+      seatPlayersWithChips({
+        tableStatus: 'RUNNING',
+        phase: 'FLOP',
+        currentPlayerIndex: 0,
+        turnSeconds: 30,
+        turnSecondsRemaining: 12,
+      });
+
+      const tab = component.tabState();
+      expect(tab.heroTurn).toBe(true);
+      expect(tab.turnSeconds).toBe(30);
+      expect(tab.turnEndsAt! - before).toBeGreaterThanOrEqual(12_000);
+      expect(tab.turnEndsAt! - before).toBeLessThan(13_000);
     }));
   });
 

@@ -1,0 +1,107 @@
+<div class="mt" data-cy="multi-table">
+
+	<!-- The header: the menu, a tab for every open table and the way to open another,
+	     and chips for the table on screen. -->
+	<header class="mt-bar">
+		<div class="mt-menu">
+			<button type="button" class="mt-btn" (click)="toggleMenu()" [attr.aria-expanded]="menuOpen()"
+				aria-haspopup="menu" aria-label="Menu" data-cy="table-menu-btn">
+				<app-icon [name]="menuOpen() ? 'close' : 'menu'" [size]="20" />
+			</button>
+
+			<div class="mt-menu-list" *ngIf="menuOpen()" role="menu" data-cy="table-menu">
+				<button type="button" role="menuitem" class="mt-menu-item" (click)="goToLobby()" data-cy="lobby-btn">
+					<app-icon name="back" [size]="16" />
+					Lobby
+				</button>
+				<button type="button" role="menuitem" class="mt-menu-item" (click)="toggleSound()"
+					[attr.aria-pressed]="soundEnabled()" data-cy="sound-btn">
+					<app-icon [name]="soundEnabled() ? 'volume' : 'volume-off'" [size]="16" />
+					{{ soundEnabled() ? 'Sound on' : 'Sound off' }}
+				</button>
+				<button type="button" role="menuitem" class="mt-menu-item is-danger" *ngIf="open.activeId()"
+					(click)="closeActiveTable()" data-cy="leave-table-btn">
+					<app-icon name="logout" [size]="16" />
+					{{ activeSeated() ? 'Leave table' : 'Close table' }}
+				</button>
+			</div>
+		</div>
+
+		<!-- The tabs scroll when there are more than fit; the plus stays at their end, and
+		     at the end of the space when they overflow, so it is always in reach. -->
+		<nav class="mt-nav" aria-label="Open tables">
+			<div class="mt-strip" #strip role="tablist">
+				<button type="button" role="tab" class="mt-tab" *ngFor="let table of open.tables(); trackBy: trackById"
+					[class.is-active]="table.id === open.activeId()"
+					[class.is-turn]="stateOf(table)?.heroTurn"
+					[class.is-folded]="stateOf(table)?.folded"
+					[class.has-cards]="cardsOf(table).length > 0"
+					[attr.aria-selected]="table.id === open.activeId()"
+					[title]="titleOf(table)" [attr.aria-label]="ariaOf(table)"
+					(click)="activate(table)" data-cy="table-tab">
+
+					<!-- The player's own two cards at this table, and nobody else's. -->
+					<span class="mt-cards" *ngIf="cardsOf(table).length > 0; else tabLabel" data-cy="tab-cards">
+						<app-playing-card *ngFor="let card of cardsOf(table); trackBy: trackByCard"
+							[card]="card" size="opponent" class="mt-card"></app-playing-card>
+						<span class="mt-tab-stakes">{{ labelOf(table) }}</span>
+					</span>
+					<ng-template #tabLabel><span class="mt-tab-label">{{ labelOf(table) }}</span></ng-template>
+
+					<!-- On the clock here: a ring round the tab that drains with the server's turn
+					     clock, started from the time the server says is left. -->
+					<svg class="mt-ring" *ngFor="let ring of ringsOf(table); trackBy: trackByRing" aria-hidden="true"
+						data-cy="tab-turn-ring">
+						<rect class="mt-ring-track" x="0" y="0" width="100%" height="100%" rx="14" ry="14" pathLength="100" />
+						<rect class="mt-ring-time" x="0" y="0" width="100%" height="100%" rx="14" ry="14" pathLength="100"
+							[style.animation-duration.ms]="ring.total" [style.animation-delay.ms]="ring.delay" />
+					</svg>
+
+					<span class="mt-unread" *ngIf="(stateOf(table)?.unreadChat ?? 0) > 0" aria-hidden="true"></span>
+				</button>
+			</div>
+
+			<button type="button" class="mt-btn mt-plus" (click)="addTable()" [class.is-full]="open.isFull()"
+				[attr.aria-disabled]="open.isFull()"
+				[attr.aria-label]="open.isFull() ? 'Table limit reached: ' + maxTables + ' open' : 'Open another table'"
+				[title]="open.isFull() ? maxTables + ' tables open: close one to open another' : 'Open another table'"
+				data-cy="add-table-btn">
+				<app-icon name="plus" [size]="18" />
+			</button>
+		</nav>
+
+		<button type="button" class="mt-btn mt-stack" (click)="addStack()" [disabled]="!open.activeId()"
+			title="Add chips" aria-label="Add chips to this table" data-cy="add-stack-btn">
+			<app-icon name="chip-stack" [size]="19" />
+			<span class="mt-stack-plus" aria-hidden="true">+</span>
+		</button>
+
+		<div class="mt-notice" *ngIf="notice() as message" role="status" data-cy="table-notice">{{ message }}</div>
+	</header>
+
+	<!-- Every open table, alive: only the one on screen is shown. -->
+	<main class="mt-tables" (touchstart)="onTouchStart($event)" (touchend)="onTouchEnd($event)">
+		<app-game-table *ngFor="let table of open.tables(); trackBy: trackById"
+			[tableId]="table.id"
+			[hosted]="true"
+			[active]="table.id === open.activeId()"
+			[class.is-hidden]="table.id !== open.activeId()"
+			[attr.aria-hidden]="table.id !== open.activeId() ? 'true' : null"
+			(closeTab)="onTableClosed(table, $event)"></app-game-table>
+	</main>
+
+	<!-- The lobby, for picking another table, over the open ones so they keep playing. -->
+	<div class="mt-picker" *ngIf="pickerOpen()" role="dialog" aria-modal="true" aria-labelledby="mt-picker-title"
+		data-cy="table-picker">
+		<div class="mt-picker-head">
+			<h2 class="mt-picker-title" id="mt-picker-title">Open a table</h2>
+			<span class="mt-picker-count numeric">{{ open.count() }} / {{ maxTables }} open</span>
+			<button type="button" class="mt-btn" (click)="closePicker()" aria-label="Close" data-cy="close-picker-btn">
+				<app-icon name="close" [size]="18" />
+			</button>
+		</div>
+		<div class="mt-picker-body">
+			<app-tables [picker]="true" [openIds]="openIds()" (picked)="openPicked($event)"></app-tables>
+		</div>
+	</div>
+</div>
