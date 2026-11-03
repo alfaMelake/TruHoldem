@@ -1,0 +1,67 @@
+<div class="my-tables" data-cy="my-tables-page">
+  <header class="page-head">
+    <h1 class="page-title">My Tables</h1>
+    @if (!loading() && !error()) {
+      <span class="page-count numeric" data-cy="my-tables-count">
+        {{ tables().length }} {{ tables().length === 1 ? 'table' : 'tables' }}
+      </span>
+    }
+  </header>
+
+  @if (error(); as message) {
+    <div class="alert" role="alert" data-cy="my-tables-error">
+      <app-icon name="warning" [size]="17" />
+      <span class="alert-text">{{ message }}</span>
+      @if (needsSignIn()) {
+        <a routerLink="/auth/login" class="btn-primary btn-sm">Sign in</a>
+      } @else {
+        <button type="button" class="btn-secondary btn-sm" (click)="refresh()">Try again</button>
+      }
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="list" aria-busy="true" aria-label="Loading your tables">
+      @for (n of [1, 2]; track n) {
+        <div class="row is-skeleton"><div class="skeleton" style="height: 14px; width: 60%"></div></div>
+      }
+    </div>
+  } @else if (tables().length === 0 && !error()) {
+    <div class="empty-state" data-cy="my-tables-empty">
+      <div class="empty-state-art">
+        <app-icon name="table" [size]="56" [strokeWidth]="1" />
+      </div>
+      <p class="empty-state-title">You're not seated at any table</p>
+      <p class="empty-state-body">Join a table from the lobby and it shows up here.</p>
+      <div class="empty-state-actions">
+        <a routerLink="/tables" class="btn-primary">Go to the lobby</a>
+      </div>
+    </div>
+  } @else {
+    <!-- Every seat the server says is the player's. A row goes back to that seat. -->
+    <ul class="list" aria-label="Tables you are seated at">
+      @for (table of tables(); track trackById($index, table)) {
+        <li>
+          <button type="button" class="row" [class.is-turn]="table.yourTurn" [class.is-away]="table.away"
+            (click)="open(table)" [attr.aria-label]="'Go back to ' + table.name + ', ' + statusOf(table)"
+            data-cy="my-table">
+            <span class="row-main">
+              <span class="row-name" data-cy="my-table-name">{{ table.name }}</span>
+              <span class="row-game">{{ gameOf(table) }}</span>
+            </span>
+            <span class="row-status" data-cy="my-table-status">{{ statusOf(table) }}</span>
+            <span class="row-meta numeric">
+              <span class="meta-item" title="Stakes">{{ table.smallBlind | number }}/{{ table.bigBlind | number }}</span>
+              <span class="meta-item" title="Your seat">Seat {{ table.seatPosition + 1 }}</span>
+              <span class="meta-item" title="Players seated">{{ table.seatedPlayers }}/{{ table.maxSeats }} players</span>
+              <span class="meta-item meta-stack" title="Your stack">
+                <span class="coin" aria-hidden="true"></span>{{ table.chips | number }}
+              </span>
+            </span>
+            <app-icon class="row-go" name="chevron-right" [size]="18" />
+          </button>
+        </li>
+      }
+    </ul>
+  }
+</div>

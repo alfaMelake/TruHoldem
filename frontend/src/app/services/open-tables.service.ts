@@ -1,4 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { distinctUntilChanged, map, skip } from 'rxjs';
 
 import { Card } from '../model/card';
 import { AuthService } from './auth.service';
@@ -11,6 +13,11 @@ export interface OpenTable {
   id: string;
   /** What the tab is called until the table has said its own name. */
   name: string;
+  /**
+   * Whether the player was last known to be seated there, rather than watching. What a
+   * reload falls back on when the server cannot be asked which seats are theirs.
+   */
+  seated?: boolean;
 }
 
 /**
@@ -51,7 +58,9 @@ interface StoredTables {
  * to its own table view, which stays alive and connected for as long as its tab is open;
  * switching tabs changes which one is shown, never what any of them is doing.
  *
- * <p>The list is saved in the browser, so a refresh opens the same tables again.
+ * <p>The list is saved in the browser, so a refresh opens the player's tables again --
+ * the ones they are seated at. Watching does not survive a reload: a table is not
+ * reopened just because it was on screen before.
  */
 @Injectable({ providedIn: 'root' })
 export class OpenTablesService {
@@ -69,16 +78,50 @@ export class OpenTablesService {
   readonly isFull = computed(() => this._tables().length >= MAX_OPEN_TABLES);
   readonly count = computed(() => this._tables().length);
 
-  /** Loads the tables this account had open, if it has not been loaded yet. */
-  restore(): void {
+  /**
+   * Whether this page has put back the tables from before it loaded. Held in memory, so it
+   * is false again after every reload -- which is exactly when it has to be done again.
+   */
+  private _restored = false;
+
+  get restored(): boolean {
+    return this._restored;
+  }
+
+  constructor() {
+    // Signing out, or another account signing in on this page, starts from that account's
+    // own tables: the last one's tabs -- their cards among them -- are not kept in memory
+    // for whoever signs in next.
+    this.auth.currentUser$
+      .pipe(
+        map(user => user?.username?.toLowerCase() ?? null),
+        distinctUntilChanged(),
+        skip(1),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => this.forget());
+  }
+
+  /**
+   * Puts back the tables this account had open before the page loaded: the ones it holds
+   * a seat at, in the order they were in, and nothing it was only watching.
+   *
+   * @param seatedIds the tables the server says the player is seated at; null when it
+   *   could not be asked, and each table's last-known seat stands in for its answer
+   */
+  restoreSeated(seatedIds: ReadonlySet<string> | null): void {
     const saved = this.read();
-    if (!saved) return;
-    const tables = saved.tables
+    const seated = (table: OpenTable) => (seatedIds ? seatedIds.has(table.id) : table.seated === true);
+    const tables = (saved?.tables ?? [])
       .filter(t => t && typeof t.id === 'string' && t.id.length > 0)
+      .filter(seated)
+      .map(t => ({ ...t, seated: true }))
       .slice(0, MAX_OPEN_TABLES);
     this._tables.set(tables);
-    const active = tables.some(t => t.id === saved.activeId) ? saved.activeId : tables[0]?.id ?? null;
+    const active = tables.some(t => t.id === saved?.activeId) ? saved!.activeId : tables[0]?.id ?? null;
     this._activeId.set(active);
+    this._restored = true;
+    this.save();
   }
 
   /** Whether this account has tables saved from before, to come back to. */
@@ -138,10 +181,12 @@ export class OpenTablesService {
   report(id: string, state: TableTabState): void {
     if (!this._tables().some(t => t.id === id)) return;
     this._states.update(map => new Map(map).set(id, state));
-    // Remember the table's real name, so a restored tab is labelled before it loads.
+    // Remember the table's real name, so a restored tab is labelled before it loads, and
+    // whether the player is seated there, for a reload that cannot reach the server.
     const table = this._tables().find(t => t.id === id);
-    if (table && state.name && table.name !== state.name) {
-      this._tables.update(list => list.map(t => (t.id === id ? { ...t, name: state.name } : t)));
+    const name = state.name || table?.name || '';
+    if (table && (table.name !== name || table.seated !== state.seated)) {
+      this._tables.update(list => list.map(t => (t.id === id ? { ...t, name, seated: state.seated } : t)));
       this.save();
     }
   }
@@ -152,6 +197,14 @@ export class OpenTablesService {
     this._activeId.set(null);
     this._states.set(new Map());
     this.save();
+  }
+
+  /** Drops what this page holds in memory, leaving what is saved for the account to come back to. */
+  private forget(): void {
+    this._tables.set([]);
+    this._activeId.set(null);
+    this._states.set(new Map());
+    this._restored = false;
   }
 
   private key(): string | null {

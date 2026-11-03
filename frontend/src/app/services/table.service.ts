@@ -21,6 +21,31 @@ export interface TableSummary {
   playerNames: string[];
 }
 
+/**
+ * A table the signed-in player is seated at, with their own place there. Mirrors the
+ * backend MyTableDto: nothing about anybody else's seat but how many there are.
+ */
+export interface MyTable {
+  id: string;
+  name: string;
+  status: 'WAITING' | 'RUNNING' | 'CLOSED';
+  /** The tournament the table belongs to; null at a cash table. */
+  tournamentId: string | null;
+  smallBlind: number;
+  bigBlind: number;
+  ante: number;
+  seatedPlayers: number;
+  maxSeats: number;
+  /** The player's own seat, counted from 0. */
+  seatPosition: number;
+  /** The player's own stack there. */
+  chips: number;
+  /** Sitting out, or out of chips. */
+  away: boolean;
+  /** A hand is being played there and the player is the one being asked to act. */
+  yourTurn: boolean;
+}
+
 export interface CreateTableRequest {
   name: string;
   maxSeats: number;
@@ -52,6 +77,21 @@ export class TableService {
 
   listTables(): Observable<TableSummary[]> {
     return this.http.get<TableSummary[]>(this.API_URL);
+  }
+
+  /** The tables the signed-in player holds a seat at. Watching a table is not a seat. */
+  myTables(): Observable<MyTable[]> {
+    return this.http.get<MyTable[]>(`${this.API_URL}/mine`);
+  }
+
+  /**
+   * The table Quick Join would seat the player at: one with a free seat they are not at,
+   * at the stakes of `nearTableId` or the nearest. Null when there is none. Nothing is
+   * reserved by asking -- the seat is taken by joining.
+   */
+  quickJoin(nearTableId: string | null): Observable<TableSummary | null> {
+    const params: Record<string, string> = nearTableId ? { near: nearTableId } : {};
+    return this.http.get<TableSummary | null>(`${this.API_URL}/quick-join`, { params });
   }
 
   createTable(request: CreateTableRequest): Observable<TableSummary> {

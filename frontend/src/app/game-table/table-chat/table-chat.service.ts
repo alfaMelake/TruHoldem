@@ -9,6 +9,9 @@ import { WebSocketService } from '../../services/websocket.service';
 /** Longest message the server accepts, in characters. */
 export const CHAT_MAX_LENGTH = 300;
 
+/** What the chat says to somebody watching the table rather than sitting at it. */
+const SEATED_ONLY = 'Only players seated at this table can use its chat.';
+
 /** How many messages a page of history holds. */
 const HISTORY_PAGE = 50;
 
@@ -73,6 +76,9 @@ export class TableChatService implements OnDestroy {
   /** The viewer's seat, which is how their own messages are told apart. */
   readonly viewerPlayerId = signal<string | null>(null);
 
+  /** The table has said the viewer holds no seat there: they are watching. */
+  private spectating = false;
+
   /** The live feed is up. While it is not, the panel says so; sending still works. */
   readonly connected = signal(false);
 
@@ -92,7 +98,12 @@ export class TableChatService implements OnDestroy {
     const session = ++this.session;
 
     // History does not wait for the live feed: it is there even if the socket is not.
-    this.loadLatest(tableId, session);
+    // It does wait for a seat, the only thing that may read it.
+    if (this.viewerPlayerId()) {
+      this.loadLatest(tableId, session);
+    } else if (this.spectating) {
+      this.unavailable.set(SEATED_ONLY);
+    }
     let first = true;
 
     this.connection = this.websocket.connectionStatus$.subscribe(up => {
@@ -105,9 +116,32 @@ export class TableChatService implements OnDestroy {
       if (session !== this.session) return;
       this.attachFeed(tableId);
       // Anything said while the connection was down is fetched, not lost.
-      if (!first) this.loadLatest(tableId, session);
+      if (!first && this.viewerPlayerId()) this.loadLatest(tableId, session);
       first = false;
     });
+  }
+
+  /**
+   * Who is viewing: their seat, null for somebody watching, or undefined while the table
+   * has not said yet.
+   *
+   * <p>Only a seat may read a table's chat, so a spectator is told as much without the
+   * server being asked -- asking only earns a refusal -- and the history is fetched the
+   * moment they sit down rather than at the next reconnect.
+   */
+  setViewer(playerId: string | null | undefined): void {
+    if (playerId === undefined) return;
+    const before = this.viewerPlayerId();
+    this.spectating = playerId === null;
+    this.viewerPlayerId.set(playerId);
+    if (!playerId) {
+      this.unavailable.set(SEATED_ONLY);
+      return;
+    }
+    if (playerId !== before) {
+      this.unavailable.set(null);
+      if (this.tableId) this.loadLatest(this.tableId, this.session);
+    }
   }
 
   /** Leaves the table's chat: no more messages arrive, and nothing is kept. */
@@ -236,7 +270,7 @@ export class TableChatService implements OnDestroy {
       error: (err: HttpErrorResponse) => {
         if (session !== this.session) return;
         if (err.status === 403) {
-          this.unavailable.set('Only players seated at this table can use its chat.');
+          this.unavailable.set(SEATED_ONLY);
         }
       },
     });

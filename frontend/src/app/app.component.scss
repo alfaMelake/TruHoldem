@@ -335,6 +335,87 @@
   }
 }
 
+// ----------------------------------------------------------- phone footer --
+// Three icons along the bottom of a phone: small, evenly spaced, clear of the home
+// indicator. Pages get its height back as padding, so nothing ends up underneath it.
+.app-footer {
+  display: none;
+}
+
+@media (width <= 680px), (height <= 500px) and (orientation: landscape) {
+  .app-shell {
+    --footer-height: 50px;
+  }
+
+  .app-footer {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--z-header);
+    display: flex;
+    align-items: stretch;
+    justify-content: space-around;
+    height: calc(var(--footer-height) + env(safe-area-inset-bottom, 0px));
+    padding: 0 var(--space-4) env(safe-area-inset-bottom, 0px);
+    background: rgb(11 13 22 / 92%);
+    border-top: 1px solid var(--border-subtle);
+    backdrop-filter: blur(12px);
+  }
+
+  .app-shell.has-footer .app-main {
+    padding-bottom: calc(var(--footer-height) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .footer-item {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 1;
+    max-width: 96px;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: color var(--duration-fast) var(--ease-out);
+
+    &:hover:not(:disabled) {
+      color: var(--text-primary);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -4px;
+      border-radius: var(--radius-md);
+    }
+
+    // On this page: lit, with a bar along the top edge.
+    &.is-active {
+      color: var(--accent);
+
+      &::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 50%;
+        width: 26px;
+        height: 2px;
+        background: var(--accent);
+        border-radius: 0 0 2px 2px;
+        transform: translateX(-50%);
+      }
+    }
+
+    // Placeholders, not broken buttons: dimmed, and nothing to press yet.
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+}
+
 // The settings cog is in the mobile menu; keeping it in the bar too crowds out
 // the wallet on a 375px screen.
 @media (width <= 560px) {

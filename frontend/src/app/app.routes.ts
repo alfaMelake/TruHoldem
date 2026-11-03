@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { gameGuard, replayGuard } from './guards/game.guard';
+import { authGuard } from './guards/auth.guard';
 
 export const routes: Routes = [
   {
@@ -27,6 +28,15 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./tables/tables.component').then((m) => m.TablesComponent),
     title: 'Poker Room - TruHoldem',
+  },
+
+  {
+    // The tables the player is seated at, from the server's own seating.
+    path: 'my-tables',
+    loadComponent: () =>
+      import('./my-tables/my-tables.component').then((m) => m.MyTablesComponent),
+    canActivate: [authGuard],
+    title: 'My Tables - TruHoldem',
   },
 
   {

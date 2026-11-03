@@ -191,8 +191,11 @@ async function findPlayerToAct(clients: PokerClient[]): Promise<PokerClient> {
   throw new Error('No player was able to act within 60s');
 }
 
+/**
+ * The hand being played at the table on screen. Read from the table itself: tables open in
+ * tabs under one shared header now, and the per-table status bar that printed it is gone.
+ */
 async function handNumber(client: PokerClient): Promise<number> {
-  const text = await client.page.getByTestId('hand-number').textContent();
-  const digits = text?.match(/\d+/)?.[0];
-  return digits ? Number(digits) : 0;
+  const value = await client.page.locator('[data-cy="poker-table"]:visible').getAttribute('data-hand-number');
+  return value ? Number(value) : 0;
 }

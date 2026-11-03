@@ -106,18 +106,50 @@ describe('OpenTablesService', () => {
     expect(service.states().size).toBe(0);
   });
 
-  it('brings back the same tables, and the same one on screen, after a refresh', () => {
+  it('brings back the tables the player is seated at after a refresh, the same one on screen', () => {
     service.open('t1', 'Addis');
     service.open('t2', 'Bole');
     service.open('t3', 'Piassa');
     service.activate('t2');
 
     const after = fresh();
-    after.restore();
+    expect(after.restored).toBe(false);
+    after.restoreSeated(new Set(['t1', 't2', 't3']));
 
     expect(after.tables().map(t => t.id)).toEqual(['t1', 't2', 't3']);
     expect(after.activeId()).toBe('t2');
+    expect(after.restored).toBe(true);
     expect(after.hasSaved()).toBe(true);
+  });
+
+  it('does not bring back a table the player was only watching', () => {
+    service.open('t1', 'Addis');
+    service.open('watched', 'Bole');
+    service.open('t3', 'Piassa');
+    service.activate('watched');
+
+    const after = fresh();
+    after.restoreSeated(new Set(['t1', 't3']));
+
+    expect(after.tables().map(t => t.id)).toEqual(['t1', 't3']);
+    // The table on screen was the one being watched, so the first seated one takes its place.
+    expect(after.activeId()).toBe('t1');
+    // And it is gone from what is saved too.
+    const again = fresh();
+    again.restoreSeated(null);
+    expect(again.tables().map(t => t.id)).toEqual(['t1', 't3']);
+  });
+
+  it("falls back on each table's last-known seat when the server cannot be asked", () => {
+    service.open('t1', '');
+    service.open('t2', '');
+    service.report('t1', state({ name: 'Addis', seated: true }));
+    service.report('t2', state({ name: 'Bole', seated: false }));
+
+    const after = fresh();
+    after.restoreSeated(null);
+
+    expect(after.tables()).toEqual([{ id: 't1', name: 'Addis', seated: true }]);
   });
 
   it("keeps one account's tables apart from another's", () => {
@@ -125,9 +157,31 @@ describe('OpenTablesService', () => {
 
     user = { username: 'Somebody' };
     const other = fresh();
-    other.restore();
+    other.restoreSeated(new Set(['t1']));
 
     expect(other.tables()).toEqual([]);
     expect(other.hasSaved()).toBe(false);
+  });
+
+  it('drops the last account\'s tabs from memory when another signs in on the same page', () => {
+    const currentUser$ = new BehaviorSubject<{ username: string } | null>({ username: 'Alfa' });
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        OpenTablesService,
+        { provide: AuthService, useValue: { getCurrentUserValue: () => currentUser$.value, currentUser$ } },
+      ],
+    });
+    const tabs = TestBed.inject(OpenTablesService);
+    tabs.restoreSeated(new Set());
+    tabs.open('t1', 'Addis');
+    tabs.report('t1', state({ heroCards: [{ suit: 'HEARTS', value: 'ACE' }] as never }));
+
+    currentUser$.next(null);
+    currentUser$.next({ username: 'Somebody' });
+
+    expect(tabs.tables()).toEqual([]);
+    expect(tabs.states().size).toBe(0);
+    expect(tabs.restored).toBe(false);
   });
 });

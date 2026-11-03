@@ -319,11 +319,124 @@ public class PokerGameService {
         return saved;
     }
 
-    /** Tables the lobby should show: open for seating or already running. */
+    /**
+     * Tables the lobby shows: the room's own cash tables (see {@code LobbyTableService}),
+     * open for seating or already running, lowest stakes first.
+     *
+     * <p>Any other table -- made through the API, or left from before the lobby had a fixed
+     * list -- is not advertised here, but nothing about it changes: whoever is seated there
+     * still plays there, and finds it under their own tables.
+     */
     @Transactional(readOnly = true)
     public List<Game> listTables() {
-        return gameRepository.findByTableStatusInAndTournamentIdIsNullOrderByCreatedAtDesc(
-                List.of(TableStatus.WAITING, TableStatus.RUNNING));
+        return gameRepository.findLobbyTables(List.of(TableStatus.WAITING, TableStatus.RUNNING));
+    }
+
+    /**
+     * Makes a table one of the lobby's, or keeps one in line with its configuration: the
+     * key and name always, the blinds and seats only while nobody is sitting there --
+     * changing the stakes under somebody who bought in for the old ones is not on.
+     *
+     * @return the table, with its stakes as they now are
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game configureLobbyTable(UUID gameId, String lobbyKey, String name, int smallBlind, int bigBlind,
+                                    int maxSeats) {
+        Game game = findGameById(gameId);
+        rejectTournamentTable(game, "A tournament table cannot be a lobby table");
+
+        boolean changed = !lobbyKey.equals(game.getLobbyKey()) || !name.equals(game.getName());
+        game.setLobbyKey(lobbyKey);
+        game.setName(name);
+
+        boolean stakesChange = game.getSmallBlind() != smallBlind || game.getBigBlind() != bigBlind
+                || game.getMaxSeats() != maxSeats;
+        if (stakesChange && game.getPlayers().isEmpty()) {
+            game.setSmallBlind(smallBlind);
+            game.setBigBlind(bigBlind);
+            game.setMinRaiseAmount(bigBlind);
+            game.setMaxSeats(maxSeats);
+            changed = true;
+        } else if (stakesChange) {
+            logger.warn("Lobby table {} ({}) has players, so it stays at {}/{} with {} seats until it is empty; "
+                            + "configured {}/{} with {} seats", name, gameId, game.getSmallBlind(), game.getBigBlind(),
+                    game.getMaxSeats(), smallBlind, bigBlind, maxSeats);
+        }
+        // Unchanged, it is not written: a restart in the middle of a hand leaves that hand's
+        // table alone rather than racing the table clock for it.
+        return changed ? gameRepository.save(game) : game;
+    }
+
+    /**
+     * Takes a table out of the lobby. It is not deleted -- anybody sitting there plays on,
+     * and finds it under their own tables -- it is just no longer advertised.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game retireLobbyTable(UUID gameId) {
+        Game game = findGameById(gameId);
+        game.setLobbyKey(null);
+        return gameRepository.save(game);
+    }
+
+    /**
+     * The tables an account is seated at: what "My Tables" lists, and what a page that
+     * has just been refreshed opens again. A seat its player has given up does not
+     * count, nor does watching a table, which holds no seat at all.
+     */
+    @Transactional(readOnly = true)
+    public List<Game> listTablesForUser(UUID userId) {
+        if (userId == null) {
+            return List.of();
+        }
+        return gameRepository.findTablesSeatingUser(userId, List.of(TableStatus.WAITING, TableStatus.RUNNING));
+    }
+
+    /**
+     * Where Quick Join puts a player: a lobby table with a free seat that they are not
+     * already at.
+     *
+     * <p>Tables at the stakes of the one they are looking at come first, then the
+     * nearest stakes to it; at the same stakes a table with players beats an empty one,
+     * and a busier table a quieter one, so they are dealt in soonest. The seat itself is
+     * not chosen here: the buy-in takes whichever is free when it is confirmed, which a
+     * seat picked now might not still be.
+     *
+     * @param nearTableId the table on the player's screen, whose stakes to match; null for any
+     */
+    @Transactional(readOnly = true)
+    public Optional<Game> findQuickJoinTable(UUID userId, UUID nearTableId) {
+        if (userId == null) {
+            return Optional.empty();
+        }
+        Integer nearBigBlind = nearTableId == null ? null : getGame(nearTableId)
+                .filter(table -> !table.isTournamentTable())
+                .map(Game::getBigBlind)
+                .orElse(null);
+
+        Comparator<Game> best = Comparator
+                .comparingDouble((Game table) -> stakesApart(table, nearBigBlind))
+                .thenComparing(table -> seatedCount(table) == 0)
+                .thenComparing(Comparator.comparingInt(PokerGameService::seatedCount).reversed())
+                .thenComparing(Game::getName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
+
+        return listTables().stream()
+                .filter(Game::isJoinable)
+                // Not a table they are at, nor one they are on the way out of.
+                .filter(table -> table.getPlayers().stream().noneMatch(p -> userId.equals(p.getUserId())))
+                .min(best);
+    }
+
+    /** How far apart two tables' stakes are, as a ratio, so 20 is as far from 40 as 40 from 80. */
+    private static double stakesApart(Game table, Integer nearBigBlind) {
+        if (nearBigBlind == null || nearBigBlind <= 0 || table.getBigBlind() <= 0) {
+            return 0;
+        }
+        return Math.abs(Math.log((double) table.getBigBlind() / nearBigBlind));
+    }
+
+    /** Players sitting at a table, not counting any on their way out. */
+    private static int seatedCount(Game table) {
+        return (int) table.getPlayers().stream().filter(p -> !p.isLeaving()).count();
     }
 
     /**
@@ -481,6 +594,11 @@ public class PokerGameService {
     public void deleteTable(UUID gameId) {
         Game game = findGameById(gameId);
         rejectTournamentTable(game, "A tournament table is closed by its tournament");
+        // The room's own tables are configuration, not clutter: removing one would only
+        // have the next start-up make it again, empty, with its players gone.
+        if (game.isLobbyTable()) {
+            throw new IllegalStateException("This is one of the lobby's tables and cannot be removed");
+        }
 
         // Said while the table still exists, so pages showing it are sent to the lobby
         // rather than left polling for a table the server can no longer describe.

@@ -40,19 +40,7 @@
         </button>
       }
     }
-
-    <button class="btn-primary btn-sm new-table-btn" (click)="showCreate.set(!showCreate())"
-      data-cy="new-table-btn">
-      <app-icon [name]="showCreate() ? 'close' : 'plus'" [size]="15" />
-      {{ showCreate() ? 'Cancel' : 'New table' }}
-    </button>
   </nav>
-
-  <!-- Same control, outside the scrolling tab row, for narrow screens. -->
-  <button class="btn-primary mobile-create" (click)="showCreate.set(!showCreate())">
-    <app-icon [name]="showCreate() ? 'close' : 'plus'" [size]="16" />
-    {{ showCreate() ? 'Cancel' : 'New table' }}
-  </button>
 
   @if (error()) {
     <div class="alert" role="alert" data-cy="table-error">
@@ -64,32 +52,14 @@
     </div>
   }
 
-  @if (showCreate()) {
-    <section class="create-panel panel" data-cy="create-table-panel">
-      <h2 class="create-title">Create a table</h2>
-      <div class="create-grid">
-        <div class="field-group">
-          <label class="field-label" for="new-table-name">Table name</label>
-          <input id="new-table-name" type="text" [(ngModel)]="newTable.name"
-            placeholder="e.g. Addis High Roller" maxlength="50" />
-        </div>
-        <div class="field-group">
-          <span class="field-label">Seats</span>
-          <span class="field-static">6-handed</span>
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="new-table-sb">Small blind</label>
-          <input id="new-table-sb" type="number" [(ngModel)]="newTable.smallBlind" min="1" />
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="new-table-bb">Big blind</label>
-          <input id="new-table-bb" type="number" [(ngModel)]="newTable.bigBlind" min="2" />
-        </div>
-      </div>
-      <button class="btn-primary" (click)="createTable()" data-cy="confirm-create-btn">
-        Create table
+  @if (notice(); as message) {
+    <div class="alert is-info" role="status" data-cy="table-notice">
+      <app-icon name="info" [size]="17" />
+      <span class="alert-text">{{ message }}</span>
+      <button type="button" class="btn-icon alert-close" (click)="notice.set(null)" aria-label="Dismiss">
+        <app-icon name="close" [size]="14" />
       </button>
-    </section>
+    </div>
   }
 
   <!-- Filter bar -->
@@ -150,13 +120,8 @@
       </div>
       <p class="empty-state-title">The room is empty</p>
       <p class="empty-state-body">
-        No tables are running right now. Open one and it will show up here for everyone else.
+        No tables are open right now. Check back in a moment.
       </p>
-      <div class="empty-state-actions">
-        <button class="btn-primary" (click)="showCreate.set(true)">
-          <app-icon name="plus" [size]="16" /> Create a table
-        </button>
-      </div>
     </div>
   } @else if (filteredEmpty()) {
     <div class="empty-state">
@@ -213,13 +178,18 @@
         </thead>
 
         <tbody>
+          <!-- A click anywhere on a row opens that table to watch; Join Table, at its end,
+               is the way to a seat. The table's name is the row's keyboard way in. -->
           @for (table of visibleTables(); track trackById($index, table)) {
             <tr class="table-row" [class.is-live]="table.status === 'RUNNING'"
-              [class.is-seated]="isSeated(table)" data-cy="table-card">
+              [class.is-seated]="isSeated(table)" (click)="openTable(table)" data-cy="table-card">
 
               <td class="col-name">
-                <span class="row-name" [title]="table.name">{{ table.name }}</span>
+                <button type="button" class="row-name" (click)="$event.stopPropagation(); openTable(table)"
+                  [title]="isSeated(table) ? 'Back to your seat at ' + table.name : 'Watch ' + table.name"
+                  data-cy="table-row-open">{{ table.name }}</button>
                 @if (isSeated(table)) { <span class="you-badge">You</span> }
+                @if (isOpen(table) && !isSeated(table)) { <span class="you-badge is-open">Open</span> }
               </td>
 
               <td class="col-game">NL Hold'em</td>
@@ -243,31 +213,16 @@
               </td>
 
               <td class="col-action">
-                @if (isOpen(table)) {
-                  <button class="btn-secondary btn-sm join-btn" (click)="openTable(table)"
-                    data-cy="open-table-btn">Show</button>
-                } @else if (isSeated(table)) {
-                  <button class="btn-secondary btn-sm join-btn" (click)="openTable(table)"
-                    data-cy="open-table-btn">Return</button>
+                @if (isSeated(table)) {
+                  <!-- Already seated here: back to the seat, never a second buy-in. -->
+                  <button type="button" class="btn-secondary btn-sm join-btn" (click)="joinTable(table, $event)"
+                    data-cy="return-table-btn">Return</button>
                 } @else {
-                  <!-- Opens the table to watch; the seat and buy-in are chosen there. -->
-                  <button class="btn-primary btn-sm join-btn" (click)="openTable(table)"
+                  <button type="button" class="btn-primary btn-sm join-btn" [class.is-full]="!table.joinable"
+                    [attr.aria-disabled]="!table.joinable" (click)="joinTable(table, $event)"
+                    [attr.aria-label]="table.joinable ? 'Join ' + table.name : table.name + ' is full'"
                     data-cy="join-table-btn">
-                    {{ table.joinable ? 'Open' : 'Watch' }}
-                  </button>
-                }
-
-                @if (confirmingRemoveId() === table.id) {
-                  <span class="confirm-remove">
-                    <button class="btn-danger btn-sm" [disabled]="busyTableId() === table.id"
-                      (click)="confirmRemove(table)" data-cy="confirm-remove-btn">Remove</button>
-                    <button class="btn-quiet btn-sm" (click)="cancelRemove()"
-                      data-cy="cancel-remove-btn">Keep</button>
-                  </span>
-                } @else {
-                  <button class="btn-icon row-remove" (click)="askToRemove(table)"
-                    [attr.aria-label]="'Remove table ' + table.name" data-cy="remove-table-btn">
-                    <app-icon name="close" [size]="14" />
+                    {{ table.joinable ? 'Join Table' : 'Full' }}
                   </button>
                 }
               </td>
@@ -276,5 +231,10 @@
         </tbody>
       </table>
     </div>
+  }
+
+  <!-- Join Table's buy-in: the same dialog as an empty seat's at the table. -->
+  @if (buyInTable(); as table) {
+    <app-buy-in-dialog [table]="table" (joined)="onJoined(table, $event)" (closed)="closeBuyIn()"></app-buy-in-dialog>
   }
 </div>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        The room's own tables: the ones the lobby lists.
+
+        lobby_key - which configured lobby table this is (app.lobby.tables[n].key), or null
+                    for any other table. Unique, so a restart finds the table it made last
+                    time instead of making another; null for every table that is not one.
+    -->
+    <changeSet id="add-lobby-key-to-poker-games" author="truholdem">
+        <addColumn tableName="poker_games">
+            <column name="lobby_key" type="varchar(64)"/>
+        </addColumn>
+        <addUniqueConstraint tableName="poker_games" columnNames="lobby_key"
+                             constraintName="uk_poker_games_lobby_key"/>
+    </changeSet>
+
+</databaseChangeLog>

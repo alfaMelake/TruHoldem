@@ -561,7 +561,16 @@ export class GameStore extends ComponentStore<GameStoreState> {
     if (!incoming) {
       return state;
     }
-    return { ...state, game: incoming, error: null, isLoading: false, lastPushAt: Date.now() };
+    return {
+      ...state,
+      game: incoming,
+      // A private view names our seat. Taking one is the moment that matters: a spectator
+      // who has just bought in is seated from this answer, not from the next reload.
+      myPlayerId: incoming.viewerPlayerId ?? state.myPlayerId,
+      error: null,
+      isLoading: false,
+      lastPushAt: Date.now(),
+    };
   });
 
   /**

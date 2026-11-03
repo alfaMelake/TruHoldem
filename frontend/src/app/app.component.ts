@@ -57,6 +57,15 @@ export class AppComponent implements OnInit, OnDestroy {
     IMMERSIVE_ROUTES.some((route) => route.test(this.url()))
   );
 
+  /**
+   * The phone footer: on the app's own pages for a signed-in player, and never at a
+   * table -- the table needs every pixel of the screen -- nor on the sign-in pages. The
+   * stylesheet keeps it to phones.
+   */
+  readonly showFooter = computed(
+    () => !!this.username() && !this.isImmersive() && !/^\/auth(\/|\?|$)/.test(this.url())
+  );
+
   ngOnInit(): void {
     this.soundService.settings$
       .pipe(takeUntil(this.destroy$))

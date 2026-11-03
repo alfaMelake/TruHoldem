@@ -1,4 +1,5 @@
-<div class="table-screen" data-cy="poker-table" [attr.data-seats]="seatCount()">
+<div class="table-screen" data-cy="poker-table" [attr.data-seats]="seatCount()"
+	[attr.data-hand-number]="hasDealtAHand() ? game()?.handNumber ?? null : null">
 
 	<div *ngIf="isLoading()" class="loading-overlay" data-cy="loading-overlay">
 		<div class="spinner"></div>
@@ -532,56 +533,10 @@
 		</div>
 	</div>
 
-	<!-- Buying in: how much to sit down with, between 40 and 100 big blinds, and the seat. -->
-	<div class="modal-backdrop" *ngIf="buyInOpen()" role="dialog" aria-modal="true" aria-labelledby="buyin-title"
-		tabindex="-1" (click)="$event.target === $event.currentTarget && closeBuyIn()" (keydown.escape)="closeBuyIn()"
-		data-cy="buyin-modal">
-		<div class="modal-panel buyin-panel">
-			<div class="modal-header">
-				<h2 class="modal-title" id="buyin-title">Buy in</h2>
-				<span class="buyin-seat" data-cy="buyin-seat">{{ buyInSeatLabel() }}</span>
-			</div>
-			<div class="modal-body">
-				<div class="buyin-amount" data-cy="buyin-amount">
-					<strong class="buyin-bb numeric">{{ buyInBb() }} BB</strong>
-					<span class="buyin-chips">
-						<span class="coin" aria-hidden="true"></span>
-						<span class="numeric" data-cy="buyin-chips">{{ buyInChips() | number }}</span>
-					</span>
-				</div>
-
-				<div class="buyin-presets" role="group" aria-label="Quick amounts">
-					<button type="button" class="preset" *ngFor="let preset of buyInPresets()"
-						[class.is-active]="buyInBb() === preset.bb" [disabled]="preset.bb > buyInMaxBb() || !canAffordBuyIn()"
-						(click)="setBuyInBb(preset.bb)" [attr.data-cy]="'buyin-preset-' + preset.label">
-						{{ preset.label }}
-					</button>
-				</div>
-
-				<input type="range" class="modal-slider buyin-slider"
-					[min]="buyInMinBb" [max]="buyInMaxBb()" step="1"
-					[value]="buyInBb()" [disabled]="!canAffordBuyIn()"
-					(input)="setBuyInBb($any($event.target).value)"
-					aria-label="Buy-in in big blinds" data-cy="buyin-slider" />
-				<div class="buyin-range numeric">
-					<span>{{ buyInMinBb }} BB</span>
-					<span>{{ buyInMaxBb() }} BB</span>
-				</div>
-
-				<p class="buyin-note" *ngIf="walletBalance() !== null">
-					Balance: <span class="numeric">{{ walletBalance() | number }}</span>
-				</p>
-				<p class="buyin-error" *ngIf="buyInError() as message" role="alert" data-cy="buyin-error">{{ message }}</p>
-			</div>
-			<div class="modal-footer">
-				<button type="button" class="btn-secondary" (click)="closeBuyIn()" [disabled]="buyInBusy()">Cancel</button>
-				<button type="button" class="btn-primary buyin-join" (click)="confirmBuyIn()"
-					[disabled]="buyInBusy() || !canAffordBuyIn()" data-cy="buyin-join-btn">
-					{{ buyInBusy() ? 'Joining…' : 'Join Table' }}
-				</button>
-			</div>
-		</div>
-	</div>
+	<!-- Buying in: how much to sit down with, between 40 and 100 big blinds, and the seat.
+	     The same dialog as Join Table in the lobby and Quick Join in the header. -->
+	<app-buy-in-dialog *ngIf="buyInOpen() && buyInTable() as table" [table]="table" [seat]="buyInSeat()"
+		(joined)="onBuyInJoined($event)" (closed)="closeBuyIn()" (seatTaken)="onBuyInSeatTaken()"></app-buy-in-dialog>
 
 	<!-- Add Stack: chips onto a stack that is not empty, up to the table maximum. -->
 	<div class="modal-backdrop" *ngIf="topUpOpen()" role="dialog" aria-modal="true" aria-labelledby="topup-title"
