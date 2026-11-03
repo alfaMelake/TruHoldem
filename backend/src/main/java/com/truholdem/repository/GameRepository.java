@@ -3,10 +3,13 @@ package com.truholdem.repository;
 import com.truholdem.model.Game;
 import com.truholdem.model.TableStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -18,6 +21,28 @@ public interface GameRepository extends JpaRepository<Game, UUID> {
      */
     List<Game> findByTableStatusInOrderByCreatedAtDesc(Collection<TableStatus> statuses);
 
-    /** Cash tables only: tournament tables are seated by their tournament, not the lobby. */
-    List<Game> findByTableStatusInAndTournamentIdIsNullOrderByCreatedAtDesc(Collection<TableStatus> statuses);
+    /**
+     * The lobby: the room's own cash tables, lowest stakes first. Tournament tables are
+     * seated by their tournament, and never listed here.
+     */
+    @Query("select g from Game g where g.lobbyKey is not null and g.tournamentId is null "
+            + "and g.tableStatus in :statuses order by g.bigBlind asc, g.smallBlind asc, g.name asc")
+    List<Game> findLobbyTables(@Param("statuses") Collection<TableStatus> statuses);
+
+    /** The lobby table configured under this key, if it has been made. */
+    Optional<Game> findByLobbyKey(String lobbyKey);
+
+    /** Every table that is, or was last configured as, one of the lobby's. */
+    List<Game> findByLobbyKeyIsNotNull();
+
+    /**
+     * Tables where an account holds a seat it has not given up. A seat left mid-hand is
+     * still a row until the next deal sweeps it, so {@code leaving} is what tells a
+     * player who has left from one who is there.
+     */
+    @Query("select distinct g from Game g join g.players p "
+            + "where p.userId = :userId and p.leaving = false and g.tableStatus in :statuses "
+            + "order by g.createdAt desc")
+    List<Game> findTablesSeatingUser(@Param("userId") UUID userId,
+                                     @Param("statuses") Collection<TableStatus> statuses);
 }

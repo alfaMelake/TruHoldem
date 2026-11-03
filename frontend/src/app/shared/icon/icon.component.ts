@@ -41,6 +41,11 @@ const ICON_PATHS: Record<string, string> = {
     '<rect x="2.5" y="6" width="6" height="12" rx="1.4"/><rect x="9" y="6" width="6" height="12" rx="1.4"/><rect x="15.5" y="6" width="6" height="12" rx="1.4"/>',
   // A single seat: sit down, play, leave.
   seat: '<path d="M6 10V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v4"/><path d="M4 10h16v5H4z"/><path d="M6 15v5"/><path d="M18 15v5"/>',
+  // A table seen from above with places round it: the tables you are sitting at.
+  table:
+    '<rect x="4" y="7.5" width="16" height="9" rx="4.5"/><path d="M9 4h6"/><path d="M9 20h6"/><path d="M1.5 12h0.5"/><path d="M22 12h0.5"/>',
+  // Quick: be seated now, without browsing.
+  bolt: '<path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12l1-8Z"/>',
   // All-in or fold: everything, or nothing.
   allin:
     '<path d="M4 20 9 4l5 16"/><path d="M5.6 15h6.8"/><path d="M17 20V4h4"/><path d="M17 12h3.5"/>',

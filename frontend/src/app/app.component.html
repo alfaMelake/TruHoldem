@@ -1,4 +1,4 @@
-<div class="app-shell" [class.is-immersive]="isImmersive()">
+<div class="app-shell" [class.is-immersive]="isImmersive()" [class.has-footer]="showFooter()">
   <app-notification></app-notification>
 
   <!-- The table brings its own bar, with the way out under its menu; the site
@@ -66,6 +66,11 @@
 
             @if (accountMenuOpen()) {
               <div class="account-menu" role="menu">
+                <a routerLink="/my-tables" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()"
+                  data-cy="account-my-tables">
+                  <app-icon name="table" [size]="16" />
+                  My tables
+                </a>
                 <a routerLink="/history" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()">
                   <app-icon name="history" [size]="16" />
                   Hand history
@@ -122,4 +127,23 @@
   <main class="app-main">
     <router-outlet></router-outlet>
   </main>
+
+  <!-- Phones only (the stylesheet keeps it there), and never at a table. Hand history and
+       settings are placeholders for now: shown, but not yet anything to press. -->
+  @if (showFooter()) {
+    <nav class="app-footer" aria-label="Quick links" data-cy="mobile-footer">
+      <button type="button" class="footer-item" disabled aria-label="Hand history, coming soon"
+        title="Hand history (coming soon)" data-cy="footer-history">
+        <app-icon name="history" [size]="21" />
+      </button>
+      <a routerLink="/my-tables" routerLinkActive="is-active" ariaCurrentWhenActive="page" class="footer-item"
+        aria-label="My tables" title="My tables" data-cy="footer-my-tables">
+        <app-icon name="table" [size]="21" />
+      </a>
+      <button type="button" class="footer-item" disabled aria-label="Settings, coming soon"
+        title="Settings (coming soon)" data-cy="footer-settings">
+        <app-icon name="settings" [size]="21" />
+      </button>
+    </nav>
+  }
 </div>

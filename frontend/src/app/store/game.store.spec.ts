@@ -355,6 +355,32 @@ describe('GameStore', () => {
           done();
         });
       });
+
+      it('should seat a spectator from the private view the buy-in answers with', (done) => {
+        // Watching: the table loaded with no seat of ours.
+        store.reset();
+        store.setGame(createMockGame());
+
+        // Buying in answers with the table as the new seat sees it -- and so does every
+        // update on the private queue -- naming the seat. No reload comes after.
+        store.setGameFromPrivateView({ ...createMockGame(), viewerPlayerId: 'bot-2' } as Game);
+
+        store.humanPlayer$.subscribe(player => {
+          expect(player?.id).toBe('bot-2');
+          done();
+        });
+      });
+
+      it('should keep our seat through a shared broadcast, which cannot name it', (done) => {
+        store.reset();
+        store.setGameFromPrivateView({ ...createMockGame(), viewerPlayerId: 'human-1' } as Game);
+        store.setGameFromBroadcast(createMockGame());
+
+        store.humanPlayer$.subscribe(player => {
+          expect(player?.id).toBe('human-1');
+          done();
+        });
+      });
     });
 
     describe('isHumanTurn$', () => {

@@ -36,6 +36,12 @@ import { IconComponent } from '../shared/icon/icon.component';
 import { BRAND } from '../shared/brand';
 import { TableChatComponent } from './table-chat/table-chat.component';
 import { TableChatService } from './table-chat/table-chat.service';
+import {
+  BuyInDialogComponent,
+  BuyInTable,
+  MAX_BUY_IN_BIG_BLINDS,
+  MIN_BUY_IN_BIG_BLINDS,
+} from './buy-in-dialog/buy-in-dialog.component';
 
 /**
  * How often an open table tells the server it is still being watched.
@@ -66,14 +72,9 @@ const NEXT_HAND_SECONDS = 5;
  */
 const TURN_TICK_MS = 200;
 
-/** A cash buy-in -- and so a refill -- is between 40 and 100 big blinds; the server enforces it. */
-const MIN_BUY_IN_BIG_BLINDS = 40;
-const MAX_BUY_IN_BIG_BLINDS = 100;
+/** A refill is a buy-in, so it has the buy-in's range. */
 const MIN_REFILL_BIG_BLINDS = MIN_BUY_IN_BIG_BLINDS;
 const MAX_REFILL_BIG_BLINDS = MAX_BUY_IN_BIG_BLINDS;
-
-/** The quick buy-in amounts offered, in big blinds; Max is added after them. */
-const BUY_IN_PRESETS = [40, 60, 80] as const;
 
 /** How long a seat in away mode is held before it is given up; the server's figure too. */
 const AWAY_SECONDS = 5 * 60;
@@ -101,6 +102,33 @@ const CHIPS_PER_WINNER = 6;
  * </ul>
  */
 export type PreAction = 'CHECK_FOLD' | 'CHECK' | 'CALL' | 'CALL_ANY';
+
+/** A table's particulars, for the information panel in the multi-table header. */
+export interface TableInfo {
+  name: string;
+  /** "Texas Hold'em" */
+  game: string;
+  /** The betting structure: "No Limit". */
+  potType: string;
+  /** "Cash game" or "Tournament". */
+  format: string;
+  smallBlind: number;
+  bigBlind: number;
+  /** 0 when there is none. */
+  ante: number;
+  /** Cash tables only; null at a tournament table, whose buy-in is the tournament's. */
+  minBuyIn: number | null;
+  maxBuyIn: number | null;
+  /** Players in seats, not counting any on their way out. */
+  seated: number;
+  maxSeats: number;
+  /** How long a seat has to act, in seconds. */
+  turnSeconds: number | null;
+  /** How long a sitting-out seat is held, in minutes; null at a tournament table. */
+  awayMinutes: number | null;
+  /** What the table is doing: a hand in play, or waiting. */
+  status: string;
+}
 
 /** One hole-card position: the card when the viewer can see it, null for a back. */
 interface CardSlot {
@@ -132,7 +160,7 @@ interface FlyingChip {
   standalone: true,
   templateUrl: './game-table.component.html',
   styleUrls: ['./game-table.component.scss'],
-  imports: [NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent, TableChatComponent],
+  imports: [NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent, TableChatComponent, BuyInDialogComponent],
   providers: [GameStore, TableChatService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -163,8 +191,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   /** The chat tells our own messages apart by our seat. */
   private readonly chatViewer = effect(() => {
-    const id = this.humanPlayer()?.id ?? null;
-    untracked(() => this.chat.viewerPlayerId.set(id));
+    // Undefined until the table has loaded and said whether the viewer holds a seat.
+    const id = this.game() ? this.humanPlayer()?.id ?? null : undefined;
+    untracked(() => this.chat.setViewer(id));
   });
 
   /** The felt; seat and pot positions for the chip animation are measured inside it. */
@@ -441,6 +470,38 @@ export class GameTableComponent implements OnInit, OnDestroy {
     }
   });
 
+  // ------------------------------------------------------------- table info --
+
+  /**
+   * What the header's information panel says about this table. Only what is true of this
+   * table and reported by it: a tournament table has no buy-in to show and no away clock,
+   * and a table with no ante shows none.
+   */
+  readonly tableInfo = computed<TableInfo | null>(() => {
+    const game = this.game();
+    if (!game) return null;
+    const cash = this.isCashTable();
+    const bigBlind = game.bigBlind ?? 0;
+    return {
+      name: this.tableName(),
+      game: "Texas Hold'em",
+      potType: 'No Limit',
+      format: cash ? 'Cash game' : 'Tournament',
+      smallBlind: game.smallBlind ?? 0,
+      bigBlind,
+      ante: game.ante ?? 0,
+      minBuyIn: cash ? bigBlind * MIN_BUY_IN_BIG_BLINDS : null,
+      maxBuyIn: cash ? bigBlind * MAX_BUY_IN_BIG_BLINDS : null,
+      seated: (game.players ?? []).filter(p => !p.leaving).length,
+      maxSeats: this.seatCount(),
+      turnSeconds: game.turnSeconds ?? null,
+      awayMinutes: cash ? AWAY_SECONDS / 60 : null,
+      status: this.handInProgress() && !this.isGameFinished()
+        ? `Hand #${game.handNumber ?? 1} in play`
+        : this.waitingForPlayers() ? 'Waiting for players' : 'Between hands',
+    };
+  });
+
   // -------------------------------------------------------------- spectating --
 
   /**
@@ -464,93 +525,54 @@ export class GameTableComponent implements OnInit, OnDestroy {
   /** The seat picked, or null to take the first free one. */
   readonly buyInSeat = signal<number | null>(null);
 
-  /** The buy-in chosen, in big blinds. */
-  readonly buyInBb = signal(MAX_BUY_IN_BIG_BLINDS);
-  readonly buyInBusy = signal(false);
-  readonly buyInError = signal<string | null>(null);
-
-  readonly buyInMinBb = MIN_BUY_IN_BIG_BLINDS;
-
   /**
-   * The most the viewer can buy in for, in big blinds: the table's 100, or less when an
-   * account balance exists and covers less.
+   * This table as the buy-in needs it. The buy-in itself is the one dialog every way into
+   * a seat uses -- this table's empty seats, Join Table in the lobby, Quick Join in the
+   * header -- so they cannot drift apart.
    */
-  readonly buyInMaxBb = computed(() => {
-    const bigBlind = this.game()?.bigBlind ?? 0;
-    if (bigBlind <= 0) return MAX_BUY_IN_BIG_BLINDS;
-    const affordable = this.wallet.maxBuyIn(bigBlind * MAX_BUY_IN_BIG_BLINDS);
-    return Math.min(MAX_BUY_IN_BIG_BLINDS, Math.floor(affordable / bigBlind));
+  readonly buyInTable = computed<BuyInTable | null>(() => {
+    const game = this.game();
+    const id = game?.id ?? this.currentTableId;
+    if (!game || !id) return null;
+    return { id, name: this.tableName(), smallBlind: game.smallBlind ?? 0, bigBlind: game.bigBlind ?? 0 };
   });
 
-  /** Whether the viewer can afford even the smallest buy-in. */
-  readonly canAffordBuyIn = computed(() => this.buyInMaxBb() >= MIN_BUY_IN_BIG_BLINDS);
-
-  readonly buyInChips = computed(() => this.buyInBb() * (this.game()?.bigBlind ?? 0));
-
-  readonly buyInPresets = computed(() => [
-    ...BUY_IN_PRESETS.map(bb => ({ label: `${bb} BB`, bb })),
-    { label: 'Max', bb: this.buyInMaxBb() },
-  ]);
-
-  /** The spendable balance, when the account has one. */
-  readonly walletBalance = this.wallet.balance;
+  private readonly buyInDialog = viewChild(BuyInDialogComponent);
 
   /** Opens the buy-in for a seat (or for whichever is free), when one can be taken. */
   openBuyIn(seat: number | null): void {
     if (!this.canTakeSeat()) return;
     if (seat !== null && this.seatSlots().some(slot => slot.seat === seat && slot.player)) return;
     this.buyInSeat.set(seat);
-    this.buyInBb.set(Math.max(MIN_BUY_IN_BIG_BLINDS, this.buyInMaxBb()));
-    this.buyInError.set(null);
     this.buyInOpen.set(true);
   }
 
   closeBuyIn(): void {
-    if (this.buyInBusy()) return;
+    // Not while the seat is being taken: the server's answer is on its way.
+    if (this.buyInDialog()?.busy()) return;
     this.buyInOpen.set(false);
   }
 
-  /** Sets the buy-in from a preset or the slider, held to what is allowed. */
-  setBuyInBb(value: number | string): void {
-    const bb = Math.round(Number(value) || 0);
-    this.buyInBb.set(Math.min(Math.max(bb, MIN_BUY_IN_BIG_BLINDS), Math.max(MIN_BUY_IN_BIG_BLINDS, this.buyInMaxBb())));
+  /** Seated: the table as the new seat sees it. */
+  onBuyInJoined(view: Game): void {
+    this.buyInOpen.set(false);
+    this.applyOwnView(view);
+  }
+
+  /** The seat went to somebody else first: show the table as it is now. */
+  onBuyInSeatTaken(): void {
+    if (this.currentTableId) {
+      this.store.loadTable(this.currentTableId);
+    }
   }
 
   /**
-   * Takes the seat. The server decides everything that matters -- that the amount is in
-   * range, that the seat is free, that the viewer holds no other seat here -- and seats
-   * them only if all of it holds; until it answers, the button cannot be pressed again.
+   * A seat taken at this table from outside it -- Quick Join, or Join Table in the lobby
+   * opened over the tables -- shown at once rather than when the next update comes.
    */
-  confirmBuyIn(): void {
-    const tableId = this.currentTableId;
-    if (!tableId || this.buyInBusy() || !this.canTakeSeat()) return;
-    if (!this.canAffordBuyIn()) {
-      this.buyInError.set('Your balance does not cover the smallest buy-in.');
-      return;
-    }
-
-    const seat = this.buyInSeat();
-    this.buyInBusy.set(true);
-    this.buyInError.set(null);
-    this.tableService.joinTable(tableId, { startingChips: this.buyInChips(), seatPosition: seat })
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: view => {
-          this.buyInBusy.set(false);
-          this.buyInOpen.set(false);
-          this.applyOwnView(view);
-        },
-        error: (err: { status?: number; error?: { message?: string } }) => {
-          this.buyInBusy.set(false);
-          // Somebody else got there first: show the table as it is now, and let the next
-          // press take whichever seat is free rather than the same one again.
-          if (err?.status === 409) {
-            this.buyInSeat.set(null);
-            this.store.loadTable(tableId);
-          }
-          this.buyInError.set(err?.error?.message ?? 'Could not take the seat. Please try again.');
-        },
-      });
+  adoptSeat(view: Game): void {
+    this.buyInOpen.set(false);
+    this.applyOwnView(view);
   }
 
   // --------------------------------------------------------------- add stack --
@@ -664,12 +686,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
         },
       });
   }
-
-  /** "Seat 3", or "first free seat", for the buy-in heading. */
-  readonly buyInSeatLabel = computed(() => {
-    const seat = this.buyInSeat();
-    return seat === null ? 'First free seat' : `Seat ${seat + 1}`;
-  });
 
   
   

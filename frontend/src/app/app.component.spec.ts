@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { AppComponent } from './app.component';
 import { AuthService, User } from './services/auth.service';
@@ -193,6 +193,66 @@ describe('AppComponent', () => {
 
       expect(() => component.logout()).not.toThrow();
       expect(authServiceMock.logout).toHaveBeenCalled();
+    });
+  });
+
+  describe('phone footer', () => {
+    const footer = () => fixture.nativeElement.querySelector('[data-cy="mobile-footer"]') as HTMLElement | null;
+
+    const goTo = async (url: string) => {
+      const router = TestBed.inject(Router);
+      router.resetConfig([
+        { path: 'tables', children: [] },
+        { path: 'game', children: [] },
+        { path: 'my-tables', children: [] },
+        { path: 'auth/login', children: [] },
+        { path: 'tournaments/:id/play', children: [] },
+      ]);
+      await router.navigateByUrl(url);
+      fixture.detectChanges();
+    };
+
+    it('offers My Tables to a signed-in player, with hand history and settings still to come', async () => {
+      currentUserSubject.next(signedInAs('tame'));
+      await goTo('/tables');
+
+      expect(footer()).toBeTruthy();
+      const myTables = footer()!.querySelector('[data-cy="footer-my-tables"]') as HTMLAnchorElement;
+      expect(myTables.getAttribute('href')).toBe('/my-tables');
+      // Placeholders: there, but nothing to press yet, and not links to unfinished pages.
+      const history = footer()!.querySelector('[data-cy="footer-history"]') as HTMLButtonElement;
+      const settings = footer()!.querySelector('[data-cy="footer-settings"]') as HTMLButtonElement;
+      expect(history.disabled).toBe(true);
+      expect(settings.disabled).toBe(true);
+      expect(history.tagName).toBe('BUTTON');
+      expect(fixture.nativeElement.querySelector('.app-shell').classList).toContain('has-footer');
+    });
+
+    it('marks My Tables as the page on screen', async () => {
+      currentUserSubject.next(signedInAs('tame'));
+      await goTo('/my-tables');
+
+      const myTables = footer()!.querySelector('[data-cy="footer-my-tables"]') as HTMLElement;
+      expect(myTables.classList).toContain('is-active');
+      expect(myTables.getAttribute('aria-current')).toBe('page');
+    });
+
+    it('is never drawn at a table', async () => {
+      currentUserSubject.next(signedInAs('tame'));
+      await goTo('/game?tableId=t1');
+      expect(footer()).toBeNull();
+
+      await goTo('/tournaments/t-1/play');
+      expect(footer()).toBeNull();
+    });
+
+    it('is not drawn for somebody signed out, nor on the sign-in page', async () => {
+      await goTo('/tables');
+      expect(footer()).toBeNull();
+
+      currentUserSubject.next(signedInAs('tame'));
+      await goTo('/auth/login');
+      expect(footer()).toBeNull();
     });
   });
 });

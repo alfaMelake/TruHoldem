@@ -193,6 +193,17 @@ public class Game {
     private UUID tournamentId;
 
     /**
+     * Which of the room's lobby tables this is, as configured ({@code app.lobby.tables}),
+     * or null for any other table.
+     *
+     * <p>The lobby lists these and only these, and the key is how the next start-up finds
+     * the same table again rather than making a second one.
+     */
+    @Column(name = "lobby_key", length = 64, unique = true)
+    @JsonIgnore
+    private String lobbyKey;
+
+    /**
      * The ante for the current level, paid by the big blind for the whole table (the
      * big blind ante the TDA recommends). Zero at cash tables and in early levels.
      */
@@ -739,6 +750,20 @@ public class Game {
     @JsonIgnore
     public boolean isTournamentTable() {
         return tournamentId != null;
+    }
+
+    public String getLobbyKey() {
+        return lobbyKey;
+    }
+
+    public void setLobbyKey(String lobbyKey) {
+        this.lobbyKey = lobbyKey;
+    }
+
+    /** One of the room's own tables, listed in the lobby. */
+    @JsonIgnore
+    public boolean isLobbyTable() {
+        return lobbyKey != null;
     }
 
     public int getAnte() {

@@ -1,17 +1,29 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, forwardRef, input, output } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
 
 import { Card } from '../../model/card';
+import { Game } from '../../model/game';
 import { AuthService } from '../../services/auth.service';
 import { OpenTablesService, TableTabState } from '../../services/open-tables.service';
+import { MyTable, TableService, TableSummary } from '../../services/table.service';
 import { TablesComponent } from '../../tables/tables.component';
-import { GameTableComponent } from '../game-table.component';
+import { BuyInDialogComponent, BuyInTable } from '../buy-in-dialog/buy-in-dialog.component';
+import { GameTableComponent, TableInfo } from '../game-table.component';
 import { MultiTableComponent } from './multi-table.component';
 
-/** Stands in for a live table: the tabs are what is under test here. */
-@Component({ selector: 'app-game-table', standalone: true, template: '' })
+/**
+ * Stands in for a live table: the tabs are what is under test here. Provided as the real
+ * table too, so the header's query for the tables finds it.
+ */
+@Component({
+  selector: 'app-game-table',
+  standalone: true,
+  template: '',
+  providers: [{ provide: GameTableComponent, useExisting: forwardRef(() => StubTableComponent) }],
+})
 class StubTableComponent {
   readonly tableId = input<string | null>(null);
   readonly hosted = input(false);
@@ -19,6 +31,23 @@ class StubTableComponent {
   readonly closeTab = output<string | null>();
   askToLeave = jest.fn();
   openAddStack = jest.fn();
+  adoptSeat = jest.fn();
+  readonly tableInfo = computed<TableInfo>(() => ({
+    name: `Table ${this.tableId()}`,
+    game: "Texas Hold'em",
+    potType: 'No Limit',
+    format: 'Cash game',
+    smallBlind: 10,
+    bigBlind: 20,
+    ante: 0,
+    minBuyIn: 800,
+    maxBuyIn: 2000,
+    seated: 2,
+    maxSeats: 6,
+    turnSeconds: 30,
+    awayMinutes: 5,
+    status: 'Waiting for players',
+  }));
 }
 
 @Component({ selector: 'app-tables', standalone: true, template: '' })
@@ -26,6 +55,28 @@ class StubLobbyComponent {
   readonly picker = input(false);
   readonly openIds = input<readonly string[]>([]);
   readonly picked = output<unknown>();
+  readonly joined = output<unknown>();
+}
+
+@Component({ selector: 'app-buy-in-dialog', standalone: true, template: '' })
+class StubBuyInDialogComponent {
+  readonly table = input.required<BuyInTable>();
+  readonly seat = input<number | null>(null);
+  readonly heading = input('Buy in');
+  readonly joined = output<Game>();
+  readonly closed = output<void>();
+  readonly seatTaken = output<void>();
+}
+
+interface Setup {
+  /** The address's table. */
+  tableId?: string | null;
+  /** False for the page the browser loaded -- a reload -- rather than one reached in the app. */
+  navigated?: boolean;
+  /** What the server says the player is seated at; an Error when it cannot be asked. */
+  seated?: string[] | Error;
+  /** Tabs saved from before the page loaded. */
+  saved?: { tables: { id: string; name: string; seated?: boolean }[]; activeId: string | null };
 }
 
 describe('MultiTableComponent', () => {
@@ -33,6 +84,8 @@ describe('MultiTableComponent', () => {
   let component: MultiTableComponent;
   let open: OpenTablesService;
   let navigate: jest.Mock;
+  let quickJoin: jest.Mock;
+  let myTables: jest.Mock;
 
   const cards: Card[] = [{ suit: 'HEARTS', value: 'ACE' }, { suit: 'SPADES', value: 'KING' }] as Card[];
 
@@ -49,29 +102,37 @@ describe('MultiTableComponent', () => {
     ...overrides,
   });
 
+  const summary = (id: string, name = 'Bole'): TableSummary => ({
+    id, name, status: 'WAITING', seatedPlayers: 2, maxSeats: 6, openSeats: 4, joinable: true,
+    smallBlind: 10, bigBlind: 20, handNumber: 0, currentPot: 0, createdAt: '', playerNames: ['a', 'b'],
+  });
+
   const tabs = () => Array.from(fixture.nativeElement.querySelectorAll('[data-cy="table-tab"]')) as HTMLElement[];
+  const el = (cy: string) => fixture.nativeElement.querySelector(`[data-cy="${cy}"]`) as HTMLElement | null;
 
-  beforeEach(async () => {
+  async function setup(options: Setup = {}): Promise<void> {
+    const { tableId = 't1', navigated = true, seated = [], saved } = options;
     localStorage.clear();
+    if (saved) localStorage.setItem('truholdem.open-tables.alfa', JSON.stringify(saved));
     navigate = jest.fn(() => Promise.resolve(true));
+    quickJoin = jest.fn();
+    myTables = jest.fn((): Observable<MyTable[]> => seated instanceof Error
+      ? throwError(() => seated)
+      : of(seated.map(id => ({ id }) as MyTable)));
 
+    const params = convertToParamMap(tableId ? { tableId } : {});
     await TestBed.configureTestingModule({
       imports: [MultiTableComponent],
       providers: [
         { provide: AuthService, useValue: { getCurrentUserValue: () => ({ username: 'alfa' }), currentUser$: new BehaviorSubject(null) } },
-        { provide: Router, useValue: { navigate } },
-        {
-          provide: ActivatedRoute,
-          useValue: {
-            queryParamMap: new BehaviorSubject(convertToParamMap({ tableId: 't1' })),
-            snapshot: { queryParamMap: convertToParamMap({ tableId: 't1' }) },
-          },
-        },
+        { provide: Router, useValue: { navigate, navigated } },
+        { provide: ActivatedRoute, useValue: { queryParamMap: new BehaviorSubject(params), snapshot: { queryParamMap: params } } },
+        { provide: TableService, useValue: { myTables, quickJoin } },
       ],
     })
       .overrideComponent(MultiTableComponent, {
-        remove: { imports: [GameTableComponent, TablesComponent] },
-        add: { imports: [StubTableComponent, StubLobbyComponent] },
+        remove: { imports: [GameTableComponent, TablesComponent, BuyInDialogComponent] },
+        add: { imports: [StubTableComponent, StubLobbyComponent, StubBuyInDialogComponent] },
       })
       .compileComponents();
 
@@ -79,113 +140,316 @@ describe('MultiTableComponent', () => {
     fixture = TestBed.createComponent(MultiTableComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
-    open.open('t2', 'Bole');
-    open.activate('t1');
-    fixture.detectChanges();
-  });
+  }
 
   afterEach(() => localStorage.clear());
 
-  it('draws a tab for every open table, the one on screen marked', () => {
-    expect(tabs().length).toBe(2);
-    expect(tabs()[0].classList).toContain('is-active');
-    expect(fixture.nativeElement.querySelectorAll('app-game-table').length).toBe(2);
+  describe('tabs', () => {
+    beforeEach(async () => {
+      await setup();
+      open.open('t2', 'Bole');
+      open.activate('t1');
+      fixture.detectChanges();
+    });
+
+    it('draws a tab for every open table, the one on screen marked', () => {
+      expect(tabs().length).toBe(2);
+      expect(tabs()[0].classList).toContain('is-active');
+      expect(fixture.nativeElement.querySelectorAll('app-game-table').length).toBe(2);
+    });
+
+    it("shows the player's own two cards in a table's tab, with its stakes", () => {
+      open.report('t2', state({ name: 'Bole', stakes: '10 / 20', heroCards: cards }));
+      fixture.detectChanges();
+
+      const tab = tabs()[1];
+      expect(tab.querySelectorAll('app-playing-card').length).toBe(2);
+      expect(tab.textContent).toContain('10 / 20');
+    });
+
+    it('marks a table where the player folded, and only that one', () => {
+      open.report('t1', state({ folded: true, heroCards: cards }));
+      open.report('t2', state({ name: 'Bole' }));
+      fixture.detectChanges();
+
+      expect(tabs()[0].classList).toContain('is-folded');
+      expect(tabs()[1].classList).not.toContain('is-folded');
+    });
+
+    it("draws the turn ring from the server's time left, on a tab not on screen too", () => {
+      open.report('t2', state({ name: 'Bole', heroTurn: true, turnSeconds: 30, turnEndsAt: Date.now() + 12_000 }));
+      fixture.detectChanges();
+
+      const ring = tabs()[1].querySelector('.mt-ring-time') as SVGElement;
+      expect(ring).toBeTruthy();
+      expect(ring.style.animationDuration).toBe('30000ms');
+      // 18 of the 30 seconds were already gone, so it starts that far through.
+      const delay = parseFloat(ring.style.animationDelay);
+      expect(delay).toBeLessThanOrEqual(-17_900);
+      expect(delay).toBeGreaterThanOrEqual(-18_100);
+    });
+
+    it('keeps a ring running through redraws, and starts a new one for a new deadline', () => {
+      const endsAt = Date.now() + 20_000;
+      open.report('t1', state({ heroTurn: true, turnSeconds: 30, turnEndsAt: endsAt }));
+      fixture.detectChanges();
+      const first = tabs()[0].querySelector('.mt-ring');
+
+      // Something else at the table changes; the deadline does not.
+      open.report('t1', state({ heroTurn: true, turnSeconds: 30, turnEndsAt: endsAt + 40, unreadChat: 1 }));
+      fixture.detectChanges();
+      expect(tabs()[0].querySelector('.mt-ring')).toBe(first);
+
+      // The server resets the clock.
+      open.report('t1', state({ heroTurn: true, turnSeconds: 30, turnEndsAt: endsAt + 10_000 }));
+      fixture.detectChanges();
+      expect(tabs()[0].querySelector('.mt-ring')).not.toBe(first);
+    });
+
+    it('draws no ring when the player is not on the clock', () => {
+      open.report('t1', state({ heroTurn: false }));
+      fixture.detectChanges();
+      expect(tabs()[0].querySelector('.mt-ring')).toBeNull();
+    });
+
+    it('switches tables by swiping sideways on the felt, and not elsewhere', () => {
+      const felt = document.createElement('div');
+      felt.className = 'table-stage';
+      fixture.nativeElement.appendChild(felt);
+      const touch = (x: number) => ({ clientX: x, clientY: 300 }) as Touch;
+      const swipe = (target: Element, from: number, to: number) => {
+        component.onTouchStart({ target, touches: [touch(from)] } as unknown as TouchEvent);
+        component.onTouchEnd({ changedTouches: [touch(to)] } as unknown as TouchEvent);
+      };
+
+      swipe(felt, 300, 100);
+      expect(open.activeId()).toBe('t2');
+
+      swipe(felt, 100, 300);
+      expect(open.activeId()).toBe('t1');
+
+      const chat = document.createElement('app-table-chat');
+      felt.appendChild(chat);
+      swipe(chat, 300, 100);
+      expect(open.activeId()).toBe('t1');
+    });
+
+    it('closes a tab its table has finished with, and goes to the lobby after the last', () => {
+      component.onTableClosed({ id: 't1', name: '' }, null);
+      expect(open.tables().map(t => t.id)).toEqual(['t2']);
+      expect(navigate).not.toHaveBeenCalledWith(['/tables']);
+
+      component.onTableClosed({ id: 't2', name: '' }, 'This table was removed.');
+      expect(navigate).toHaveBeenCalledWith(['/tables']);
+    });
   });
 
-  it("shows the player's own two cards in a table's tab, with its stakes", () => {
-    open.report('t2', state({ name: 'Bole', stakes: '10 / 20', heroCards: cards }));
-    fixture.detectChanges();
+  describe('after a reload', () => {
+    it('reopens the tables the player is seated at, and not one they were watching', async () => {
+      await setup({
+        navigated: false,
+        tableId: 'watched',
+        seated: ['s1', 's2'],
+        saved: { tables: [{ id: 's1', name: 'Addis' }, { id: 'watched', name: 'Bole' }, { id: 's2', name: 'Axum' }], activeId: 'watched' },
+      });
 
-    const tab = tabs()[1];
-    expect(tab.querySelectorAll('app-playing-card').length).toBe(2);
-    expect(tab.textContent).toContain('10 / 20');
+      expect(open.tables().map(t => t.id)).toEqual(['s1', 's2']);
+      expect(open.activeId()).toBe('s1');
+      // The address moves off the watched table rather than opening it again.
+      expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { tableId: 's1' }, replaceUrl: true }));
+    });
+
+    it('goes back to the lobby when the reload leaves no seat to return to', async () => {
+      await setup({
+        navigated: false,
+        tableId: 'watched',
+        seated: [],
+        saved: { tables: [{ id: 'watched', name: 'Bole' }], activeId: 'watched' },
+      });
+
+      expect(open.count()).toBe(0);
+      expect(navigate).toHaveBeenCalledWith(['/tables'], { replaceUrl: true });
+    });
+
+    it('reopens a table the address names when the player is seated there', async () => {
+      await setup({ navigated: false, tableId: 's9', seated: ['s9'] });
+
+      expect(open.tables().map(t => t.id)).toEqual(['s9']);
+      expect(open.activeId()).toBe('s9');
+    });
+
+    it('keeps the tables last known to be seated when the server cannot be asked', async () => {
+      await setup({
+        navigated: false,
+        tableId: null,
+        seated: new Error('offline'),
+        saved: {
+          tables: [{ id: 's1', name: 'Addis', seated: true }, { id: 'w1', name: 'Bole', seated: false }],
+          activeId: 'w1',
+        },
+      });
+
+      expect(open.tables().map(t => t.id)).toEqual(['s1']);
+    });
+
+    it('still opens a table chosen in the lobby to watch, on the first visit since the reload', async () => {
+      await setup({ navigated: true, tableId: 'watch-me', seated: [] });
+
+      expect(myTables).toHaveBeenCalled();
+      expect(open.tables().map(t => t.id)).toEqual(['watch-me']);
+    });
   });
 
-  it('marks a table where the player folded, and only that one', () => {
-    open.report('t1', state({ folded: true, heroCards: cards }));
-    open.report('t2', state({ name: 'Bole' }));
-    fixture.detectChanges();
+  describe('the plus button', () => {
+    beforeEach(async () => {
+      await setup();
+      fixture.detectChanges();
+    });
 
-    expect(tabs()[0].classList).toContain('is-folded');
-    expect(tabs()[1].classList).not.toContain('is-folded');
+    const plus = () => el('add-table-btn') as HTMLButtonElement;
+
+    it('offers Quick Join and the lobby, from a dropdown inside the header', () => {
+      plus().click();
+      fixture.detectChanges();
+
+      const menu = el('add-table-menu')!;
+      expect(menu).toBeTruthy();
+      expect(menu.textContent).toContain('Quick Join');
+      expect(menu.textContent).toContain('Open Lobby');
+      expect(parseFloat(menu.style.left)).toBeGreaterThanOrEqual(8);
+
+      plus().click();
+      fixture.detectChanges();
+      expect(el('add-table-menu')).toBeNull();
+    });
+
+    it('opens the lobby over the tables', () => {
+      plus().click();
+      fixture.detectChanges();
+      el('open-lobby-btn')!.click();
+      fixture.detectChanges();
+
+      expect(component.pickerOpen()).toBe(true);
+      expect(el('table-picker')).toBeTruthy();
+    });
+
+    it('Quick Join asks for a table like the one on screen, and opens its buy-in', () => {
+      quickJoin.mockReturnValue(of(summary('q1', 'Gondar')));
+      plus().click();
+      fixture.detectChanges();
+      el('quick-join-btn')!.click();
+      fixture.detectChanges();
+
+      expect(quickJoin).toHaveBeenCalledWith('t1');
+      const dialog = fixture.debugElement.query(By.directive(StubBuyInDialogComponent));
+      expect(dialog).toBeTruthy();
+      expect(dialog.componentInstance.table().id).toBe('q1');
+      expect(dialog.componentInstance.heading()).toBe('Quick Join');
+      // Nobody is seated, and nothing opened, until the buy-in is confirmed.
+      expect(open.tables().map(t => t.id)).toEqual(['t1']);
+    });
+
+    it('once the buy-in is confirmed, puts the table on screen with the player in their seat', () => {
+      quickJoin.mockReturnValue(of(summary('q1', 'Gondar')));
+      component.quickJoin();
+      fixture.detectChanges();
+
+      const dialog = fixture.debugElement.query(By.directive(StubBuyInDialogComponent));
+      dialog.componentInstance.joined.emit(new Game());
+      fixture.detectChanges();
+
+      expect(open.tables().map(t => t.id)).toEqual(['t1', 'q1']);
+      expect(open.activeId()).toBe('q1');
+      expect(fixture.debugElement.query(By.directive(StubBuyInDialogComponent))).toBeNull();
+    });
+
+    it('seats a table already open to watch straight away', () => {
+      open.open('q1', 'Gondar');
+      open.activate('t1');
+      fixture.detectChanges();
+      quickJoin.mockReturnValue(of(summary('q1', 'Gondar')));
+      component.quickJoin();
+      fixture.detectChanges();
+
+      const seated = new Game();
+      fixture.debugElement.query(By.directive(StubBuyInDialogComponent)).componentInstance.joined.emit(seated);
+
+      const view = fixture.debugElement.queryAll(By.directive(StubTableComponent))
+        .map(d => d.componentInstance as StubTableComponent)
+        .find(v => v.tableId() === 'q1')!;
+      expect(view.adoptSeat).toHaveBeenCalledWith(seated);
+      expect(open.activeId()).toBe('q1');
+    });
+
+    it('says so when no table has a free seat', () => {
+      quickJoin.mockReturnValue(of(null));
+      component.quickJoin();
+      fixture.detectChanges();
+
+      expect(el('table-notice')!.textContent).toContain('No table has a free seat');
+      expect(fixture.debugElement.query(By.directive(StubBuyInDialogComponent))).toBeNull();
+    });
+
+    it('refuses a seventh table with a notice, closing none', () => {
+      for (let i = 2; i <= 6; i++) open.open('t' + i);
+      fixture.detectChanges();
+
+      plus().click();
+      fixture.detectChanges();
+
+      expect(el('add-table-menu')).toBeNull();
+      expect(component.pickerOpen()).toBe(false);
+      expect(el('table-notice')!.textContent).toContain('6 tables');
+      expect(open.count()).toBe(6);
+    });
   });
 
-  it("draws the turn ring from the server's time left, on a tab not on screen too", () => {
-    open.report('t2', state({ name: 'Bole', heroTurn: true, turnSeconds: 30, turnEndsAt: Date.now() + 12_000 }));
-    fixture.detectChanges();
+  describe('the information panel', () => {
+    beforeEach(async () => {
+      await setup();
+      open.open('t2', 'Bole');
+      open.activate('t1');
+      fixture.detectChanges();
+    });
 
-    const ring = tabs()[1].querySelector('.mt-ring-time') as SVGElement;
-    expect(ring).toBeTruthy();
-    expect(ring.style.animationDuration).toBe('30000ms');
-    // 18 of the 30 seconds were already gone, so it starts that far through.
-    const delay = parseFloat(ring.style.animationDelay);
-    expect(delay).toBeLessThanOrEqual(-17_900);
-    expect(delay).toBeGreaterThanOrEqual(-18_100);
-  });
+    it("slides out the particulars of the table on screen, and follows a switch of table", () => {
+      el('table-info-btn')!.click();
+      fixture.detectChanges();
 
-  it('keeps a ring running through redraws, and starts a new one for a new deadline', () => {
-    const endsAt = Date.now() + 20_000;
-    open.report('t1', state({ heroTurn: true, turnSeconds: 30, turnEndsAt: endsAt }));
-    fixture.detectChanges();
-    const first = tabs()[0].querySelector('.mt-ring');
+      expect(el('table-info-panel')).toBeTruthy();
+      expect(el('info-name')!.textContent).toContain('Table t1');
+      expect(el('info-stakes')!.textContent).toContain('10 / 20');
+      expect(el('info-min-buyin')!.textContent).toContain('800');
+      expect(el('info-max-buyin')!.textContent).toContain('2,000');
+      expect(el('info-seats')!.textContent).toContain('6');
 
-    // Something else at the table changes; the deadline does not.
-    open.report('t1', state({ heroTurn: true, turnSeconds: 30, turnEndsAt: endsAt + 40, unreadChat: 1 }));
-    fixture.detectChanges();
-    expect(tabs()[0].querySelector('.mt-ring')).toBe(first);
+      tabs()[1].click();
+      fixture.detectChanges();
+      expect(el('table-info-panel')).toBeTruthy();
+      expect(el('info-name')!.textContent).toContain('Table t2');
+    });
 
-    // The server resets the clock.
-    open.report('t1', state({ heroTurn: true, turnSeconds: 30, turnEndsAt: endsAt + 10_000 }));
-    fixture.detectChanges();
-    expect(tabs()[0].querySelector('.mt-ring')).not.toBe(first);
-  });
+    it('closes from its own button, a click beside it, or Escape', () => {
+      const openInfo = () => {
+        el('table-info-btn')!.click();
+        fixture.detectChanges();
+        expect(el('table-info-panel')).toBeTruthy();
+      };
 
-  it('draws no ring when the player is not on the clock', () => {
-    open.report('t1', state({ heroTurn: false }));
-    fixture.detectChanges();
-    expect(tabs()[0].querySelector('.mt-ring')).toBeNull();
-  });
+      openInfo();
+      el('close-table-info-btn')!.click();
+      fixture.detectChanges();
+      expect(el('table-info-panel')).toBeNull();
 
-  it('switches tables by swiping sideways on the felt, and not elsewhere', () => {
-    const felt = document.createElement('div');
-    felt.className = 'table-stage';
-    fixture.nativeElement.appendChild(felt);
-    const touch = (x: number) => ({ clientX: x, clientY: 300 }) as Touch;
-    const swipe = (target: Element, from: number, to: number) => {
-      component.onTouchStart({ target, touches: [touch(from)] } as unknown as TouchEvent);
-      component.onTouchEnd({ changedTouches: [touch(to)] } as unknown as TouchEvent);
-    };
+      openInfo();
+      el('table-info-backdrop')!.click();
+      fixture.detectChanges();
+      expect(el('table-info-panel')).toBeNull();
 
-    swipe(felt, 300, 100);
-    expect(open.activeId()).toBe('t2');
-
-    swipe(felt, 100, 300);
-    expect(open.activeId()).toBe('t1');
-
-    const chat = document.createElement('app-table-chat');
-    felt.appendChild(chat);
-    swipe(chat, 300, 100);
-    expect(open.activeId()).toBe('t1');
-  });
-
-  it('refuses a seventh table with a notice, closing none', () => {
-    for (let i = 3; i <= 6; i++) open.open('t' + i);
-    fixture.detectChanges();
-
-    component.addTable();
-    fixture.detectChanges();
-
-    expect(component.pickerOpen()).toBe(false);
-    expect(fixture.nativeElement.querySelector('[data-cy="table-notice"]').textContent).toContain('6 tables');
-    expect(open.count()).toBe(6);
-  });
-
-  it('closes a tab its table has finished with, and goes to the lobby after the last', () => {
-    component.onTableClosed({ id: 't1', name: '' }, null);
-    expect(open.tables().map(t => t.id)).toEqual(['t2']);
-    expect(navigate).not.toHaveBeenCalledWith(['/tables']);
-
-    component.onTableClosed({ id: 't2', name: '' }, 'This table was removed.');
-    expect(navigate).toHaveBeenCalledWith(['/tables']);
+      openInfo();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      fixture.detectChanges();
+      expect(el('table-info-panel')).toBeNull();
+    });
   });
 });

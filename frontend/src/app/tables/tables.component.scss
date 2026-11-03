@@ -52,6 +52,11 @@
 // The tabs and the filter bar are one unit: a raised strip carrying the tabs,
 // and a recessed bar of controls directly beneath it with no gap between them.
 .game-tabs {
+  // Positioned so it contains what its tabs position too. A disabled button carries a
+  // visually hidden "(disabled)" note, absolutely positioned (_accessibility.scss); with
+  // the containing block outside this strip, the notes of the tabs scrolled off a phone's
+  // edge escaped its clipping and made the whole page scroll sideways.
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 0;
@@ -115,16 +120,6 @@
   }
 }
 
-.new-table-btn {
-  margin-left: auto;
-  flex: none;
-}
-
-// Only rendered in place of the in-row button on narrow screens.
-.mobile-create {
-  display: none;
-}
-
 // ----------------------------------------------------------------- alert --
 .alert {
   display: flex;
@@ -143,22 +138,21 @@
   font-size: var(--text-base);
 }
 
-// ----------------------------------------------------------- create panel --
-.create-panel {
-  margin-bottom: var(--space-3);
-  padding: var(--space-5);
+// A passing word -- a table is full -- rather than something gone wrong.
+.alert.is-info {
+  background: var(--accent-dim);
+  border-color: var(--border-accent);
+  color: var(--text-primary);
+
+  > app-icon {
+    color: var(--accent);
+  }
 }
 
-.create-title {
-  margin-bottom: var(--space-4);
-  font-size: var(--text-md);
-}
-
-.create-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
+.alert-close {
+  width: 28px;
+  min-height: 28px;
+  color: var(--text-muted);
 }
 
 // ------------------------------------------------------------ filter bar --
@@ -345,8 +339,10 @@
 .col-players { width: 10%; }
 .col-action { width: 14%; }
 
+// The whole row opens the table to watch.
 .table-row {
   border-top: 1px solid var(--border-subtle);
+  cursor: pointer;
   transition: background var(--duration-fast) var(--ease-out);
 
   &:hover {
@@ -372,9 +368,34 @@
   }
 }
 
+// The table's name, as a button: the row's way in for the keyboard. Looks like the name.
 .row-name {
+  display: inline;
+  max-width: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
   color: var(--text-primary);
+  font: inherit;
   font-weight: var(--weight-semibold);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: baseline;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  &:focus-visible {
+    border-radius: var(--radius-xs);
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
 .you-badge {
@@ -386,6 +407,12 @@
   font-size: var(--text-2xs);
   font-weight: var(--weight-semibold);
   text-transform: uppercase;
+
+  // Already open in a tab, being watched.
+  &.is-open {
+    background: var(--fill-subtle);
+    color: var(--text-secondary);
+  }
 }
 
 .stakes {
@@ -434,24 +461,12 @@
 
 .join-btn {
   min-width: 96px;
-}
 
-.row-remove {
-  width: 28px;
-  min-height: 28px;
-  margin-left: var(--space-1);
-  color: var(--text-faint);
-  vertical-align: middle;
-
-  &:hover {
-    background: var(--danger-dim);
-    color: var(--danger-hover);
+  // A full table: still answers -- with why there is no seat -- but looks spent.
+  &.is-full {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
-}
-
-.confirm-remove {
-  display: inline-flex;
-  gap: var(--space-1);
 }
 
 .skeleton-row {
@@ -475,10 +490,7 @@
     display: none;
   }
 
-  // The tabs scroll sideways on their own. The create button leaves the row
-  // entirely: inside a horizontal scroller its `margin-left: auto` measured
-  // against the scroll width rather than the viewport, which pushed the whole
-  // page wider than the screen.
+  // The tabs scroll sideways on their own.
   .game-tabs {
     max-width: 100%;
     overflow-x: auto;
@@ -488,16 +500,6 @@
     &::-webkit-scrollbar {
       display: none;
     }
-  }
-
-  .new-table-btn {
-    display: none;
-  }
-
-  .mobile-create {
-    display: flex;
-    width: 100%;
-    margin-bottom: var(--space-3);
   }
 
   .table-wrap {
@@ -604,13 +606,4 @@
   .filter-select {
     flex: 1 1 140px;
   }
-}
-
-// A fixed property shown in the create form where a field would be, e.g. the seat count.
-.field-static {
-  display: flex;
-  align-items: center;
-  min-height: 40px;
-  color: var(--text-secondary);
-  font-size: var(--text-base);
 }

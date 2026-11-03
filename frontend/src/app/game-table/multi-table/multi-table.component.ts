@@ -1,4 +1,4 @@
-import { NgFor, NgIf } from '@angular/common';
+import { DecimalPipe, NgFor, NgIf } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -15,15 +15,18 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
+import { catchError, map, of } from 'rxjs';
 
 import { Card } from '../../model/card';
+import { Game } from '../../model/game';
 import { ErrorHandlerService } from '../../services/error-handler.service';
 import { MAX_OPEN_TABLES, OpenTable, OpenTablesService, TableTabState } from '../../services/open-tables.service';
-import { TableSummary } from '../../services/table.service';
+import { MyTable, TableService, TableSummary } from '../../services/table.service';
 import { UiStateService } from '../../services/ui-state.service';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { PlayingCardComponent } from '../../shared/playing-card/playing-card.component';
 import { TablesComponent } from '../../tables/tables.component';
+import { BuyInDialogComponent } from '../buy-in-dialog/buy-in-dialog.component';
 import { GameTableComponent } from '../game-table.component';
 
 /** A horizontal swipe has to travel this far, mostly sideways, to change tables. */
@@ -34,6 +37,15 @@ const SWIPE_MAX_MS = 700;
 const NOTICE_MS = 3500;
 
 const LIMIT_NOTICE = `You can have ${MAX_OPEN_TABLES} tables open at once. Close one to open another.`;
+
+const NO_QUICK_SEAT_NOTICE = 'No table has a free seat right now. Open the lobby to watch one.';
+
+/** How far a re-sent deadline may move and still be the same turn's. */
+const RING_JITTER_MS = 500;
+
+/** The Plus button's dropdown, and how close it may come to the edges of the screen. */
+const ADD_MENU_WIDTH = 200;
+const ADD_MENU_MARGIN = 8;
 
 /** The countdown drawn round a tab while the player is on the clock there. */
 interface TurnRing {
@@ -56,12 +68,13 @@ interface TurnRing {
 @Component({
   selector: 'app-multi-table',
   standalone: true,
-  imports: [NgFor, NgIf, IconComponent, PlayingCardComponent, GameTableComponent, TablesComponent],
+  imports: [NgFor, NgIf, DecimalPipe, IconComponent, PlayingCardComponent, GameTableComponent, TablesComponent,
+    BuyInDialogComponent],
   templateUrl: './multi-table.component.html',
   styleUrls: ['./multi-table.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    '(document:keydown.escape)': 'closeMenus()',
+    '(document:keydown.escape)': 'closeAll()',
     '(document:click)': 'onDocumentClick($event)',
   },
 })
@@ -69,19 +82,42 @@ export class MultiTableComponent implements OnInit {
   protected readonly open = inject(OpenTablesService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly tableService = inject(TableService);
   private readonly uiState = inject(UiStateService);
   private readonly errorHandler = inject(ErrorHandlerService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly views = viewChildren(GameTableComponent);
   private readonly strip = viewChild<ElementRef<HTMLElement>>('strip');
+  private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
+
+  /**
+   * This page is the first the browser has loaded -- a refresh, or a link opened from
+   * outside -- rather than one reached from inside the app. Read before the navigation
+   * that created it has finished, which is the only moment it can be told apart.
+   */
+  private readonly pageLoad = !this.router.navigated;
 
   readonly maxTables = MAX_OPEN_TABLES;
 
   readonly menuOpen = signal(false);
+  readonly addMenuOpen = signal(false);
+  /** Where the Plus dropdown sits along the header, in px from its left edge. */
+  readonly addMenuLeft = signal(0);
+  readonly addMenuWidth = ADD_MENU_WIDTH;
   readonly pickerOpen = signal(false);
+  readonly infoOpen = signal(false);
   readonly notice = signal<string | null>(null);
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Working out which tables to put back after a reload. */
+  readonly restoring = signal(false);
+
+  /** Quick Join is asking the server for a table. */
+  readonly quickJoinBusy = signal(false);
+
+  /** The table Quick Join found, while its buy-in is open. */
+  readonly quickJoinTable = signal<TableSummary | null>(null);
 
   readonly soundEnabled = this.uiState.soundEnabled;
 
@@ -100,6 +136,9 @@ export class MultiTableComponent implements OnInit {
   /** Leave or just close: what the menu offers for the table on screen. */
   readonly activeSeated = computed(() => !!this.activeState()?.seated);
 
+  /** The particulars of the table on screen, for the information panel: always that table's. */
+  readonly activeInfo = computed(() => this.activeView()?.tableInfo() ?? null);
+
   constructor() {
     // The address follows the table on screen, so a refresh comes back to it.
     effect(() => {
@@ -114,11 +153,47 @@ export class MultiTableComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.open.restore();
+    if (this.open.restored) {
+      this.followAddress(null);
+      return;
+    }
 
+    // The first visit to the tables since the page loaded: put back the ones the player
+    // is seated at -- asking the server which those are -- and none they were only
+    // watching. A seat survives a reload; watching does not.
+    this.restoring.set(true);
+    this.tableService.myTables()
+      .pipe(
+        map((tables: MyTable[]) => new Set(tables.map(t => t.id)) as ReadonlySet<string>),
+        catchError(() => of(null)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(seatedIds => {
+        this.open.restoreSeated(seatedIds);
+        this.restoring.set(false);
+
+        // A reload of a table being watched comes back out of it. Anything else in the
+        // address -- a table chosen in the lobby a moment ago, or one the server could not
+        // be asked about -- is opened as normal.
+        const named = this.route.snapshot.queryParamMap.get('tableId');
+        const watchedBeforeReload = this.pageLoad && !!named && !!seatedIds && !seatedIds.has(named);
+        this.followAddress(watchedBeforeReload ? named : null);
+      });
+  }
+
+  /**
+   * Opens the table the address names, and goes to the lobby when nothing is left open.
+   *
+   * @param skip a table not to open when the address first names it: the one a reload
+   *   has just taken the player out of watching
+   */
+  private followAddress(skip: string | null): void {
+    let first = true;
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
       const id = params.get('tableId');
-      if (id && this.open.open(id, params.get('tableName') ?? '') === 'full') {
+      const skipped = first && id !== null && id === skip;
+      first = false;
+      if (id && !skipped && this.open.open(id, params.get('tableName') ?? '') === 'full') {
         this.showNotice(LIMIT_NOTICE);
         // Back to the table that was on screen; nothing was closed to make room.
         const active = this.open.activeId();
@@ -126,8 +201,10 @@ export class MultiTableComponent implements OnInit {
           this.router.navigate([], { relativeTo: this.route, queryParams: { tableId: active }, replaceUrl: true });
         }
       }
+      // Nothing open: the lobby. Otherwise the address is moved to the table on screen --
+      // off the skipped one, say -- by the effect that keeps the two in step.
       if (this.open.count() === 0) {
-        this.router.navigate(['/tables']);
+        this.router.navigate(['/tables'], { replaceUrl: skipped });
       }
     });
   }
@@ -174,29 +251,29 @@ export class MultiTableComponent implements OnInit {
   // is looking at. A new deadline from the server (a new turn, a reset, an extension)
   // is a new ring.
 
-  /** Rings already drawn, by table and deadline, so redrawing never restarts one. */
-  private readonly ringCache = new Map<string, TurnRing>();
+  /** The ring drawn at each table, and the deadline it was drawn for, so redrawing never restarts one. */
+  private readonly ringCache = new Map<string, TurnRing & { endsAt: number }>();
 
   private readonly rings = computed(() => {
     const now = Date.now();
     const rings = new Map<string, TurnRing>();
     for (const [id, state] of this.open.states()) {
       if (!state.heroTurn || !state.turnEndsAt || !state.turnSeconds) continue;
-      // A deadline re-sent with a few milliseconds' jitter is the same deadline.
-      const key = `${id}:${Math.round(state.turnEndsAt / 250)}`;
-      let ring = this.ringCache.get(key);
-      if (!ring) {
+      let ring = this.ringCache.get(id);
+      // Every update re-anchors the deadline to this browser's clock, so the same deadline
+      // comes back a few milliseconds either way: that is the same ring. Anything further
+      // off is a new turn, a reset or an extension, and a new ring.
+      if (!ring || Math.abs(ring.endsAt - state.turnEndsAt) > RING_JITTER_MS) {
         const total = state.turnSeconds * 1000;
         const left = Math.min(total, Math.max(0, state.turnEndsAt - now));
-        ring = { key, total, delay: -(total - left) };
-        this.ringCache.set(key, ring);
+        ring = { key: `${id}:${state.turnEndsAt}`, total, delay: -(total - left), endsAt: state.turnEndsAt };
+        this.ringCache.set(id, ring);
       }
       rings.set(id, ring);
     }
     // Forget rings no longer drawn.
-    const live = new Set([...rings.values()].map(r => r.key));
-    for (const key of this.ringCache.keys()) {
-      if (!live.has(key)) this.ringCache.delete(key);
+    for (const id of this.ringCache.keys()) {
+      if (!rings.has(id)) this.ringCache.delete(id);
     }
     return rings;
   });
@@ -259,11 +336,36 @@ export class MultiTableComponent implements OnInit {
     this.open.step(dx < 0 ? 1 : -1);
   }
 
-  // ------------------------------------------------------------- open/close --
+  // ------------------------------------------------------------ plus button --
 
-  /** The plus button: the lobby, over the tables, so they keep playing meanwhile. */
-  addTable(): void {
+  /**
+   * The plus button: Quick Join or the lobby, from a dropdown held inside the screen.
+   * At the table limit it says so instead, with nothing closed to make room.
+   */
+  toggleAddMenu(button: HTMLElement): void {
+    if (this.addMenuOpen()) {
+      this.addMenuOpen.set(false);
+      return;
+    }
     this.closeMenus();
+    this.infoOpen.set(false);
+    if (this.open.isFull()) {
+      this.showNotice(LIMIT_NOTICE);
+      return;
+    }
+    const bar = this.bar()?.nativeElement.getBoundingClientRect();
+    const plus = button.getBoundingClientRect();
+    if (bar) {
+      const centred = plus.left - bar.left + plus.width / 2 - ADD_MENU_WIDTH / 2;
+      const furthest = Math.max(ADD_MENU_MARGIN, bar.width - ADD_MENU_WIDTH - ADD_MENU_MARGIN);
+      this.addMenuLeft.set(Math.min(Math.max(centred, ADD_MENU_MARGIN), furthest));
+    }
+    this.addMenuOpen.set(true);
+  }
+
+  /** The lobby, over the tables, so they keep playing meanwhile. */
+  openLobby(): void {
+    this.addMenuOpen.set(false);
     if (this.open.isFull()) {
       this.showNotice(LIMIT_NOTICE);
       return;
@@ -271,15 +373,72 @@ export class MultiTableComponent implements OnInit {
     this.pickerOpen.set(true);
   }
 
+  /**
+   * Quick Join: the server picks a table like the one on screen with a free seat, and
+   * the buy-in opens for it. Nobody is seated until the buy-in is confirmed, and then
+   * by the same seating every other way in uses.
+   */
+  quickJoin(): void {
+    this.addMenuOpen.set(false);
+    if (this.quickJoinBusy()) return;
+    this.quickJoinBusy.set(true);
+    this.tableService.quickJoin(this.open.activeId())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: table => {
+          this.quickJoinBusy.set(false);
+          if (!table) {
+            this.showNotice(NO_QUICK_SEAT_NOTICE);
+          } else if (this.open.isFull() && !this.open.tables().some(t => t.id === table.id)) {
+            this.showNotice(LIMIT_NOTICE);
+          } else {
+            this.quickJoinTable.set(table);
+          }
+        },
+        error: () => {
+          this.quickJoinBusy.set(false);
+          this.showNotice('Quick Join could not reach the server. Please try again.');
+        },
+      });
+  }
+
+  closeQuickJoin(): void {
+    this.quickJoinTable.set(null);
+  }
+
+  /** Seated by Quick Join: the table opens on screen, the player in their seat. */
+  onQuickJoined(table: TableSummary, view: Game): void {
+    this.quickJoinTable.set(null);
+    this.showSeatedTable(table, view);
+  }
+
   closePicker(): void {
     this.pickerOpen.set(false);
   }
 
+  /** A table clicked in the lobby: opened to watch. */
   openPicked(table: TableSummary): void {
     this.pickerOpen.set(false);
     if (this.open.open(table.id, table.name) === 'full') {
       this.showNotice(LIMIT_NOTICE);
     }
+  }
+
+  /** Seated from the lobby's Join Table: the table opens on screen, the player in their seat. */
+  onPickerJoined(event: { table: TableSummary; view: Game }): void {
+    this.pickerOpen.set(false);
+    this.showSeatedTable(event.table, event.view);
+  }
+
+  private showSeatedTable(table: TableSummary, view: Game): void {
+    const already = this.views().find(v => v.tableId() === table.id);
+    if (this.open.open(table.id, table.name) === 'full') {
+      this.showNotice(LIMIT_NOTICE);
+      return;
+    }
+    // A table that was open already, being watched, takes the seat now rather than when
+    // its next update arrives. A newly opened one loads seated.
+    already?.adoptSeat(view);
   }
 
   /** A table has finished with its tab: the player left it, or it was removed. */
@@ -293,19 +452,44 @@ export class MultiTableComponent implements OnInit {
     }
   }
 
+  // --------------------------------------------------------------- info panel --
+
+  toggleInfo(): void {
+    this.closeMenus();
+    this.infoOpen.update(open => !open);
+  }
+
+  closeInfo(): void {
+    this.infoOpen.set(false);
+  }
+
   // ------------------------------------------------------------------- menu --
 
   toggleMenu(): void {
-    this.menuOpen.update(open => !open);
+    const opening = !this.menuOpen();
+    this.addMenuOpen.set(false);
+    if (opening) this.infoOpen.set(false);
+    this.menuOpen.set(opening);
   }
 
   closeMenus(): void {
     this.menuOpen.set(false);
+    this.addMenuOpen.set(false);
+  }
+
+  /** Escape: every popup the header has open. */
+  closeAll(): void {
+    this.closeMenus();
+    this.infoOpen.set(false);
   }
 
   onDocumentClick(event: MouseEvent): void {
-    if (this.menuOpen() && !(event.target as Element | null)?.closest('.mt-menu')) {
-      this.closeMenus();
+    const target = event.target as Element | null;
+    if (this.menuOpen() && !target?.closest('.mt-menu')) {
+      this.menuOpen.set(false);
+    }
+    if (this.addMenuOpen() && !target?.closest('.mt-add-menu, .mt-plus')) {
+      this.addMenuOpen.set(false);
     }
   }
 
@@ -329,7 +513,7 @@ export class MultiTableComponent implements OnInit {
 
   /** The Add Stack button: chips for the table on screen, by its own rules. */
   addStack(): void {
-    this.closeMenus();
+    this.closeAll();
     this.activeView()?.openAddStack();
   }
 

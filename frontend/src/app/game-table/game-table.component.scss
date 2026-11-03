@@ -1732,84 +1732,8 @@
   }
 }
 
-// ---------------------------------------------------------- buy-in modal --
-.buyin-panel .modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.buyin-seat {
-  padding: 3px var(--space-3);
-  background: var(--fill-subtle);
-  border-radius: var(--radius-pill);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-}
-
-.buyin-amount {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-}
-
-.buyin-bb {
-  color: var(--text-primary);
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-bold);
-}
-
-.buyin-chips {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-secondary);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-}
-
-.buyin-presets {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  margin-bottom: var(--space-4);
-
-  .preset {
-    height: 36px;
-  }
-}
-
-.buyin-slider {
-  display: block;
-  width: 100%;
-}
-
-.buyin-range {
-  display: flex;
-  justify-content: space-between;
-  margin-top: var(--space-1);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
-
-.buyin-note {
-  margin: var(--space-3) 0 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
-.buyin-error {
-  margin: var(--space-3) 0 0;
-  color: var(--danger-hover);
-  font-size: var(--text-sm);
-}
-
-.buyin-join {
-  min-width: 140px;
-}
+// The buy-in and Add Chips dialogs are styled in styles/_chip-dialogs.scss: the buy-in
+// opens from the lobby and the header as well as from a seat here.
 
 // ---------------------------------------------------------- refill modal --
 .refill-panel .modal-header {

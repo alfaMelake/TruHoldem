@@ -12,6 +12,8 @@ import { GameTableComponent } from './game-table.component';
 import { GameStore } from '../store/game.store';
 import { TableService } from '../services/table.service';
 import { of, throwError } from 'rxjs';
+import { By } from '@angular/platform-browser';
+import { BuyInDialogComponent } from './buy-in-dialog/buy-in-dialog.component';
 
 describe('GameTableComponent', () => {
   let component: GameTableComponent;
@@ -605,6 +607,45 @@ describe('GameTableComponent', () => {
       expect(component.seatedPlayers().map(p => p.id)).toEqual(['p1', 'p2']);
     }));
 
+    it("turns a nine-seat tournament table the same way, the viewer's seat at the bottom", fakeAsync(() => {
+      seatPlayersWithChips({
+        maxSeats: 9,
+        tournamentId: 't-1',
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', seatPosition: 7 }),
+          createMockPlayer({ id: 'p2', name: 'Next', seatPosition: 8 }),
+          createMockPlayer({ id: 'p3', name: 'Across', seatPosition: 2 }),
+        ],
+      });
+
+      const display = (seat: number) => component.seatSlots().find(s => s.seat === seat)!.display;
+      expect(component.seatCount()).toBe(9);
+      expect(display(7)).toBe(0);
+      // Clockwise from the viewer, as they sit: the next seat along, then on round.
+      expect(display(8)).toBe(1);
+      expect(display(0)).toBe(2);
+      expect(display(2)).toBe(4);
+      expect(display(6)).toBe(8);
+      // Drawn in the slot the CSS puts at the bottom centre.
+      const hero = fixture.nativeElement.querySelector('.seat.hero') as HTMLElement;
+      expect(hero.classList).toContain('seat-0');
+      expect(fixture.nativeElement.querySelector('[data-cy="poker-table"]').getAttribute('data-seats')).toBe('9');
+    }));
+
+    it('keeps the server\'s seat numbers: only where they are drawn turns', fakeAsync(() => {
+      sixMax([
+        createMockPlayer({ id: 'p1', name: 'You', seatPosition: 4 }),
+        createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1 }),
+      ]);
+
+      const slots = component.seatSlots();
+      expect(slots.map(s => s.seat)).toEqual([0, 1, 2, 3, 4, 5]);
+      expect(slots.find(s => s.seat === 4)!.player!.id).toBe('p1');
+      expect(slots.find(s => s.seat === 1)!.player!.id).toBe('p2');
+      const rival = fixture.nativeElement.querySelector('[data-player-id="p2"]') as HTMLElement;
+      expect(rival.getAttribute('data-cy')).toBe('seat-1');
+    }));
+
     it('makes a viewer with no seat a spectator, who can take any empty seat', fakeAsync(() => {
       sixMax(
         [createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 3 })],
@@ -634,27 +675,24 @@ describe('GameTableComponent', () => {
       component['currentTableId'] = 't1';
     };
 
-    it('offers 40, 60 and 80 BB and Max, and opens at the most allowed', fakeAsync(() => {
+    /** The buy-in dialog on screen, once the table has drawn it. */
+    const buyInDialog = (): BuyInDialogComponent => {
+      fixture.detectChanges();
+      const found = fixture.debugElement.query(By.directive(BuyInDialogComponent));
+      return found?.componentInstance;
+    };
+
+    it('opens the shared buy-in for the seat, at this table and its stakes', fakeAsync(() => {
       spectating();
       component.openBuyIn(3);
 
       expect(component.buyInOpen()).toBe(true);
-      expect(component.buyInPresets().map(p => p.label)).toEqual(['40 BB', '60 BB', '80 BB', 'Max']);
-      expect(component.buyInBb()).toBe(100);
-      expect(component.buyInChips()).toBe(5000);
-      expect(component.buyInSeatLabel()).toBe('Seat 4');
-    }));
-
-    it('keeps the amount between 40 and 100 big blinds', fakeAsync(() => {
-      spectating();
-      component.openBuyIn(null);
-
-      component.setBuyInBb(10);
-      expect(component.buyInBb()).toBe(40);
-      component.setBuyInBb('250');
-      expect(component.buyInBb()).toBe(100);
-      component.setBuyInBb(63);
-      expect(component.buyInChips()).toBe(3150);
+      const dialog = buyInDialog();
+      expect(dialog).toBeTruthy();
+      expect(dialog.table()).toEqual(expect.objectContaining({ id: 't1', bigBlind: 50 }));
+      expect(dialog.seat()).toBe(3);
+      expect(dialog.bb()).toBe(100);
+      expect(fixture.nativeElement.querySelector('[data-cy="buyin-seat"]').textContent).toContain('Seat 4');
     }));
 
     it('will not open for a taken seat, nor for a player already seated', fakeAsync(() => {
@@ -677,28 +715,80 @@ describe('GameTableComponent', () => {
       const apply = spyOn(component['store'], 'setGameFromPrivateView');
 
       component.openBuyIn(3);
-      component.setBuyInBb(60);
-      component.confirmBuyIn();
+      const dialog = buyInDialog();
+      dialog.setBb(60);
+      dialog.confirm();
 
       expect(join).toHaveBeenCalledWith('t1', { startingChips: 3000, seatPosition: 3 });
       expect(apply).toHaveBeenCalledWith(seated);
       expect(component.buyInOpen()).toBe(false);
     }));
 
-    it('when the seat was taken first, reloads the table and offers the next free seat', fakeAsync(() => {
+    it('when the seat was taken first, reloads the table and keeps the buy-in open', fakeAsync(() => {
       spectating();
       const tables = TestBed.inject(TableService);
       spyOn(tables, 'joinTable').and.returnValue(
         throwError(() => ({ status: 409, error: { message: 'Seat 4 has just been taken. Pick another seat.' } })));
 
       component.openBuyIn(3);
-      component.confirmBuyIn();
+      const dialog = buyInDialog();
+      dialog.confirm();
 
       expect(component['store'].loadTable).toHaveBeenCalledWith('t1');
-      expect(component.buyInSeat()).toBeNull();
-      expect(component.buyInError()).toContain('taken');
+      expect(dialog.requestedSeat()).toBeNull();
+      expect(dialog.error()).toContain('taken');
       expect(component.buyInOpen()).toBe(true);
-      expect(component.buyInBusy()).toBe(false);
+    }));
+
+    it('takes a seat taken for it from outside -- Quick Join, the lobby -- at once', fakeAsync(() => {
+      spectating();
+      const seated = new Game();
+      seated.viewerPlayerId = 'me';
+      const apply = spyOn(component['store'], 'setGameFromPrivateView');
+
+      component.adoptSeat(seated);
+
+      expect(apply).toHaveBeenCalledWith(seated);
+    }));
+  });
+
+  describe('Table info', () => {
+    it("describes a cash table: stakes, buy-ins, seats, and its own rules", fakeAsync(() => {
+      seatPlayersWithChips({
+        name: 'Addis',
+        maxSeats: 6,
+        smallBlind: 10,
+        bigBlind: 20,
+        turnSeconds: 30,
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', seatPosition: 0 }),
+          createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 3 }),
+          createMockPlayer({ id: 'p3', name: 'Gone', seatPosition: 4, leaving: true }),
+        ],
+      });
+
+      const info = component.tableInfo()!;
+      expect(info.name).toBe('Addis');
+      expect(info.game).toBe("Texas Hold'em");
+      expect(info.format).toBe('Cash game');
+      expect(info.potType).toBe('No Limit');
+      expect([info.smallBlind, info.bigBlind]).toEqual([10, 20]);
+      expect([info.minBuyIn, info.maxBuyIn]).toEqual([800, 2000]);
+      expect([info.seated, info.maxSeats]).toEqual([2, 6]);
+      expect(info.turnSeconds).toBe(30);
+      expect(info.awayMinutes).toBe(5);
+    }));
+
+    it('says nothing of buy-ins or the away clock at a tournament table', fakeAsync(() => {
+      seatPlayersWithChips({ maxSeats: 9, tournamentId: 't-1', ante: 25, bigBlind: 200, smallBlind: 100 });
+
+      const info = component.tableInfo()!;
+      expect(info.format).toBe('Tournament');
+      expect(info.minBuyIn).toBeNull();
+      expect(info.maxBuyIn).toBeNull();
+      expect(info.awayMinutes).toBeNull();
+      expect(info.ante).toBe(25);
+      expect(info.maxSeats).toBe(9);
     }));
   });
 

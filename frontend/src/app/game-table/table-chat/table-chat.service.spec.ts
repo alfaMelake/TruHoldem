@@ -167,9 +167,35 @@ describe('TableChatService', () => {
     expect(chat.messages().length).toBe(0);
   });
 
-  it('says so when the viewer is not seated', () => {
+  it('says so when the server refuses the viewer', () => {
     chat.start('t1');
     http.expectOne(req => req.method === 'GET').flush({}, { status: 403, statusText: 'Forbidden' });
     expect(chat.unavailable()).toContain('seated');
+  });
+
+  it('tells a spectator the chat is for seated players without asking the server', () => {
+    chat.setViewer(null);
+    chat.start('t1');
+
+    // No request: a spectator asking for the history only earns a refusal (and an error).
+    http.expectNone(req => req.url === url('t1'));
+    expect(chat.unavailable()).toContain('seated');
+  });
+
+  it('loads the history the moment a spectator sits down', () => {
+    chat.setViewer(null);
+    chat.start('t1');
+    http.expectNone(req => req.url === url('t1'));
+
+    chat.setViewer('my-seat');
+    http.expectOne(req => req.url === url('t1') && req.method === 'GET').flush([dto({ id: 'a' })]);
+
+    expect(chat.unavailable()).toBeNull();
+    expect(chat.messages().map(m => m.id)).toEqual(['a']);
+
+    // The same seat reported again is not a reason to fetch it again.
+    chat.setViewer('my-seat');
+    chat.setViewer(undefined);
+    http.expectNone(req => req.url === url('t1'));
   });
 });

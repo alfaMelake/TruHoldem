@@ -1,8 +1,8 @@
 <div class="mt" data-cy="multi-table">
 
 	<!-- The header: the menu, a tab for every open table and the way to open another,
-	     and chips for the table on screen. -->
-	<header class="mt-bar">
+	     chips for the table on screen, and what that table is. -->
+	<header class="mt-bar" #bar>
 		<div class="mt-menu">
 			<button type="button" class="mt-btn" (click)="toggleMenu()" [attr.aria-expanded]="menuOpen()"
 				aria-haspopup="menu" aria-label="Menu" data-cy="table-menu-btn">
@@ -61,19 +61,48 @@
 				</button>
 			</div>
 
-			<button type="button" class="mt-btn mt-plus" (click)="addTable()" [class.is-full]="open.isFull()"
-				[attr.aria-disabled]="open.isFull()"
-				[attr.aria-label]="open.isFull() ? 'Table limit reached: ' + maxTables + ' open' : 'Open another table'"
-				[title]="open.isFull() ? maxTables + ' tables open: close one to open another' : 'Open another table'"
+			<button type="button" class="mt-btn mt-plus" #plus (click)="toggleAddMenu(plus)"
+				[class.is-full]="open.isFull()" [class.is-busy]="quickJoinBusy()"
+				[attr.aria-expanded]="addMenuOpen()" aria-haspopup="menu"
+				[attr.aria-label]="open.isFull() ? 'Table limit reached: ' + maxTables + ' open' : 'Add a table'"
+				[title]="open.isFull() ? maxTables + ' tables open: close one to open another' : 'Add a table'"
 				data-cy="add-table-btn">
 				<app-icon name="plus" [size]="18" />
 			</button>
 		</nav>
 
+		<!-- The plus button's choices: be seated somewhere like this table, or look around. -->
+		<div class="mt-add-menu" *ngIf="addMenuOpen()" role="menu" aria-label="Add a table"
+			[style.left.px]="addMenuLeft()" [style.width.px]="addMenuWidth" data-cy="add-table-menu">
+			<button type="button" role="menuitem" class="mt-menu-item mt-add-item" (click)="quickJoin()"
+				data-cy="quick-join-btn">
+				<app-icon name="bolt" [size]="16" />
+				<span class="mt-add-text">
+					<span class="mt-add-title">Quick Join</span>
+					<span class="mt-add-note">A seat at a table like this one</span>
+				</span>
+			</button>
+			<button type="button" role="menuitem" class="mt-menu-item mt-add-item" (click)="openLobby()"
+				data-cy="open-lobby-btn">
+				<app-icon name="cards" [size]="16" />
+				<span class="mt-add-text">
+					<span class="mt-add-title">Open Lobby</span>
+					<span class="mt-add-note">Browse every table</span>
+				</span>
+			</button>
+		</div>
+
 		<button type="button" class="mt-btn mt-stack" (click)="addStack()" [disabled]="!open.activeId()"
 			title="Add chips" aria-label="Add chips to this table" data-cy="add-stack-btn">
 			<app-icon name="chip-stack" [size]="19" />
 			<span class="mt-stack-plus" aria-hidden="true">+</span>
+		</button>
+
+		<!-- What the table on screen is: name, game, stakes, buy-ins, seats. -->
+		<button type="button" class="mt-info-btn" (click)="toggleInfo()" [disabled]="!open.activeId()"
+			[class.is-on]="infoOpen()" [attr.aria-expanded]="infoOpen()" aria-controls="mt-info-panel"
+			title="Table information" aria-label="Table information" data-cy="table-info-btn">
+			<span class="mt-info-mark" aria-hidden="true">i</span>
 		</button>
 
 		<div class="mt-notice" *ngIf="notice() as message" role="status" data-cy="table-notice">{{ message }}</div>
@@ -88,6 +117,55 @@
 			[class.is-hidden]="table.id !== open.activeId()"
 			[attr.aria-hidden]="table.id !== open.activeId() ? 'true' : null"
 			(closeTab)="onTableClosed(table, $event)"></app-game-table>
+
+		<div class="mt-restoring" *ngIf="restoring()" role="status" data-cy="restoring-tables">
+			<span class="mt-spinner" aria-hidden="true"></span>
+			Opening your tables…
+		</div>
+
+		<!-- The table's particulars, slid over the felt from the right: the table never
+		     moves for it. The header stays usable, and switching tables switches this. -->
+		<ng-container *ngIf="infoOpen()">
+			<button type="button" class="mt-info-backdrop" (click)="closeInfo()" tabindex="-1"
+				aria-label="Close table information" data-cy="table-info-backdrop"></button>
+			<aside class="mt-info-panel" id="mt-info-panel" role="dialog" aria-labelledby="mt-info-title"
+				data-cy="table-info-panel">
+				<div class="mt-info-head">
+					<h2 class="mt-info-title" id="mt-info-title">Table info</h2>
+					<button type="button" class="mt-info-close" (click)="closeInfo()" aria-label="Close table information"
+						data-cy="close-table-info-btn">
+						<app-icon name="close" [size]="14" />
+					</button>
+				</div>
+
+				<dl class="mt-info-list" *ngIf="activeInfo() as info; else infoLoading">
+					<div class="mt-info-row"><dt>Table</dt><dd data-cy="info-name">{{ info.name }}</dd></div>
+					<div class="mt-info-row"><dt>Game</dt><dd>{{ info.game }}</dd></div>
+					<div class="mt-info-row"><dt>Format</dt><dd data-cy="info-format">{{ info.format }}</dd></div>
+					<div class="mt-info-row"><dt>Pot type</dt><dd>{{ info.potType }}</dd></div>
+					<div class="mt-info-row"><dt>Stakes</dt>
+						<dd class="numeric" data-cy="info-stakes">{{ info.smallBlind | number }} / {{ info.bigBlind | number }}</dd>
+					</div>
+					<div class="mt-info-row" *ngIf="info.ante > 0"><dt>Ante</dt><dd class="numeric">{{ info.ante | number }}</dd></div>
+					<div class="mt-info-row" *ngIf="info.minBuyIn !== null"><dt>Min buy-in</dt>
+						<dd class="numeric" data-cy="info-min-buyin">{{ info.minBuyIn | number }}</dd>
+					</div>
+					<div class="mt-info-row" *ngIf="info.maxBuyIn !== null"><dt>Max buy-in</dt>
+						<dd class="numeric" data-cy="info-max-buyin">{{ info.maxBuyIn | number }}</dd>
+					</div>
+					<div class="mt-info-row"><dt>Players</dt><dd class="numeric" data-cy="info-seated">{{ info.seated }}</dd></div>
+					<div class="mt-info-row"><dt>Seats</dt><dd class="numeric" data-cy="info-seats">{{ info.maxSeats }}</dd></div>
+					<div class="mt-info-row" *ngIf="info.turnSeconds"><dt>Time to act</dt>
+						<dd class="numeric">{{ info.turnSeconds }}s</dd>
+					</div>
+					<div class="mt-info-row" *ngIf="info.awayMinutes"><dt>Sit-out hold</dt>
+						<dd class="numeric">{{ info.awayMinutes }} min</dd>
+					</div>
+					<div class="mt-info-row"><dt>Status</dt><dd data-cy="info-status">{{ info.status }}</dd></div>
+				</dl>
+				<ng-template #infoLoading><p class="mt-info-loading">Loading the table…</p></ng-template>
+			</aside>
+		</ng-container>
 	</main>
 
 	<!-- The lobby, for picking another table, over the open ones so they keep playing. -->
@@ -101,7 +179,12 @@
 			</button>
 		</div>
 		<div class="mt-picker-body">
-			<app-tables [picker]="true" [openIds]="openIds()" (picked)="openPicked($event)"></app-tables>
+			<app-tables [picker]="true" [openIds]="openIds()" (picked)="openPicked($event)"
+				(joined)="onPickerJoined($event)"></app-tables>
 		</div>
 	</div>
+
+	<!-- Quick Join's buy-in: the same dialog as an empty seat's, for the table it found. -->
+	<app-buy-in-dialog *ngIf="quickJoinTable() as table" [table]="table" heading="Quick Join"
+		(joined)="onQuickJoined(table, $event)" (closed)="closeQuickJoin()"></app-buy-in-dialog>
 </div>

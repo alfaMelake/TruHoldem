@@ -4,10 +4,16 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { Subject, interval, switchMap, takeUntil, startWith, catchError, of } from 'rxjs';
 
+import { Game } from '../model/game';
 import { TableService, TableSummary } from '../services/table.service';
 import { AuthService } from '../services/auth.service';
 import { WalletService } from '../services/wallet.service';
 import { IconComponent } from '../shared/icon/icon.component';
+import {
+  BuyInDialogComponent,
+  MAX_BUY_IN_BIG_BLINDS,
+  MIN_BUY_IN_BIG_BLINDS,
+} from '../game-table/buy-in-dialog/buy-in-dialog.component';
 
 /** Which tables the room is showing. Applied in the browser over the polled list. */
 export type TableFilter = 'all' | 'open' | 'live' | 'mine';
@@ -52,7 +58,7 @@ const STAKE_BANDS: Record<string, [number, number]> = {
 @Component({
   selector: 'app-tables',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, IconComponent],
+  imports: [CommonModule, FormsModule, RouterModule, IconComponent, BuyInDialogComponent],
   templateUrl: './tables.component.html',
   styleUrls: ['./tables.component.scss'],
 })
@@ -68,36 +74,36 @@ export class TablesComponent implements OnInit, OnDestroy {
    * Shown over the open tables, to pick one more: choosing a table hands it to the
    * multi-table page instead of navigating to it.
    */
-  readonly picker = input(false);
+  readonly picker = input(false, { transform: (value: boolean | undefined) => !!value });
 
-  /** Picker: the tables already open, which are shown rather than opened again. */
-  readonly openIds = input<readonly string[]>([]);
+  /**
+   * Picker: the tables already open, which are shown rather than opened again.
+   *
+   * <p>Routed, the lobby has none -- and the router's input binding sets every input the
+   * route does not supply to undefined, so the default alone is not enough.
+   */
+  readonly openIds = input<readonly string[], readonly string[] | undefined>([], {
+    transform: ids => ids ?? [],
+  });
 
-  /** Picker: the table chosen. */
+  /** Picker: the table chosen, to watch. */
   readonly picked = output<TableSummary>();
+
+  /** Picker: seated through Join Table, and the table as the new seat sees it. */
+  readonly joined = output<{ table: TableSummary; view: Game }>();
 
   readonly tables = signal<TableSummary[]>([]);
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
-  readonly busyTableId = signal<string | null>(null);
   readonly needsSignIn = signal(false);
 
-  readonly showCreate = signal(false);
+  /** A passing word about a table -- that it is full, say -- rather than an error. */
+  readonly notice = signal<string | null>(null);
 
-  /**
-   * The table whose Remove button has been pressed once.
-   *
-   * <p>Removing a table takes everyone still sitting at it out of their game, so it asks
-   * first. The question is asked in the card itself rather than through a browser
-   * confirm dialog, which blocks the whole page and looks nothing like the rest of the
-   * room.
-   */
-  readonly confirmingRemoveId = signal<string | null>(null);
+  /** The table whose Join Table was pressed, while its buy-in is open. */
+  readonly buyInTable = signal<TableSummary | null>(null);
 
-  /** Cash tables are six-handed; the seat count is not a choice. */
-  newTable = { name: '', maxSeats: 6, smallBlind: 25, bigBlind: 50 };
-
-  /** Seat count options offered when creating a table. */
+  /** Seat-count options in the size filter. */
   readonly seatOptions = [2, 4, 6, 8, 9];
 
   // --------------------------------------------------------------- filters --
@@ -236,11 +242,11 @@ export class TablesComponent implements OnInit, OnDestroy {
 
   /** What this table accepts as a buy-in: 40 to 100 big blinds, which the server enforces. */
   minBuyIn(table: TableSummary): number {
-    return table.bigBlind * 40;
+    return table.bigBlind * MIN_BUY_IN_BIG_BLINDS;
   }
 
   maxBuyIn(table: TableSummary): number {
-    return this.wallet.maxBuyIn(table.bigBlind * 100);
+    return this.wallet.maxBuyIn(table.bigBlind * MAX_BUY_IN_BIG_BLINDS);
   }
 
   protected readonly gameTabs = GAME_TABS;
@@ -299,64 +305,51 @@ export class TablesComponent implements OnInit, OnDestroy {
     return this.auth.getCurrentUserValue()?.username ?? 'Player';
   }
 
-  createTable(): void {
-    if (this.newTable.bigBlind <= this.newTable.smallBlind) {
-      this.error.set('Big blind must be larger than the small blind.');
-      return;
-    }
-    this.error.set(null);
-    this.tableService.createTable(this.newTable).subscribe({
-      next: (table) => {
-        this.showCreate.set(false);
-        this.tables.update((list) => [table, ...list]);
-        this.openTable(table);
-      },
-      error: (err) => this.error.set(this.messageFor(err)),
-    });
-  }
-
-  /** First press of Remove: ask, rather than delete a table out from under people. */
-  askToRemove(table: TableSummary): void {
-    this.error.set(null);
-    this.confirmingRemoveId.set(table.id);
-  }
-
-  cancelRemove(): void {
-    this.confirmingRemoveId.set(null);
-  }
-
   /**
-   * Deletes a table and everything seated at it.
-   *
-   * <p>Any signed-in player may do this for now: it is how an abandoned table gets
-   * cleared out of the room. It will become the table owner's alone later.
-   */
-  confirmRemove(table: TableSummary): void {
-    this.error.set(null);
-    this.busyTableId.set(table.id);
-    this.tableService.deleteTable(table.id).subscribe({
-      next: () => {
-        this.busyTableId.set(null);
-        this.confirmingRemoveId.set(null);
-        // Drop it now rather than waiting out the poll, so the card does not sit there
-        // looking as though the button did nothing.
-        this.tables.update((list) => list.filter((t) => t.id !== table.id));
-      },
-      error: (err) => {
-        this.busyTableId.set(null);
-        this.confirmingRemoveId.set(null);
-        this.error.set(this.messageFor(err));
-      },
-    });
-  }
-
-  /**
-   * Opens a table. Nobody is seated by this: a player who is not at the table already
-   * watches it, and picks a seat and a buy-in from there.
+   * Opens a table: a click anywhere on its row. Nobody is seated by this and no buy-in
+   * opens -- a player who is not at the table watches it, and one who is goes back to
+   * their seat.
    */
   openTable(table: TableSummary): void {
+    this.notice.set(null);
     if (this.picker()) {
       this.picked.emit(table);
+      return;
+    }
+    this.router.navigate(['/game'], { queryParams: { tableId: table.id } });
+  }
+
+  /**
+   * Join Table: the buy-in for the first free seat, the same dialog an empty seat at the
+   * table opens. The row underneath does not also hear the click -- that would open the
+   * table to watch instead.
+   *
+   * <p>A player already seated there goes back to the seat; nobody buys in twice. A full
+   * table says so.
+   */
+  joinTable(table: TableSummary, event?: Event): void {
+    event?.stopPropagation();
+    this.notice.set(null);
+    if (this.isSeated(table)) {
+      this.openTable(table);
+      return;
+    }
+    if (!table.joinable) {
+      this.notice.set(`${table.name} is full. Click it to watch, or pick another table.`);
+      return;
+    }
+    this.buyInTable.set(table);
+  }
+
+  closeBuyIn(): void {
+    this.buyInTable.set(null);
+  }
+
+  /** Seated: the table opens with the player in their seat. */
+  onJoined(table: TableSummary, view: Game): void {
+    this.buyInTable.set(null);
+    if (this.picker()) {
+      this.joined.emit({ table, view });
       return;
     }
     this.router.navigate(['/game'], { queryParams: { tableId: table.id } });

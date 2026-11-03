@@ -4,6 +4,7 @@ import com.truholdem.config.api.ApiV1Config;
 import com.truholdem.dto.CreateTableRequest;
 import com.truholdem.dto.GameViewDto;
 import com.truholdem.dto.JoinTableRequest;
+import com.truholdem.dto.MyTableDto;
 import com.truholdem.dto.TableSummaryDto;
 import com.truholdem.model.Game;
 import com.truholdem.service.GameAuthorizationService;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -67,6 +69,32 @@ public class TableController {
                 .map(TableSummaryDto::from)
                 .toList();
         return ResponseEntity.ok(tables);
+    }
+
+    @GetMapping("/mine")
+    @Operation(summary = "Your tables",
+            description = "The tables you hold a seat at, with your own seat and stack at each. Watching a "
+                    + "table is not a seat, and nor is one you have left.")
+    public ResponseEntity<List<MyTableDto>> myTables() {
+        UUID userId = authorizationService.getCurrentUserId()
+                .orElseThrow(() -> new AccessDeniedException("You must be signed in to see your tables"));
+        List<MyTableDto> tables = pokerGameService.listTablesForUser(userId).stream()
+                .map(table -> MyTableDto.from(table, userId))
+                .toList();
+        return ResponseEntity.ok(tables);
+    }
+
+    @GetMapping("/quick-join")
+    @Operation(summary = "Find a table for Quick Join",
+            description = "A lobby table with a free seat that you are not at, at the stakes of the table given "
+                    + "(or the nearest), one with players before an empty one. No content when there is none. "
+                    + "Nothing is reserved: the seat is taken by joining, after the buy-in is chosen.")
+    public ResponseEntity<TableSummaryDto> quickJoin(@RequestParam(name = "near", required = false) UUID near) {
+        UUID userId = authorizationService.getCurrentUserId()
+                .orElseThrow(() -> new AccessDeniedException("You must be signed in to join a table"));
+        return pokerGameService.findQuickJoinTable(userId, near)
+                .map(table -> ResponseEntity.ok(TableSummaryDto.from(table)))
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @PostMapping
