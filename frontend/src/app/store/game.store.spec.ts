@@ -49,6 +49,8 @@ describe('GameStore', () => {
     bigBlind: overrides.bigBlind ?? 20,
     smallBlind: overrides.smallBlind ?? 10,
     isFinished: overrides.isFinished ?? false,
+    // A hand in play, which is what a seat on the clock means.
+    tableStatus: overrides.tableStatus ?? 'RUNNING',
     handNumber: overrides.handNumber ?? 1,
     winnerName: overrides.winnerName,
     winningHandDescription: overrides.winningHandDescription
@@ -609,6 +611,36 @@ describe('GameStore', () => {
 
         store.canPlayerAct$.subscribe(canAct => {
           expect(canAct).toBe(false);
+          done();
+        });
+      });
+
+      // The turn index is not cleared between hands, so it points at a seat even at a
+      // table that is only waiting. That seat must not be offered actions.
+      it('should return false at a table waiting to deal, wherever the turn index points', (done) => {
+        store.setGame(createMockGame({ tableStatus: 'WAITING', currentPlayerIndex: 0 }));
+
+        store.canPlayerAct$.subscribe(canAct => {
+          expect(canAct).toBe(false);
+          done();
+        });
+      });
+
+      it('should return false once the hand is over', (done) => {
+        store.setGame(createMockGame({ isFinished: true, currentPlayerIndex: 0 }));
+
+        store.canPlayerAct$.subscribe(canAct => {
+          expect(canAct).toBe(false);
+          done();
+        });
+      });
+
+      it('should put nobody on the clock at a waiting table', (done) => {
+        store.setGame(createMockGame({ tableStatus: 'WAITING', currentPlayerIndex: 0 }));
+
+        expect(store.isPlayerTurn('human-1')).toBe(false);
+        store.currentPlayer$.subscribe(current => {
+          expect(current).toBeNull();
           done();
         });
       });

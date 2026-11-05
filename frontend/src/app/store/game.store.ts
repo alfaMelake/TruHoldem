@@ -116,6 +116,15 @@ const initialState: GameStoreState = {
   lastPushAt: 0
 };
 
+/**
+ * A hand is dealt and still being bet: the only time anybody can be on the clock. Not
+ * while the table waits for players or between hands, and not while a finished hand's
+ * result is up.
+ */
+function handBeingPlayed(game: Game): boolean {
+  return game.tableStatus === 'RUNNING' && !game.isFinished && game.phase !== 'SHOWDOWN';
+}
+
 
 
 
@@ -170,10 +179,21 @@ export class GameStore extends ComponentStore<GameStoreState> {
   );
 
   
+  /**
+   * The seat on the clock, or null when nobody is: always so unless a hand is being played.
+   *
+   * <p>`currentPlayerIndex` is not cleared between hands -- it still points at whoever
+   * acted last, or at the first seat at a table that has never dealt -- so read on its own
+   * it put that seat on the clock at a table that was only waiting, and gave it live
+   * action buttons for a hand nobody had been dealt.
+   */
   readonly currentPlayer$ = this.select(
     this.game$,
     game => {
-      if (!game || game.currentPlayerIndex === undefined || game.currentPlayerIndex === null) {
+      if (!game || !handBeingPlayed(game)) {
+        return null;
+      }
+      if (game.currentPlayerIndex === undefined || game.currentPlayerIndex === null) {
         return null;
       }
       if (game.currentPlayerIndex < 0 || game.currentPlayerIndex >= game.players.length) {
@@ -744,7 +764,7 @@ export class GameStore extends ComponentStore<GameStoreState> {
   
   isPlayerTurn(playerId: string): boolean {
     const state = this.get();
-    if (!state.game || state.game.currentPlayerIndex === undefined) {
+    if (!state.game || !handBeingPlayed(state.game) || state.game.currentPlayerIndex === undefined) {
       return false;
     }
     const currentPlayer = state.game.players[state.game.currentPlayerIndex];
