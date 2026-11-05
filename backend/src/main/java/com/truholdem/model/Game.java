@@ -142,6 +142,10 @@ public class Game {
     @JsonProperty("isFinished")
     private boolean isFinished;
 
+    /**
+     * The hand being played, or last played, counted from 1. Zero until the table deals its
+     * first hand, which is how a deal tells a table's first hand from a later one.
+     */
     private int handNumber;
 
     /**
@@ -241,8 +245,14 @@ public class Game {
         this.buttonSeatPosition = 0;
         this.deadButton = false;
         this.isFinished = false;
-        this.handNumber = 1;
+        this.handNumber = 0;
         this.minRaiseAmount = bigBlind;
+    }
+
+    /** Whether this table has dealt a hand yet. */
+    @JsonIgnore
+    public boolean hasDealtAHand() {
+        return handNumber > 0;
     }
 
     public UUID getId() {

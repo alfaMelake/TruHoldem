@@ -205,6 +205,19 @@ public class PokerGameService {
         return gameRepository.findById(gameId);
     }
 
+    /**
+     * The table as it stands now, read past the cache: for deciding whose seat is whose.
+     *
+     * <p>A read that overlaps a seating change can put the table back into the cache as it
+     * was before the change, and it stays there until something else evicts it. Shown to a
+     * player that is a moment out of date; asked whether a seat just taken exists, it says
+     * no, and the new player is refused their own seat.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Game> loadGame(UUID gameId) {
+        return gameRepository.findById(gameId);
+    }
+
     @CacheEvict(value = "games", key = "#gameId")
     public Game startNewHand(UUID gameId) {
         Game game = findGameById(gameId);
@@ -805,9 +818,12 @@ public class PokerGameService {
 
         // A table deals its first hand into a clean Game, but every later hand has to
         // clear the previous one -- pot, board, winner, all-in flags -- and advance the
-        // button and hand number. `isFinished` is the discriminator: it is only true once
-        // a hand has actually been played out at this table.
-        if (game.isFinished()) {
+        // button and hand number. Whether a hand has been dealt here is the hand number's
+        // to say, not `isFinished`: the table clock clears a finished hand off a table
+        // left with one player, and keyed on that flag the next deal was taken for the
+        // table's first -- the same hand number again and the button left where it was,
+        // which every client reads as the old hand still being played.
+        if (game.hasDealtAHand()) {
             game.resetForNewHand();
         } else {
             game.getPlayers().forEach(p -> {
@@ -815,6 +831,7 @@ public class PokerGameService {
                 p.setSittingOut(false);
             });
             game.placeFirstButton();
+            game.setHandNumber(1);
         }
 
         // Seats with nothing to play, or whose player is sitting out, watch this hand.

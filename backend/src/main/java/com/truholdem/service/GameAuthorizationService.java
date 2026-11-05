@@ -58,7 +58,7 @@ public class GameAuthorizationService {
             throw new AccessDeniedException("Authentication required");
         }
 
-        Game game = pokerGameService.getGame(gameId)
+        Game game = pokerGameService.loadGame(gameId)
                 .orElseThrow(() -> new AccessDeniedException("Game not found"));
 
         Player player = game.getPlayers().stream()
@@ -91,7 +91,7 @@ public class GameAuthorizationService {
             throw new AccessDeniedException("Authentication required");
         }
 
-        Game game = pokerGameService.getGame(gameId)
+        Game game = pokerGameService.loadGame(gameId)
                 .orElseThrow(() -> new AccessDeniedException("Game not found"));
 
         validateUserIsInGame(currentUser, game);
