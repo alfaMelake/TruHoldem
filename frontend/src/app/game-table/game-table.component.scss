@@ -1000,6 +1000,39 @@
   }
 }
 
+// ----------------------------------------------------------- canvas table --
+// Once the canvas is drawing, the cards, chips and dealer button it paints stay laid out
+// here but transparent -- the canvas measures them to know where to paint -- and a seat
+// stops being a stacking context, so the canvas (z-index 1) can come between a seat's
+// picture and its nameplate, badges and bet amount.
+.felt.is-canvas {
+  .seat {
+    z-index: auto;
+    // The transform's centring, without the stacking context a transform creates.
+    margin: calc(var(--avatar-size) / -2) 0 0 calc(var(--seat-w) / -2);
+    transform: none;
+  }
+
+  .table-centre,
+  .bet-stack {
+    z-index: 2;
+  }
+
+  .board app-playing-card:not(.is-placeholder),
+  .hole-cards app-playing-card,
+  .chip-stack,
+  .dealer-button {
+    opacity: 0;
+    // Held where they rest: an entrance animation would move them while being
+    // measured, and the canvas does the animating now.
+    animation: none;
+  }
+
+  .flying-chip {
+    display: none;
+  }
+}
+
 // ------------------------------------------------------------ action dock --
 // Three fixed rows: tools (chat, hand strength, player options), then sizing over
 // actions. The felt is sized from whatever height the dock leaves, so the heights

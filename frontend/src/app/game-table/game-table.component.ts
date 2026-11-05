@@ -36,6 +36,8 @@ import { IconComponent } from '../shared/icon/icon.component';
 import { BRAND } from '../shared/brand';
 import { TableChatComponent } from './table-chat/table-chat.component';
 import { TableChatService } from './table-chat/table-chat.service';
+import { TableCanvasComponent } from './table-canvas/table-canvas.component';
+import { SceneSeat, SceneState } from './table-canvas/table-canvas.model';
 import {
   BuyInDialogComponent,
   BuyInTable,
@@ -160,7 +162,10 @@ interface FlyingChip {
   standalone: true,
   templateUrl: './game-table.component.html',
   styleUrls: ['./game-table.component.scss'],
-  imports: [NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent, TableChatComponent, BuyInDialogComponent],
+  imports: [
+    NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent, TableChatComponent, BuyInDialogComponent,
+    TableCanvasComponent,
+  ],
   providers: [GameStore, TableChatService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -1219,8 +1224,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private launchChipsToWinners(): void {
     const felt = this.felt()?.nativeElement;
     const winners = this.winnerIds();
-    // Nobody sees a table that is out of sight, so it does not animate.
-    if (!felt || winners.length === 0 || !this.animationsEnabled() || !this.active()) return;
+    // Nobody sees a table that is out of sight, so it does not animate. The canvas pushes
+    // the pot itself when it is drawing the table.
+    if (!felt || winners.length === 0 || !this.animationsEnabled() || !this.active() || this.canvasLive()) return;
 
     const feltBox = felt.getBoundingClientRect();
     // From the pot itself, wherever the layout has put it.
@@ -1258,6 +1264,61 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   trackByChip(index: number, chip: FlyingChip): number {
     return chip.id;
+  }
+
+  // ---------------------------------------------------------------- canvas --
+
+  /**
+   * The canvas is drawing the cards, chips and button. Until it is -- and for good, if it
+   * cannot (no WebGL) -- the DOM draws them itself.
+   */
+  readonly canvasLive = signal(false);
+
+  /**
+   * The felt as the canvas draws it: the same decisions the template makes about what is
+   * shown, so the two can never disagree about whose cards are face up.
+   */
+  readonly canvasState = computed<SceneState>(() => {
+    const game = this.game();
+    const dealt = this.hasDealtAHand();
+    const dealer = game?.players?.[game.dealerPosition ?? -1];
+    return {
+      handNumber: dealt ? game?.handNumber ?? null : null,
+      finished: this.isGameFinished(),
+      pot: this.potSize(),
+      winningAmount: this.winningAmount(),
+      board: dealt ? this.communityCards() : [],
+      rabbit: this.visibleRabbitCards(),
+      dealerId: dealer?.id ?? null,
+      backColor: this.cardBackColor(),
+      seatCount: this.seatCount(),
+      seats: this.seatSlots().flatMap(slot => (slot.player ? [this.sceneSeat(slot.player, slot.seat)] : [])),
+    };
+  });
+
+  /** The seat on the clock and how much of it is left, for the ring round its picture. */
+  readonly canvasTurn = computed(() => ({ id: this.activeTurnPlayerId(), progress: this.turnProgress() }));
+
+  private sceneSeat(player: Player, seat: number): SceneSeat {
+    const hero = this.isHero(player);
+    const sittingOut = !!player.sittingOut;
+    const folded = player.folded && !sittingOut;
+    return {
+      id: player.id,
+      seat,
+      hero,
+      cards: hero
+        ? this.humanHand()
+        : this.showsHoleCards(player) ? this.cardSlots(player).map(slot => slot.card) : [],
+      bet: player.betAmount ?? 0,
+      folded,
+      // As the seat itself is drawn: a folded or sat-out seat faded, your own less so.
+      dim: sittingOut || (folded && !hero) ? 0.45 : folded ? 0.7 : 1,
+      winner: this.isWinner(player),
+      highlight: hero
+        ? this.revealingWinner() && this.winnerName() === player.name
+        : this.isWinningCard(player),
+    };
   }
 
   // ------------------------------------------------------- shared plumbing --

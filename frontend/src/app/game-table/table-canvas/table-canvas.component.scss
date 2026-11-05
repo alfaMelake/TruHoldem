@@ -1,0 +1,12 @@
+// Placed and sized over the table stage from script; drawn over the seats' pictures and
+// under their nameplates, and never in the way of a click.
+:host {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  pointer-events: none;
+}
+
+:host ::ng-deep canvas {
+  display: block;
+}

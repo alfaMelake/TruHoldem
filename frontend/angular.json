@@ -33,7 +33,7 @@
               "src/styles.scss"
             ],
             "scripts": [],
-            "allowedCommonJsDependencies": ["@stomp/stompjs"]
+            "allowedCommonJsDependencies": ["@stomp/stompjs", "@xmldom/xmldom"]
           },
           "configurations": {
             "production": {

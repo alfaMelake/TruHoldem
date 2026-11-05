@@ -76,7 +76,13 @@
 	<!-- The felt. Everything inside is positioned as a percentage of this box so the
 	     whole table scales as one unit. -->
 	<div class="table-stage">
-		<div class="felt" #felt>
+		<div class="felt" #felt [class.is-canvas]="canvasLive()">
+			<!-- Cards, chips, the button and the clock, painted and animated on a canvas once it
+			     is running. Their DOM below stays in place, transparent: it lays the table out
+			     for the canvas, and is the table for anything that reads the page. -->
+			<app-table-canvas [state]="canvasState()" [turn]="canvasTurn()" [active]="active()"
+				[animate]="animationsEnabled()" (live)="canvasLive.set($event)"></app-table-canvas>
+
 			<div class="felt-rim"></div>
 			<div class="felt-surface"></div>
 			<div class="felt-line"></div>

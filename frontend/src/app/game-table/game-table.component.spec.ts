@@ -359,6 +359,73 @@ describe('GameTableComponent', () => {
     });
   });
 
+  describe('Canvas table', () => {
+    const ace = { suit: 'SPADES', value: 'ACE' } as Card;
+    const king = { suit: 'HEARTS', value: 'KING' } as Card;
+
+    const handInPlay = (): Game => seatPlayersWithChips({
+      tableStatus: 'RUNNING',
+      handNumber: 7,
+      currentPot: 150,
+      dealerPosition: 1,
+      maxSeats: 6,
+      communityCards: [ace],
+      players: [
+        createMockPlayer({ id: 'p1', name: 'You', seatPosition: 0, hand: [ace, king], betAmount: 50 }),
+        createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 3, cardCount: 2, betAmount: 100 }),
+        createMockPlayer({ id: 'p3', name: 'Gone', seatPosition: 4, folded: true, cardCount: 2 }),
+      ],
+    });
+
+    it('hands the canvas the felt as the table shows it', fakeAsync(() => {
+      handInPlay();
+      const scene = component.canvasState();
+
+      expect(scene.handNumber).toBe(7);
+      expect(scene.pot).toBe(150);
+      expect(scene.board).toEqual([ace]);
+      expect(scene.seatCount).toBe(6);
+      // The button follows the server's index into its seat list, like the DOM's.
+      expect(scene.dealerId).toBe('p2');
+    }));
+
+    it('gives the canvas exactly the cards each seat shows: yours, backs, or none', fakeAsync(() => {
+      handInPlay();
+      const seats = new Map(component.canvasState().seats.map(seat => [seat.id, seat]));
+
+      expect(seats.get('p1')).toEqual(expect.objectContaining({ hero: true, cards: [ace, king], bet: 50, dim: 1 }));
+      expect(seats.get('p2')).toEqual(expect.objectContaining({ hero: false, cards: [null, null], bet: 100, seat: 3 }));
+      expect(seats.get('p3')).toEqual(expect.objectContaining({ cards: [], folded: true, dim: 0.45 }));
+    }));
+
+    it('deals no hand to the canvas before the table has dealt one', fakeAsync(() => {
+      seatPlayersWithChips({ tableStatus: 'WAITING', handNumber: 3, communityCards: [ace] });
+
+      expect(component.canvasState().handNumber).toBeNull();
+      expect(component.canvasState().board).toEqual([]);
+    }));
+
+    it('leaves the DOM drawing the table while the canvas is not running', fakeAsync(() => {
+      handInPlay();
+      const felt = fixture.nativeElement.querySelector('.felt') as HTMLElement;
+
+      expect(component.canvasLive()).toBe(false);
+      expect(felt.classList).not.toContain('is-canvas');
+      expect(fixture.nativeElement.querySelectorAll('[data-cy="hero-card"]').length).toBe(2);
+    }));
+
+    it('stands the DOM back once the canvas says it is drawing', fakeAsync(() => {
+      handInPlay();
+      component.canvasLive.set(true);
+      fixture.detectChanges();
+
+      const felt = fixture.nativeElement.querySelector('.felt') as HTMLElement;
+      expect(felt.classList).toContain('is-canvas');
+      // Still there for screen readers and tests, and for the canvas to measure.
+      expect(fixture.nativeElement.querySelectorAll('[data-cy="hero-card"]').length).toBe(2);
+    }));
+  });
+
   describe('Queued actions', () => {
     const facingABet = (currentPlayerIndex: number): Partial<Game> => ({
       tableStatus: 'RUNNING',
