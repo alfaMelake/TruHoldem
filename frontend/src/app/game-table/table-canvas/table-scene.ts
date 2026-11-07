@@ -1,4 +1,4 @@
-import { Application, CanvasSource, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Application, CanvasSource, Container, Graphics, PerspectiveMesh, Rectangle, Sprite, Texture } from 'pixi.js';
 import { gsap } from 'gsap';
 
 import { CardLike } from '../../shared/playing-card/playing-card.component';
@@ -35,9 +35,22 @@ const URGENT = 0xe5484d;
 
 /** How long a card takes from the middle of the table to its seat. */
 const DEAL_FLIGHT = 0.42;
-const FLIP = 0.34;
+/** Seconds between one card leaving the deck and the next. */
+const DEAL_GAP = 0.09;
+const FLIP = 0.26;
+/** Seconds between the flop's cards turning over, left to right. */
+const FLOP_STAGGER = 0.27;
+/** Bets gather in the middle of the table, then go into the pot together. */
+const GATHER = 0.3;
+const GATHER_HOLD = 0.08;
+const INTO_POT = 0.2;
 /** Seconds swept chips take to reach the pot. */
-const SWEEP = 0.5;
+const SWEEP = GATHER + GATHER_HOLD + INTO_POT;
+/** The won pot: from the pile to the middle, then across to the winner. */
+const PUSH_GATHER = 0.2;
+const PUSH_FLIGHT = 0.45;
+/** Eye distance for a card turning over, in card widths; smaller turns more steeply. */
+const PERSPECTIVE = 2.5;
 
 /** Opacity of a rabbit-hunt card, as the DOM draws it. */
 const GHOST_ALPHA = 0.55;
@@ -67,6 +80,17 @@ interface Dealt {
   index: number;
   card: CardLike | null;
 }
+
+/** A board card on its way in; `from` is where it starts, under the card before it. */
+interface Incoming {
+  view: CardView;
+  box: Box;
+  index: number;
+  from: Box;
+}
+
+/** A winner's ring, remembering the picture size it was drawn for. */
+type GlowRing = Graphics & { drawnFor?: number };
 
 type Discard = 'muck' | 'collect' | 'fade';
 
@@ -106,6 +130,7 @@ export class TableScene {
   private readonly holeLayer = new Container();
   private readonly dealerLayer = new Container();
   private readonly ring = new Graphics();
+  private readonly winLayer = new Container();
   private readonly flyLayer = new Container();
   private readonly fxLayer = new Container();
 
@@ -123,6 +148,8 @@ export class TableScene {
   /** The pot's label as last seen; it is gone from the DOM once the pot is pushed. */
   private lastPot: Box | null = null;
   private readonly dealer: Sprite;
+  /** The gold ring round each seat that won the hand, until the next one is dealt. */
+  private readonly glows = new Map<string, GlowRing>();
 
   private turnId: string | null = null;
   private turnProgress: number | null = null;
@@ -156,6 +183,7 @@ export class TableScene {
       this.potLayer,
       this.betLayer,
       this.ring,
+      this.winLayer,
       this.boardLayer,
       this.holeLayer,
       this.dealerLayer,
@@ -190,9 +218,11 @@ export class TableScene {
     // A board still coming out holds back anything that would give the result away.
     const revealed = this.syncBoard(state, anchors, anim, newHand);
     const swept = this.syncBets(state, anchors, anim);
-    this.syncPot(state, anchors, anim, swept, won ? prev : null, revealed);
-    this.syncHands(state, anchors, anim, newHand, revealed);
+    // The winning cards light up as the pot lands, not before.
+    const landed = this.syncPot(state, anchors, anim, swept, won ? prev : null, revealed);
+    this.syncHands(state, anchors, anim, newHand, landed ?? revealed);
     this.syncDealer(state, anchors, anim);
+    this.syncWin(state, anchors, anim);
     this.ringKey = '';
 
     this.prev = state;
@@ -407,8 +437,11 @@ export class TableScene {
       const done = () => destroyOnce(stack);
       if (anim && state.seats.some(seat => seat.id === id)) {
         gsap.killTweensOf(stack);
+        // Every bet meets in the middle, and they go into the pot as one.
+        const meet = gatherPoint(anchors);
         this.play({ delay: 0.05, onComplete: done }, tl => tl
-          .to(stack, { x: pot.x, y: pot.y, duration: SWEEP - 0.05, ease: 'power2.inOut' })
+          .to(stack, { x: meet.x, y: meet.y, duration: GATHER - 0.05, ease: 'power2.inOut' })
+          .to(stack, { x: pot.x, y: pot.y, duration: INTO_POT, ease: 'power2.in' }, `+=${GATHER_HOLD}`)
           .to(stack, { alpha: 0, duration: 0.1 }, '-=0.08'));
         swept = true;
       } else if (anim) {
@@ -451,6 +484,8 @@ export class TableScene {
   /**
    * The chips already in the pot: the whole pot less what is still in front of the seats.
    * When the hand has just been won they go, swept bets and all, to the winners.
+   *
+   * @returns seconds until the won pot reaches the winners, or null when none is going
    */
   private syncPot(
     state: SceneState,
@@ -459,7 +494,7 @@ export class TableScene {
     swept: boolean,
     wonFrom: SceneState | null,
     revealed: number,
-  ): void {
+  ): number | null {
     const point = this.pilePoint(anchors);
     if (anim) {
       this.to(this.pile, { x: point.x, y: point.y, duration: 0.25, overwrite: 'auto' });
@@ -475,10 +510,10 @@ export class TableScene {
       // Once the last bets are in and the board is out: never ahead of the river.
       const wait = Math.max(swept ? SWEEP : 0.1, revealed > 0 ? revealed + 0.2 : 0);
       this.pushCall = this.later(wait, () => this.pushPot(total, winners, point.chipW));
-      return;
+      return wait + PUSH_GATHER + PUSH_FLIGHT;
     }
     // The pot is already on its way to whoever won it.
-    if (this.pushCall) return;
+    if (this.pushCall) return null;
 
     const inFront = state.seats.reduce((sum, seat) => sum + Math.max(0, seat.bet), 0);
     const target = Math.max(0, state.pot - inFront);
@@ -493,6 +528,7 @@ export class TableScene {
     } else {
       this.pile.setAmount(target, point.chipW);
     }
+    return null;
   }
 
   /** The pot pushed to the winners: a share each, flying from the middle to their seat. */
@@ -511,54 +547,66 @@ export class TableScene {
       chips.setAmount(share, chipW);
       chips.position.set(from.x, from.y);
       this.flyLayer.addChild(chips);
+      const meet = gatherPoint(anchors);
       this.play({
         delay: i * 0.1,
         onComplete: () => {
           destroyOnce(chips);
-          this.celebrate(avatar);
+          this.celebrate(seat.id, avatar);
         },
       }, tl => tl
+        // Out into the middle first, then across to the seat.
+        .to(chips, { x: meet.x, y: meet.y, duration: PUSH_GATHER, ease: 'power1.out' })
         // To the foot of the picture, where the stack is: the cards a seat holds up
         // over its picture would hide the chips arriving.
-        .to(chips, { x: avatar.x, y: avatar.y + avatar.h * 0.45, duration: 0.7, ease: 'power2.inOut' })
-        .to(chips.scale, { x: 0.8, y: 0.8, duration: 0.7, ease: 'power1.in' }, 0)
-        .to(chips, { alpha: 0, duration: 0.15 }, '-=0.12'));
+        .to(chips, { x: avatar.x, y: avatar.y + avatar.h * 0.45, duration: PUSH_FLIGHT, ease: 'power2.inOut' })
+        .to(chips.scale, { x: 0.8, y: 0.8, duration: PUSH_FLIGHT, ease: 'power1.in' }, PUSH_GATHER)
+        .to(chips, { alpha: 0, duration: 0.12 }, '-=0.1'));
     });
     this.dirty = true;
   }
 
-  /** A burst of gold round a winning seat. */
-  private celebrate(avatar: Box): void {
-    if (this.destroyed) return;
-    const halo = new Sprite(this.tex.glow);
-    halo.anchor.set(0.5);
-    halo.tint = GOLD;
-    halo.position.set(avatar.x, avatar.y);
-    halo.width = halo.height = avatar.w * 1.5;
-    halo.alpha = 0.9;
-    this.fxLayer.addChild(halo);
-    this.to(halo.scale, { x: halo.scale.x * 1.9, y: halo.scale.y * 1.9, duration: 0.8, ease: 'power2.out' });
-    this.to(halo, { alpha: 0, duration: 0.8, ease: 'power1.in', onComplete: () => destroyOnce(halo) });
+  /** The winner's gold ring lights up as the pot lands, and stays until the next hand. */
+  private celebrate(id: string, avatar: Box): void {
+    if (this.destroyed || this.glows.has(id)) return;
+    const glow = makeGlowRing(avatar);
+    glow.alpha = 0;
+    this.winLayer.addChild(glow);
+    this.glows.set(id, glow);
+    this.play({}, tl => tl
+      .to(glow, { alpha: 1, duration: 0.2, ease: 'power1.out' })
+      .to(glow, { alpha: 0.6, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: 3 })
+      .to(glow, { alpha: 0.85, duration: 0.25 }));
+  }
 
-    const colours = [GOLD, 0xffe08a, 0xffffff];
-    const sparks = 18;
-    for (let i = 0; i < sparks; i++) {
-      const spark = new Sprite(this.tex.glow);
-      spark.anchor.set(0.5);
-      spark.tint = colours[i % colours.length];
-      spark.width = spark.height = 6 + Math.random() * 6;
-      spark.position.set(avatar.x, avatar.y);
-      this.fxLayer.addChild(spark);
-      const angle = (i / sparks) * Math.PI * 2 + Math.random() * 0.3;
-      const reach = avatar.w * (0.75 + Math.random() * 0.8);
-      this.to(spark, {
-        x: avatar.x + Math.cos(angle) * reach,
-        y: avatar.y + Math.sin(angle) * reach,
-        alpha: 0,
-        duration: 0.7 + Math.random() * 0.4,
-        ease: 'power3.out',
-        onComplete: () => destroyOnce(spark),
-      });
+  /**
+   * Keeps the winners' rings on their seats until the hand is over. Put straight, a
+   * finished hand shows them at once: the pot they were waiting on is already pushed.
+   */
+  private syncWin(state: SceneState, anchors: SceneAnchors, anim: boolean): void {
+    const winners = new Set(state.finished ? state.seats.filter(seat => seat.winner).map(seat => seat.id) : []);
+    for (const [id, glow] of this.glows) {
+      const avatar = winners.has(id) ? anchors.seats.get(id)?.avatar : undefined;
+      if (avatar) {
+        placeGlowRing(glow, avatar);
+        if (!anim) glow.alpha = 0.85;
+        continue;
+      }
+      this.glows.delete(id);
+      if (anim) {
+        this.to(glow, { alpha: 0, duration: 0.2, overwrite: true, onComplete: () => destroyOnce(glow) });
+      } else {
+        destroyOnce(glow);
+      }
+    }
+    if (anim) return;
+    for (const id of winners) {
+      const avatar = anchors.seats.get(id)?.avatar;
+      if (!avatar || this.glows.has(id)) continue;
+      const glow = makeGlowRing(avatar);
+      glow.alpha = 0.85;
+      this.winLayer.addChild(glow);
+      this.glows.set(id, glow);
     }
   }
 
@@ -582,7 +630,7 @@ export class TableScene {
       ...state.rabbit.map(card => ({ card, ghost: true })),
     ];
     const keep = new Set<string>();
-    const incoming: { view: CardView; box: Box; index: number }[] = [];
+    const incoming: Incoming[] = [];
 
     wanted.forEach(({ card, ghost }, index) => {
       const box = anchors.board[index];
@@ -600,7 +648,7 @@ export class TableScene {
         if (anim && !ghost) {
           view.setCard(card, false);
           view.dest = { x: box.x, y: box.y, rotation: box.rotation, alpha };
-          incoming.push({ view, box, index });
+          incoming.push({ view, box, index, from: anchors.board[index - 1] ?? box });
         } else {
           view.setCard(card, true);
           view.place(box);
@@ -626,38 +674,44 @@ export class TableScene {
   }
 
   /** @returns seconds until the last of these cards is face up */
-  private dealBoard(incoming: { view: CardView; box: Box; index: number }[], startDelay: number): number {
+  private dealBoard(incoming: Incoming[], startDelay: number): number {
     const flop = incoming.filter(card => card.index < 3);
     const later = incoming.filter(card => card.index >= 3);
     let delay = startDelay;
 
     if (flop.length) {
-      // The flop arrives as one stack on the first place, then fans out.
-      const origin = flop[0].box;
+      // The flop lands as one stack on its last place; the others slide out from under
+      // it to the left, then all three turn over in turn, left to right.
+      const origin = flop[flop.length - 1].box;
       flop.forEach(({ view, box }, k) => {
-        view.position.set(origin.x, origin.y - origin.h * 0.35);
+        view.position.set(origin.x, origin.y);
         view.rotation = origin.rotation;
         view.alpha = 0;
+        view.scale.set(0.85);
         view.lift = 1;
+        const slide = 0.08 + k * 0.12;
         this.play({ delay }, tl => tl
-          .to(view, { y: origin.y, alpha: 1, duration: 0.2, ease: 'power2.out' })
-          .to(view, { x: box.x, y: box.y, rotation: box.rotation, duration: 0.32, ease: 'power2.out' }, 0.22)
-          .to(view, { lift: 0, duration: 0.3 }, 0.22));
-        view.flipTo(view.card, true, delay + 0.56 + k * 0.12, FLIP);
+          .to(view, { alpha: 1, duration: 0.1 })
+          .to(view.scale, { x: 1, y: 1, duration: 0.25, ease: 'power2.out' }, 0)
+          .to(view, { x: box.x, y: box.y, rotation: box.rotation, duration: 0.25, ease: 'power2.out' }, slide)
+          .to(view, { lift: 0, duration: 0.25 }, slide));
+        view.flipTo(view.card, true, delay + 0.4 + k * FLOP_STAGGER, FLIP);
       });
-      delay += 0.56 + flop.length * 0.12 + FLIP;
+      delay += 0.4 + (flop.length - 1) * FLOP_STAGGER + FLIP;
     }
 
-    for (const { view, box } of later) {
-      view.position.set(box.x, box.y - box.h * 0.6);
-      view.rotation = box.rotation;
+    for (const { view, box, from } of later) {
+      // Out from under the card before it, a beat on its back, then over.
+      view.position.set(from.x, from.y);
+      view.rotation = from.rotation;
       view.alpha = 0;
       view.lift = 1;
       this.play({ delay }, tl => tl
-        .to(view, { x: box.x, y: box.y, alpha: 1, duration: 0.3, ease: 'power2.out' })
-        .to(view, { lift: 0, duration: 0.3 }, 0));
-      view.flipTo(view.card, true, delay + 0.3, FLIP);
-      delay += 0.3 + FLIP + 0.15;
+        .to(view, { alpha: 1, duration: 0.06 })
+        .to(view, { x: box.x, y: box.y, rotation: box.rotation, duration: 0.22, ease: 'power2.out' }, 0)
+        .to(view, { lift: 0, duration: 0.22 }, 0));
+      view.flipTo(view.card, true, delay + 0.45, FLIP);
+      delay += 0.45 + FLIP + 0.15;
     }
     this.busy(delay);
     return delay;
@@ -751,13 +805,12 @@ export class TableScene {
     const fromButton = (seat: SceneSeat) => (((seat.seat - button - 1) % count) + count) % count;
     // A card to every seat, then the second round: the order a dealer pitches them.
     dealing.sort((a, b) => a.index - b.index || fromButton(a.seat) - fromButton(b.seat));
-    const gap = dealing.length > 8 ? 0.065 : 0.09;
     const { x, y } = anchors.centre;
 
     dealing.forEach(({ view, box, seat, card }, k) => {
-      const delay = startDelay + k * gap;
+      const delay = startDelay + k * DEAL_GAP;
       view.position.set(x, y);
-      view.rotation = -0.7;
+      view.rotation = -0.4;
       view.scale.set(0.55);
       view.alpha = 0;
       view.lift = 1;
@@ -782,10 +835,11 @@ export class TableScene {
       gsap.killTweensOf([view, view.scale]);
       const done = () => destroyOnce(view);
       if (how === 'muck') {
-        this.play({ delay: i * 0.04, onComplete: done }, tl => tl
-          .to(view, { x, y, rotation: view.rotation + 0.9, duration: 0.45, ease: 'power2.in' })
-          .to(view.scale, { x: 0.45, y: 0.45, duration: 0.45, ease: 'power2.in' }, 0)
-          .to(view, { alpha: 0, duration: 0.18 }, 0.3));
+        // Gone almost at once: a short drift towards the middle as they fade.
+        this.play({ delay: i * 0.03, onComplete: done }, tl => tl
+          .to(view, { x: view.x + (x - view.x) * 0.2, y: view.y + (y - view.y) * 0.2, duration: 0.2, ease: 'power1.in' })
+          .to(view.scale, { x: 0.8, y: 0.8, duration: 0.2, ease: 'power1.in' }, 0)
+          .to(view, { alpha: 0, duration: 0.2, ease: 'power1.in' }, 0));
       } else if (how === 'collect') {
         this.play({ onComplete: done }, tl => tl
           .to(view, { x: view.x + (x - view.x) * 0.35, y: view.y + (y - view.y) * 0.35, duration: 0.28, ease: 'power1.in' })
@@ -879,7 +933,8 @@ class CardView extends Container {
   private readonly shadow: Sprite;
   private readonly flipper = new Container();
   private readonly halo: Sprite;
-  private readonly body = new Sprite();
+  /** The card itself, drawn in perspective so it can turn over in depth. */
+  private readonly body = new PerspectiveMesh({ texture: Texture.EMPTY, verticesX: 6, verticesY: 6 });
   private readonly edge = new Graphics();
   private highlighted = false;
   private pending: { card: CardLike | null; faceUp: boolean } | null = null;
@@ -888,6 +943,7 @@ class CardView extends Container {
   private w = 0;
   private h = 0;
   private liftValue = 0;
+  private turnValue = 0;
 
   /**
    * @param busy told how long each turn or glow runs, so the scene keeps rendering
@@ -906,7 +962,6 @@ class CardView extends Container {
     this.halo.anchor.set(0.5);
     this.halo.tint = GOLD;
     this.halo.visible = false;
-    this.body.anchor.set(0.5);
     this.body.tint = ghost ? 0xd6d6d6 : 0xffffff;
     this.edge.visible = false;
     this.flipper.addChild(this.halo, this.body, this.edge);
@@ -929,14 +984,24 @@ class CardView extends Container {
     this.layoutShadow();
   }
 
+  /**
+   * How far the card is turned about its upright axis, in radians: 0 flat on the felt,
+   * towards +-pi/2 edge on. Positive brings its right edge up towards the eye.
+   */
+  get turn(): number {
+    return this.turnValue;
+  }
+
+  set turn(value: number) {
+    this.turnValue = value;
+    this.layoutBody();
+  }
+
   fit(w: number, h: number): void {
     if (Math.abs(w - this.w) < 0.25 && Math.abs(h - this.h) < 0.25) return;
     this.w = w;
     this.h = h;
-    this.body.width = w;
-    this.body.height = h;
-    this.halo.width = w * 1.7;
-    this.halo.height = h * 1.45;
+    this.layoutBody();
     this.edge
       .clear()
       .roundRect(-w / 2, -h / 2, w, h, w * 0.06)
@@ -965,16 +1030,24 @@ class CardView extends Container {
     this.refresh();
   }
 
-  /** Turns the card over to `card` face up (or to its back), after `delay` seconds. */
+  /**
+   * Turns the card over to `card` face up (or to its back), after `delay` seconds: its
+   * right edge comes up towards the eye until it is edge on, and the other side comes
+   * down flat with its left edge leading. It rises a touch as it goes.
+   */
   flipTo(card: CardLike | null, faceUp: boolean, delay: number, duration: number): void {
     this.stopFlip();
     this.pending = { card, faceUp };
     const half = duration / 2;
     this.flip = gsap.timeline({ delay, onComplete: () => { this.flip = null; } })
-      .to(this.flipper.scale, { x: 0, duration: half, ease: 'power1.in' })
-      .to(this.flipper.scale, { y: 1.06, duration: half, ease: 'power1.out' }, 0)
-      .add(() => this.applyPending())
-      .to(this.flipper.scale, { x: 1, y: 1, duration: half, ease: 'power1.out' });
+      .to(this, { turn: Math.PI / 2, duration: half, ease: 'power1.in' })
+      .to(this.flipper.scale, { x: 1.06, y: 1.06, duration: half, ease: 'power1.out' }, 0)
+      .add(() => {
+        this.applyPending();
+        this.turn = -Math.PI / 2;
+      })
+      .to(this, { turn: 0, duration: half, ease: 'power1.out' })
+      .to(this.flipper.scale, { x: 1, y: 1, duration: half, ease: 'power1.in' }, '<');
     this.busy(delay + duration);
   }
 
@@ -983,6 +1056,7 @@ class CardView extends Container {
     this.flip?.kill();
     this.flip = null;
     this.flipper.scale.set(1);
+    this.turn = 0;
   }
 
   /** Ends a turn, a deal and a glow where they were heading. */
@@ -1051,10 +1125,33 @@ class CardView extends Container {
   private refresh(): void {
     const face = this.faceUp && this.card ? this.tex.card(atlasKey(this.card)) : undefined;
     this.body.texture = face ?? this.tex.card(backKey(this.backColor)) ?? Texture.EMPTY;
-    if (this.w) {
-      this.body.width = this.w;
-      this.body.height = this.h;
-    }
+  }
+
+  /**
+   * Lays the card out at its current turn. Each side is drawn as if turned in depth: the
+   * edge nearer the eye taller, the whole narrower. The gold edge and glow narrow with it.
+   */
+  private layoutBody(): void {
+    if (!this.w) return;
+    // Never quite edge on: a quad with no width has no perspective to work out.
+    const turn = Math.max(-1.53, Math.min(1.53, this.turnValue));
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    const depth = this.w * PERSPECTIVE;
+    const hw = this.w / 2;
+    const hh = this.h / 2;
+    const near = (x: number) => depth / (depth - x * sin);
+    const left = near(-hw);
+    const right = near(hw);
+    this.body.setCorners(
+      -hw * cos * left, -hh * left,
+      hw * cos * right, -hh * right,
+      hw * cos * right, hh * right,
+      -hw * cos * left, hh * left,
+    );
+    this.edge.scale.x = cos;
+    this.halo.width = this.w * 1.7 * cos;
+    this.halo.height = this.h * 1.45;
   }
 
   private layoutShadow(): void {
@@ -1143,6 +1240,32 @@ function makeTextures(atlas: CardAtlas): Textures {
     shadow: new Texture({ source: source(art.shadow) }),
     glow: new Texture({ source: source(art.glow) }),
   };
+}
+
+/** Where bets meet on their way into the pot: just below the middle of the board. */
+function gatherPoint(anchors: SceneAnchors): { x: number; y: number } {
+  const card = anchors.board[0];
+  if (!card) return anchors.centre;
+  return { x: anchors.centre.x, y: card.y + card.h * 0.75 };
+}
+
+/** A gold ring round a seat's picture, with a softer one outside it for the glow. */
+function makeGlowRing(avatar: Box): GlowRing {
+  const ring = new Graphics() as GlowRing;
+  const radius = avatar.w / 2 + 4;
+  ring
+    .circle(0, 0, radius + 4).stroke({ width: 8, color: GOLD, alpha: 0.25 })
+    .circle(0, 0, radius + 1.5).stroke({ width: 4, color: GOLD, alpha: 0.45 })
+    .circle(0, 0, radius).stroke({ width: 2.5, color: GOLD });
+  ring.position.set(avatar.x, avatar.y);
+  ring.drawnFor = avatar.w;
+  return ring;
+}
+
+/** Moves a ring to its seat, scaled for a picture resized since it was drawn. */
+function placeGlowRing(ring: GlowRing, avatar: Box): void {
+  ring.position.set(avatar.x, avatar.y);
+  ring.scale.set(avatar.w / (ring.drawnFor || avatar.w));
 }
 
 /** A bet's chip size, from the slot the DOM keeps for it. */
