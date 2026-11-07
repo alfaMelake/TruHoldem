@@ -66,7 +66,7 @@ public class ReconnectionController {
             }
 
 
-            Optional<Game> gameOpt = gameService.getGame(request.gameId());
+            Optional<Game> gameOpt = gameService.loadGame(request.gameId());
             if (gameOpt.isEmpty()) {
                 messagingTemplate.convertAndSendToUser(
                         sessionId, "/queue/state",

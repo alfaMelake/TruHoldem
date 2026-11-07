@@ -74,7 +74,7 @@ public class PokerGameController {
     public ResponseEntity<GameViewDto> getGameStatus(
             @Parameter(description = "UUID of the game", example = "550e8400-e29b-41d4-a716-446655440000")
             @PathVariable UUID gameId) {
-        Optional<Game> game = pokerGameService.getGame(gameId);
+        Optional<Game> game = pokerGameService.loadGame(gameId);
         return game.map(g -> ResponseEntity.ok(viewFor(g)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }

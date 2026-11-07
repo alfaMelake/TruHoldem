@@ -206,12 +206,15 @@ public class PokerGameService {
     }
 
     /**
-     * The table as it stands now, read past the cache: for deciding whose seat is whose.
+     * The table as it stands now, read past the cache: for deciding whose seat is whose, and
+     * for every read a player's page is drawn from.
      *
      * <p>A read that overlaps a seating change can put the table back into the cache as it
-     * was before the change, and it stays there until something else evicts it. Shown to a
-     * player that is a moment out of date; asked whether a seat just taken exists, it says
-     * no, and the new player is refused their own seat.
+     * was before the change, and it stays there until something else evicts it. Asked
+     * whether a seat just taken exists, it says no, and the new player is refused their own
+     * seat. Shown to a player it is not a moment out of date but stuck there: the player
+     * waiting alone keeps being told nobody has sat down, however often the page is
+     * reloaded, until some later change happens to evict it.
      */
     @Transactional(readOnly = true)
     public Optional<Game> loadGame(UUID gameId) {

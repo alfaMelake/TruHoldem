@@ -147,7 +147,7 @@ class PokerGameControllerIT {
         @Test
         @DisplayName("Should return existing game - returns 200")
         void getGameStatus_ExistingGame_Returns200() throws Exception {
-            when(pokerGameService.getGame(gameId)).thenReturn(Optional.of(testGame));
+            when(pokerGameService.loadGame(gameId)).thenReturn(Optional.of(testGame));
 
             mockMvc.perform(get(BASE_URL + "/{gameId}", gameId))
                     .andExpect(status().isOk())
@@ -162,7 +162,7 @@ class PokerGameControllerIT {
         @DisplayName("Should return 404 for non-existing game")
         void getGameStatus_NonExistingGame_Returns404() throws Exception {
             UUID nonExistentId = UUID.randomUUID();
-            when(pokerGameService.getGame(nonExistentId)).thenReturn(Optional.empty());
+            when(pokerGameService.loadGame(nonExistentId)).thenReturn(Optional.empty());
 
             mockMvc.perform(get(BASE_URL + "/{gameId}", nonExistentId))
                     .andExpect(status().isNotFound());
@@ -178,7 +178,7 @@ class PokerGameControllerIT {
         @Test
         @DisplayName("Should return game with all player data")
         void getGameStatus_ReturnsFullPlayerData() throws Exception {
-            when(pokerGameService.getGame(gameId)).thenReturn(Optional.of(testGame));
+            when(pokerGameService.loadGame(gameId)).thenReturn(Optional.of(testGame));
 
             mockMvc.perform(get(BASE_URL + "/{gameId}", gameId))
                     .andExpect(status().isOk())
@@ -197,7 +197,7 @@ class PokerGameControllerIT {
                     new Card(Suit.DIAMONDS, Value.QUEEN)
             ));
             testGame.setPhase(GamePhase.FLOP);
-            when(pokerGameService.getGame(gameId)).thenReturn(Optional.of(testGame));
+            when(pokerGameService.loadGame(gameId)).thenReturn(Optional.of(testGame));
 
             mockMvc.perform(get(BASE_URL + "/{gameId}", gameId))
                     .andExpect(status().isOk())
@@ -210,7 +210,7 @@ class PokerGameControllerIT {
         void getGameStatus_FinishedGame_ReturnsCorrectState() throws Exception {
             testGame.setFinished(true);
             testGame.setPhase(GamePhase.SHOWDOWN);
-            when(pokerGameService.getGame(gameId)).thenReturn(Optional.of(testGame));
+            when(pokerGameService.loadGame(gameId)).thenReturn(Optional.of(testGame));
 
             mockMvc.perform(get(BASE_URL + "/{gameId}", gameId))
                     .andExpect(status().isOk())

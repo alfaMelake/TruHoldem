@@ -103,6 +103,9 @@ export interface GameViewModel {
 
 
 
+/** How many tables read lately the store keeps; see {@link GameStore.addToHistory}. */
+const MAX_HISTORY = 50;
+
 const initialState: GameStoreState = {
   game: null,
   gameHistory: [],
@@ -652,10 +655,13 @@ export class GameStore extends ComponentStore<GameStoreState> {
     actionInProgress
   }));
 
-  
+  /**
+   * Keeps the tables read lately. Bounded: a table waiting for players is read every few
+   * seconds, and a page left open would otherwise hold every one of those reads for good.
+   */
   readonly addToHistory = this.updater((state, game: Game) => ({
     ...state,
-    gameHistory: [...state.gameHistory, game]
+    gameHistory: [...state.gameHistory, game].slice(-MAX_HISTORY)
   }));
 
   

@@ -111,7 +111,7 @@ public class TableController {
     @GetMapping("/{tableId}")
     @Operation(summary = "Get a table", description = "Full game state for a single table.")
     public ResponseEntity<GameViewDto> getTable(@PathVariable UUID tableId) {
-        Game table = pokerGameService.getGame(tableId)
+        Game table = pokerGameService.loadGame(tableId)
                 .orElseThrow(() -> new java.util.NoSuchElementException("Table not found: " + tableId));
         return ResponseEntity.ok(viewFor(table));
     }

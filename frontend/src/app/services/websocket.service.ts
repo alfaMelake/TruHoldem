@@ -230,8 +230,15 @@ export class WebSocketService {
     this.connectionState.set(ConnectionState.CONNECTING);
     console.log(`[WebSocket] Connecting to ${this.WEBSOCKET_URL}`);
 
+    // A failed connection is retried with a new client, and the old one does not go
+    // quietly: its socket closing later would report the new connection lost -- dropping
+    // every table's subscriptions while still connected, so the page hears nothing more
+    // until it is reloaded. Only the current client speaks for the connection, and the
+    // old one is shut down before it is replaced.
+    this.retireClient();
+
     try {
-      this.stompClient = new Client({
+      const client: Client = new Client({
         brokerURL: this.resolveBrokerUrl(),
         connectHeaders: { Authorization: `Bearer ${token}` },
         // The library reconnects on its own; this service also has its own
@@ -240,13 +247,14 @@ export class WebSocketService {
         heartbeatIncoming: 10000,
         heartbeatOutgoing: 10000,
         debug: environment.production ? () => undefined : (msg: string) => console.debug('[STOMP]', msg),
-        onConnect: (frame: IFrame) => this.onConnected(frame),
-        onStompError: (frame: IFrame) => this.onConnectionError(frame),
-        onWebSocketError: (event: Event) => this.onConnectionError(event),
-        onWebSocketClose: () => this.onDisconnected(),
+        onConnect: (frame: IFrame) => { if (client === this.stompClient) this.onConnected(frame); },
+        onStompError: (frame: IFrame) => { if (client === this.stompClient) this.onConnectionError(frame); },
+        onWebSocketError: (event: Event) => { if (client === this.stompClient) this.onConnectionError(event); },
+        onWebSocketClose: () => { if (client === this.stompClient) this.onDisconnected(); },
       });
 
-      this.stompClient.activate();
+      this.stompClient = client;
+      client.activate();
 
     } catch (error: unknown) {
       console.error('[WebSocket] Failed to create connection:', error);
@@ -254,7 +262,19 @@ export class WebSocketService {
     }
   }
 
-  
+  /** Lets go of the client in hand, if any, closing its socket if it still has one. */
+  private retireClient(): void {
+    const old = this.stompClient;
+    if (!old) return;
+    this.stompClient = null;
+    try {
+      void old.deactivate();
+    } catch (e) {
+      console.warn('[WebSocket] Error closing the previous connection:', e);
+    }
+  }
+
+
   disconnect(): void {
     this.cancelReconnectTimer();
     

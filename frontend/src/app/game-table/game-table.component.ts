@@ -57,6 +57,13 @@ import {
 const HEARTBEAT_MS = 10_000;
 
 /**
+ * How often a table with no hand in play is read again. The feed says when a player sits
+ * down or a hand is dealt, but one missed message would otherwise leave this page
+ * waiting for a hand that is already being played.
+ */
+const WAITING_RESYNC_MS = 4_000;
+
+/**
  * The pause between hands, mirroring the server's deal delay so the table can count it
  * down. The server owns the real timer; this only narrates it, and says "dealing" rather
  * than sit on a negative number if the two ever disagree.
@@ -1719,6 +1726,24 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.store.loadTable(this.currentTableId);
     this.connectToTable(this.currentTableId);
     this.reportPresence(this.currentTableId);
+    this.resyncWhileWaiting(this.currentTableId);
+  }
+
+  /**
+   * Reads the table again every few seconds while no hand is being played.
+   *
+   * <p>Between hands is where a missed message costs the most: a player sitting alone
+   * hears about the second player, and then about the deal, only from the feed, and a
+   * page that missed either sat on "Waiting for players" until it was reloaded. Once a
+   * hand is under way the feed carries every action and the turn clock, so the reads stop.
+   */
+  private resyncWhileWaiting(tableId: string): void {
+    interval(WAITING_RESYNC_MS)
+      .pipe(
+        filter(() => !this.handInProgress() && document.visibilityState === 'visible'),
+        takeUntil(this.destroy$)
+      )
+      .subscribe(() => this.store.loadTable(tableId));
   }
 
   /**
