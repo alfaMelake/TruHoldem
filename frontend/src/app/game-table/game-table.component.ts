@@ -31,6 +31,7 @@ import { WalletService } from '../services/wallet.service';
 import { OpenTablesService, TableTabState } from '../services/open-tables.service';
 import { GameUpdateMessage, WebSocketService } from '../services/websocket.service';
 import { PlayingCardComponent } from '../shared/playing-card/playing-card.component';
+import { ChipsPipe } from '../shared/chips.pipe';
 import { ConnectionStatus, GameStore, GameViewModel } from '../store/game.store';
 import { IconComponent } from '../shared/icon/icon.component';
 import { BRAND } from '../shared/brand';
@@ -171,7 +172,7 @@ interface FlyingChip {
   styleUrls: ['./game-table.component.scss'],
   imports: [
     NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent, TableChatComponent, BuyInDialogComponent,
-    TableCanvasComponent,
+    TableCanvasComponent, ChipsPipe,
   ],
   providers: [GameStore, TableChatService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -360,6 +361,27 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   /** Card back chosen on the Settings page. */
   readonly cardBackColor = this.gameSettings.cardBackColor;
+  readonly animateCards = this.gameSettings.showCardAnimations;
+  readonly animateChips = this.gameSettings.showChipAnimations;
+
+  /**
+   * What amounts are counted in for the `chips` pipe: the big blind when Settings asks
+   * for big blinds and the table has one, otherwise 0 for plain chips.
+   */
+  readonly chipUnit = computed(() =>
+    this.gameSettings.stackInBigBlinds() ? Math.max(0, this.game()?.bigBlind ?? 0) : 0);
+
+  /**
+   * Stream Mode keeps your own cards face down, and what you hold unsaid, while the hand
+   * is live. Once it is over they are on the table for everyone anyway.
+   */
+  readonly hideOwnCards = computed(() => this.gameSettings.streamMode() && !this.isGameFinished());
+
+  /**
+   * Bumped when this table's feed skipped updates or reconnected: whatever the canvas was
+   * animating from is out of date, so it puts the table straight instead.
+   */
+  readonly resync = signal(0);
 
   /** Printed into the felt the way a card room prints its name on the cloth. */
   readonly brandName = BRAND.name;
@@ -1299,6 +1321,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
       dealerId: dealer?.id ?? null,
       backColor: this.cardBackColor(),
       seatCount: this.seatCount(),
+      bigBlind: game?.bigBlind ?? 0,
+      fourColor: this.gameSettings.fourColorDeck(),
       seats: this.seatSlots().flatMap(slot => (slot.player ? [this.sceneSeat(slot.player, slot.seat)] : [])),
     };
   });
@@ -1315,7 +1339,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
       seat,
       hero,
       cards: hero
-        ? this.humanHand()
+        ? this.humanHand().map(card => (this.hideOwnCards() ? null : card))
         : this.showsHoleCards(player) ? this.cardSlots(player).map(slot => slot.card) : [],
       bet: player.betAmount ?? 0,
       folded,
@@ -1790,6 +1814,18 @@ export class GameTableComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$), filter(connected => connected))
       .subscribe(() => {
         this.websocket.subscribeToGame(tableId);
+        this.store.loadTable(tableId);
+        // Back after a drop: the canvas puts the table straight rather than animating
+        // from where it was when the line went.
+        this.resync.update(n => n + 1);
+      });
+
+    // Broadcasts went missing in between. The one that showed it is the whole table, but
+    // our own view may be behind it, and the canvas should not animate the gap.
+    this.websocket.resyncs$
+      .pipe(takeUntil(this.destroy$), filter(id => id === tableId))
+      .subscribe(() => {
+        this.resync.update(n => n + 1);
         this.store.loadTable(tableId);
       });
 

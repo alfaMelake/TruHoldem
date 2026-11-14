@@ -1,0 +1,162 @@
+// A plain felt for the canvas to measure. Development only, so it is kept simple: the
+// pieces the canvas paints are laid out here and hidden once it is drawing them.
+:host {
+  display: block;
+  min-height: 100vh;
+  background: #10151c;
+  color: #e8edf2;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+
+.bench-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 16px;
+
+  h1 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  button {
+    padding: 4px 10px;
+    border: 1px solid #3a4655;
+    border-radius: 6px;
+    background: #1b232d;
+    color: inherit;
+    cursor: pointer;
+
+    &.is-on {
+      border-color: #f5c542;
+    }
+  }
+}
+
+.bench-scenarios,
+.bench-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.bench-status,
+.bench-note {
+  color: #9fb0c2;
+}
+
+.table-stage {
+  position: relative;
+  max-width: 960px;
+  margin: 24px auto;
+  padding: 48px 72px;
+}
+
+.felt {
+  position: relative;
+  aspect-ratio: 2 / 1;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, #17804a, #0d5c2e 70%);
+  box-shadow: 0 0 0 14px #3b2a1b, 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+
+.table-centre {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.pot {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.board {
+  display: flex;
+  gap: 6px;
+}
+
+.seat {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.avatar-wrap {
+  position: relative;
+}
+
+.avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #2b3644;
+  font-weight: 600;
+}
+
+.hole-cards {
+  position: absolute;
+  left: 50%;
+  bottom: 60%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+}
+
+.pod {
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.bet-stack {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chip-stack {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #c33;
+}
+
+.dealer-button {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  color: #111;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+// The canvas draws these once it is running; their boxes stay, for it to measure.
+.felt.is-canvas {
+  .hole-cards app-playing-card,
+  .board app-playing-card:not([data-cy='card-placeholder']),
+  .chip-stack,
+  .dealer-button {
+    opacity: 0;
+    // As on the table: an entrance animation would move a card while it is measured.
+    animation: none;
+  }
+}

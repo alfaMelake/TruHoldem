@@ -1,22 +1,11 @@
-import { Application, CanvasSource, Container, Graphics, PerspectiveMesh, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Sprite } from 'pixi.js';
 import { gsap } from 'gsap';
 
 import { CardLike } from '../../shared/playing-card/playing-card.component';
-import {
-  CARD_H,
-  CARD_W,
-  CHIP,
-  CHIP_FACE_Y,
-  CardAtlas,
-  atlasKey,
-  backKey,
-  loadCardAtlas,
-  paintCardShadow,
-  paintChips,
-  paintDealerButton,
-  paintGlow,
-} from './table-art';
-import { Box, SceneAnchors, SceneSeat, SceneState, cardKey, chipColumns } from './table-canvas.model';
+import { loadCardAtlas } from './table-art';
+import { Box, SceneAnchors, SceneSeat, SceneState, cardKey } from './table-canvas.model';
+import { CardView, ChipStack, Destination, GOLD, destroyOnce, killTweens } from './scene-pieces';
+import { Textures, makeTextures } from './scene-textures';
 
 /**
  * The table's moving parts, drawn with Pixi: cards dealt, turned and thrown in, chips
@@ -29,7 +18,6 @@ import { Box, SceneAnchors, SceneSeat, SceneState, cardKey, chipColumns } from '
  * told what happened -- the same way the DOM table is simply re-rendered from state.
  */
 
-const GOLD = 0xf5c542;
 const TURN = 0x8a2be2;
 const URGENT = 0xe5484d;
 
@@ -49,23 +37,23 @@ const SWEEP = GATHER + GATHER_HOLD + INTO_POT;
 /** The won pot: from the pile to the middle, then across to the winner. */
 const PUSH_GATHER = 0.2;
 const PUSH_FLIGHT = 0.45;
-/** Eye distance for a card turning over, in card widths; smaller turns more steeply. */
-const PERSPECTIVE = 2.5;
-
 /** Opacity of a rabbit-hunt card, as the DOM draws it. */
 const GHOST_ALPHA = 0.55;
+
+/** A moment after the pot lands for the win to be seen before the table moves on. */
+const WIN_BEAT = 0.8;
+/** A pot this many big blinds or more is won with a shower of sparks. */
+const BIG_POT_BLINDS = 40;
+
+/** What to animate. Off, a kind of piece is put straight where it belongs. */
+export interface SceneMotion {
+  cards: boolean;
+  chips: boolean;
+}
 
 export interface TableSceneOptions {
   /** The GPU took the context away; the DOM table takes over. */
   onContextLost: () => void;
-}
-
-interface Textures {
-  card(key: string): Texture | undefined;
-  chips: Map<number, Texture>;
-  dealer: Texture;
-  shadow: Texture;
-  glow: Texture;
 }
 
 interface Hand {
@@ -93,14 +81,6 @@ interface Incoming {
 type GlowRing = Graphics & { drawnFor?: number };
 
 type Discard = 'muck' | 'collect' | 'fade';
-
-/** Where a piece is heading, so an update that does not move it leaves it alone. */
-interface Destination {
-  x: number;
-  y: number;
-  rotation: number;
-  alpha: number;
-}
 
 // ------------------------------------------------------------------- scene --
 
@@ -160,6 +140,8 @@ export class TableScene {
   /** Every animation the scene has started and not yet seen finish. */
   private readonly anims = new Set<gsap.core.Animation>();
 
+  /** The table's big blind, which sizes a pot worth celebrating. */
+  private bigBlind = 0;
   private running = true;
   private dirty = true;
   private busyUntil = 0;
@@ -202,31 +184,40 @@ export class TableScene {
    * draw, a resize, a table brought back on screen, reduced motion -- everything is put
    * straight where it belongs.
    */
-  update(state: SceneState, anchors: SceneAnchors, animate: boolean): void {
-    if (this.destroyed) return;
+  update(state: SceneState, anchors: SceneAnchors, motion: SceneMotion | boolean): number {
+    if (this.destroyed) return 0;
     const prev = this.prev;
-    const anim = animate && prev !== null;
-    if (!anim) this.settle();
+    const wants = typeof motion === 'boolean' ? { cards: motion, chips: motion } : motion;
+    const cards = wants.cards && prev !== null;
+    const chips = wants.chips && prev !== null;
+    if (!cards && !chips) this.settle();
 
     this.resize(anchors.width, anchors.height);
     this.anchors = anchors;
     if (anchors.pot) this.lastPot = anchors.pot;
+    this.bigBlind = state.bigBlind;
+    if (state.fourColor !== this.tex.fourColor) {
+      this.tex.fourColor = state.fourColor;
+      for (const view of this.allCards()) view.refresh();
+    }
 
     const newHand = prev !== null && state.handNumber !== prev.handNumber;
-    const won = anim && prev !== null && !prev.finished && state.finished;
+    const won = chips && prev !== null && !prev.finished && state.finished;
 
     // A board still coming out holds back anything that would give the result away.
-    const revealed = this.syncBoard(state, anchors, anim, newHand);
-    const swept = this.syncBets(state, anchors, anim);
+    const revealed = this.syncBoard(state, anchors, cards, newHand);
+    const swept = this.syncBets(state, anchors, chips);
     // The winning cards light up as the pot lands, not before.
-    const landed = this.syncPot(state, anchors, anim, swept, won ? prev : null, revealed);
-    this.syncHands(state, anchors, anim, newHand, landed ?? revealed);
-    this.syncDealer(state, anchors, anim);
-    this.syncWin(state, anchors, anim);
+    const landed = this.syncPot(state, anchors, chips, swept, won ? prev : null, revealed);
+    const dealt = this.syncHands(state, anchors, cards, newHand, landed ?? revealed);
+    this.syncDealer(state, anchors, cards);
+    this.syncWin(state, anchors, chips);
     this.ringKey = '';
 
     this.prev = state;
     this.dirty = true;
+    // How long this step's story runs: the board out, the pot home, the cards dealt.
+    return Math.max(revealed, dealt, landed === null ? 0 : landed + WIN_BEAT);
   }
 
   /** The seat on the clock and how much of its time is left, 1 down to 0. */
@@ -552,7 +543,7 @@ export class TableScene {
         delay: i * 0.1,
         onComplete: () => {
           destroyOnce(chips);
-          this.celebrate(seat.id, avatar);
+          this.celebrate(seat.id, avatar, share);
         },
       }, tl => tl
         // Out into the middle first, then across to the seat.
@@ -567,8 +558,9 @@ export class TableScene {
   }
 
   /** The winner's gold ring lights up as the pot lands, and stays until the next hand. */
-  private celebrate(id: string, avatar: Box): void {
+  private celebrate(id: string, avatar: Box, won: number): void {
     if (this.destroyed || this.glows.has(id)) return;
+    if (this.bigBlind > 0 && won >= this.bigBlind * BIG_POT_BLINDS) this.sparkle(avatar);
     const glow = makeGlowRing(avatar);
     glow.alpha = 0;
     this.winLayer.addChild(glow);
@@ -577,6 +569,32 @@ export class TableScene {
       .to(glow, { alpha: 1, duration: 0.2, ease: 'power1.out' })
       .to(glow, { alpha: 0.6, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: 3 })
       .to(glow, { alpha: 0.85, duration: 0.25 }));
+  }
+
+  /** A burst of gold sparks off a seat that has just taken a big pot. */
+  private sparkle(avatar: Box): void {
+    const count = 26;
+    for (let i = 0; i < count; i++) {
+      const spark = new Sprite(this.tex.glow);
+      spark.anchor.set(0.5);
+      spark.tint = GOLD;
+      spark.blendMode = 'add';
+      const size = avatar.w * (0.08 + ((i * 37) % 10) / 100);
+      spark.width = spark.height = size;
+      spark.position.set(avatar.x, avatar.y);
+      this.fxLayer.addChild(spark);
+      // Spread evenly round the seat, each a little further or nearer than the last.
+      const angle = (i / count) * Math.PI * 2 + (i % 3) * 0.15;
+      const reach = avatar.w * (0.9 + ((i * 53) % 7) / 10);
+      this.play({ onComplete: () => destroyOnce(spark) }, tl => tl
+        .to(spark, {
+          x: avatar.x + Math.cos(angle) * reach,
+          y: avatar.y + Math.sin(angle) * reach + avatar.h * 0.25,
+          duration: 0.9,
+          ease: 'power2.out',
+        })
+        .to(spark, { alpha: 0, duration: 0.5, ease: 'power1.in' }, 0.4));
+    }
   }
 
   /**
@@ -724,7 +742,8 @@ export class TableScene {
    * the table from the left of the button; your own turn over as they land. A seat that
    * folds throws its cards in; cards turned over at showdown flip where they lie.
    */
-  private syncHands(state: SceneState, anchors: SceneAnchors, anim: boolean, newHand: boolean, revealed: number): void {
+  /** @returns seconds until the last card dealt has landed, 0 when none are dealt */
+  private syncHands(state: SceneState, anchors: SceneAnchors, anim: boolean, newHand: boolean, revealed: number): number {
     const dealing: Dealt[] = [];
     const present = new Set<string>();
 
@@ -796,10 +815,11 @@ export class TableScene {
       this.hands.delete(id);
     }
 
-    if (dealing.length) this.dealHoleCards(state, anchors, dealing, newHand ? 0.3 : 0.05);
+    return dealing.length ? this.dealHoleCards(state, anchors, dealing, newHand ? 0.3 : 0.05) : 0;
   }
 
-  private dealHoleCards(state: SceneState, anchors: SceneAnchors, dealing: Dealt[], startDelay: number): void {
+  /** @returns seconds until the last of them has landed */
+  private dealHoleCards(state: SceneState, anchors: SceneAnchors, dealing: Dealt[], startDelay: number): number {
     const button = state.seats.find(seat => seat.id === state.dealerId)?.seat ?? -1;
     const count = Math.max(1, state.seatCount);
     const fromButton = (seat: SceneSeat) => (((seat.seat - button - 1) % count) + count) % count;
@@ -821,6 +841,7 @@ export class TableScene {
         .to(view, { lift: 0, duration: DEAL_FLIGHT * 0.8, ease: 'power2.in' }, 0.1));
       if (card) view.flipTo(card, true, delay + DEAL_FLIGHT + 0.04, FLIP);
     });
+    return startDelay + (dealing.length - 1) * DEAL_GAP + DEAL_FLIGHT;
   }
 
   /** Cards leaving the table: thrown into the middle, gathered up, or simply faded. */
@@ -832,7 +853,7 @@ export class TableScene {
         destroyOnce(view);
         return;
       }
-      gsap.killTweensOf([view, view.scale]);
+      killTweens(view, view.scale);
       const done = () => destroyOnce(view);
       if (how === 'muck') {
         // Gone almost at once: a short drift towards the middle as they fade.
@@ -919,329 +940,6 @@ export class TableScene {
   }
 }
 
-// ------------------------------------------------------------------ pieces --
-
-/** A card: a shadow under it, and the card itself on a mount that turns it over. */
-class CardView extends Container {
-  /** What the card shows now. */
-  card: CardLike | null = null;
-  faceUp = false;
-  /** On its way off the table, and no longer any seat's. */
-  leaving = false;
-  dest: Destination | null = null;
-
-  private readonly shadow: Sprite;
-  private readonly flipper = new Container();
-  private readonly halo: Sprite;
-  /** The card itself, drawn in perspective so it can turn over in depth. */
-  private readonly body = new PerspectiveMesh({ texture: Texture.EMPTY, verticesX: 6, verticesY: 6 });
-  private readonly edge = new Graphics();
-  private highlighted = false;
-  private pending: { card: CardLike | null; faceUp: boolean } | null = null;
-  private flip: gsap.core.Timeline | null = null;
-  private glow: gsap.core.Timeline | null = null;
-  private w = 0;
-  private h = 0;
-  private liftValue = 0;
-  private turnValue = 0;
-
-  /**
-   * @param busy told how long each turn or glow runs, so the scene keeps rendering
-   *   until it is done
-   */
-  constructor(
-    private readonly tex: Textures,
-    private backColor: string,
-    private readonly busy: (seconds: number) => void,
-    readonly ghost = false,
-  ) {
-    super();
-    this.shadow = new Sprite(tex.shadow);
-    this.shadow.anchor.set(0.5);
-    this.halo = new Sprite(tex.glow);
-    this.halo.anchor.set(0.5);
-    this.halo.tint = GOLD;
-    this.halo.visible = false;
-    this.body.tint = ghost ? 0xd6d6d6 : 0xffffff;
-    this.edge.visible = false;
-    this.flipper.addChild(this.halo, this.body, this.edge);
-    this.addChild(this.shadow, this.flipper);
-    this.refresh();
-  }
-
-  /** What the card will show once any turn under way is done. */
-  get heading(): { card: CardLike | null; faceUp: boolean } {
-    return this.pending ?? { card: this.card, faceUp: this.faceUp };
-  }
-
-  /** Raised off the felt, 0 to 1: the shadow drops away and softens as it rises. */
-  get lift(): number {
-    return this.liftValue;
-  }
-
-  set lift(value: number) {
-    this.liftValue = value;
-    this.layoutShadow();
-  }
-
-  /**
-   * How far the card is turned about its upright axis, in radians: 0 flat on the felt,
-   * towards +-pi/2 edge on. Positive brings its right edge up towards the eye.
-   */
-  get turn(): number {
-    return this.turnValue;
-  }
-
-  set turn(value: number) {
-    this.turnValue = value;
-    this.layoutBody();
-  }
-
-  fit(w: number, h: number): void {
-    if (Math.abs(w - this.w) < 0.25 && Math.abs(h - this.h) < 0.25) return;
-    this.w = w;
-    this.h = h;
-    this.layoutBody();
-    this.edge
-      .clear()
-      .roundRect(-w / 2, -h / 2, w, h, w * 0.06)
-      .stroke({ width: Math.max(2, w * 0.04), color: GOLD, alignment: 0 });
-    this.layoutShadow();
-  }
-
-  place(box: Box): void {
-    this.position.set(box.x, box.y);
-    this.rotation = box.rotation;
-    this.scale.set(1);
-  }
-
-  setBack(color: string): void {
-    if (color === this.backColor) return;
-    this.backColor = color;
-    this.refresh();
-  }
-
-  /** Shows `card` (or the back) at once, abandoning any turn under way. */
-  setCard(card: CardLike | null, faceUp: boolean): void {
-    this.stopFlip();
-    this.pending = null;
-    this.card = card;
-    this.faceUp = faceUp && card !== null;
-    this.refresh();
-  }
-
-  /**
-   * Turns the card over to `card` face up (or to its back), after `delay` seconds: its
-   * right edge comes up towards the eye until it is edge on, and the other side comes
-   * down flat with its left edge leading. It rises a touch as it goes.
-   */
-  flipTo(card: CardLike | null, faceUp: boolean, delay: number, duration: number): void {
-    this.stopFlip();
-    this.pending = { card, faceUp };
-    const half = duration / 2;
-    this.flip = gsap.timeline({ delay, onComplete: () => { this.flip = null; } })
-      .to(this, { turn: Math.PI / 2, duration: half, ease: 'power1.in' })
-      .to(this.flipper.scale, { x: 1.06, y: 1.06, duration: half, ease: 'power1.out' }, 0)
-      .add(() => {
-        this.applyPending();
-        this.turn = -Math.PI / 2;
-      })
-      .to(this, { turn: 0, duration: half, ease: 'power1.out' })
-      .to(this.flipper.scale, { x: 1, y: 1, duration: half, ease: 'power1.in' }, '<');
-    this.busy(delay + duration);
-  }
-
-  /** Abandons a turn under way, squaring the card up again. */
-  stopFlip(): void {
-    this.flip?.kill();
-    this.flip = null;
-    this.flipper.scale.set(1);
-    this.turn = 0;
-  }
-
-  /** Ends a turn, a deal and a glow where they were heading. */
-  finish(): void {
-    this.stopFlip();
-    this.applyPending();
-    this.showHighlight();
-    this.lift = 0;
-    this.scale.set(1);
-  }
-
-  /**
-   * The winning hand's gold edge, with a soft glow that pulses as it appears -- after
-   * `delay` seconds, so a hand is not called the winner before the river is out.
-   */
-  setHighlight(on: boolean, animate: boolean, delay = 0): void {
-    if (on === this.highlighted) return;
-    this.highlighted = on;
-    if (!on || !animate) {
-      this.showHighlight();
-      return;
-    }
-    this.stopGlow();
-    this.edge.visible = false;
-    this.halo.visible = false;
-    this.halo.alpha = 0;
-    this.glow = gsap.timeline({ delay, onComplete: () => { this.glow = null; } })
-      .add(() => {
-        this.edge.visible = true;
-        this.halo.visible = true;
-      })
-      .to(this.halo, { alpha: 0.85, duration: 0.3, ease: 'power1.out' })
-      .to(this.halo, { alpha: 0.35, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: 3 })
-      .to(this.halo, { alpha: 0.45, duration: 0.3 });
-    this.busy(delay + this.glow.totalDuration());
-  }
-
-  override destroy(options?: Parameters<Container['destroy']>[0]): void {
-    this.stopFlip();
-    this.stopGlow();
-    gsap.killTweensOf([this, this.scale]);
-    super.destroy(options);
-  }
-
-  /** The highlight as it stands, at rest. */
-  private showHighlight(): void {
-    this.stopGlow();
-    this.edge.visible = this.highlighted;
-    this.halo.visible = this.highlighted;
-    this.halo.alpha = 0.45;
-  }
-
-  private stopGlow(): void {
-    this.glow?.kill();
-    this.glow = null;
-  }
-
-  private applyPending(): void {
-    if (!this.pending || this.destroyed) return;
-    this.card = this.pending.card;
-    this.faceUp = this.pending.faceUp && this.card !== null;
-    this.pending = null;
-    this.refresh();
-  }
-
-  private refresh(): void {
-    const face = this.faceUp && this.card ? this.tex.card(atlasKey(this.card)) : undefined;
-    this.body.texture = face ?? this.tex.card(backKey(this.backColor)) ?? Texture.EMPTY;
-  }
-
-  /**
-   * Lays the card out at its current turn. Each side is drawn as if turned in depth: the
-   * edge nearer the eye taller, the whole narrower. The gold edge and glow narrow with it.
-   */
-  private layoutBody(): void {
-    if (!this.w) return;
-    // Never quite edge on: a quad with no width has no perspective to work out.
-    const turn = Math.max(-1.53, Math.min(1.53, this.turnValue));
-    const cos = Math.cos(turn);
-    const sin = Math.sin(turn);
-    const depth = this.w * PERSPECTIVE;
-    const hw = this.w / 2;
-    const hh = this.h / 2;
-    const near = (x: number) => depth / (depth - x * sin);
-    const left = near(-hw);
-    const right = near(hw);
-    this.body.setCorners(
-      -hw * cos * left, -hh * left,
-      hw * cos * right, -hh * right,
-      hw * cos * right, hh * right,
-      -hw * cos * left, hh * left,
-    );
-    this.edge.scale.x = cos;
-    this.halo.width = this.w * 1.7 * cos;
-    this.halo.height = this.h * 1.45;
-  }
-
-  private layoutShadow(): void {
-    if (!this.w) return;
-    const lift = this.liftValue;
-    // The shadow art is a 100 x 145 card with room round it for the blur.
-    const grow = 1 + lift * 0.12;
-    this.shadow.width = this.w * (this.tex.shadow.width / 100) * grow;
-    this.shadow.height = this.h * (this.tex.shadow.height / 145) * grow;
-    this.shadow.position.set(this.w * 0.02 * (1 + lift * 3), this.h * (0.035 + lift * 0.12));
-    this.shadow.alpha = this.ghost ? 0.15 : 0.5 - lift * 0.22;
-  }
-}
-
-/** A stack of chips: a column per denomination, standing on its origin, growing left. */
-class ChipStack extends Container {
-  amount = 0;
-  /** The amount the stack is heading for, while chips are still in the air. */
-  target = 0;
-  leaving = false;
-  dest: Destination | null = null;
-  private chipW = 0;
-
-  constructor(private readonly tex: Textures, private readonly perColumn: number, private readonly maxColumns: number) {
-    super();
-  }
-
-  setAmount(amount: number, chipW: number): void {
-    if (this.destroyed) return;
-    if (amount === this.amount && Math.abs(chipW - this.chipW) < 0.25) return;
-    this.amount = amount;
-    this.chipW = chipW;
-    for (const child of this.removeChildren()) child.destroy();
-
-    const scale = chipW / CHIP.width;
-    const step = CHIP.edge * scale;
-    chipColumns(amount, this.perColumn, this.maxColumns).forEach((column, i) => {
-      column.forEach((value, j) => {
-        const chip = new Sprite(this.tex.chips.get(value));
-        chip.anchor.set(0.5, CHIP_FACE_Y);
-        chip.scale.set(scale);
-        // A chip or two sits a touch off true, as in a real stack -- the same each time,
-        // so the stack does not shuffle whenever it is redrawn.
-        chip.x = -i * chipW * 0.96 + (((i * 7 + j * 13) % 5) - 2) * chipW * 0.012;
-        chip.y = -j * step;
-        this.addChild(chip);
-      });
-    });
-  }
-
-  override destroy(options?: Parameters<Container['destroy']>[0]): void {
-    gsap.killTweensOf([this, this.scale]);
-    super.destroy(options);
-  }
-}
-
-// --------------------------------------------------------------- textures --
-
-interface Art {
-  chips: Map<number, HTMLCanvasElement>;
-  dealer: HTMLCanvasElement;
-  shadow: HTMLCanvasElement;
-  glow: HTMLCanvasElement;
-}
-
-let art: Art | null = null;
-
-/** This renderer's textures, over artwork painted once and shared by every table. */
-function makeTextures(atlas: CardAtlas): Textures {
-  art ??= { chips: paintChips(), dealer: paintDealerButton(), shadow: paintCardShadow(), glow: paintGlow() };
-  const source = (canvas: HTMLCanvasElement) =>
-    new CanvasSource({ resource: canvas, autoGenerateMipmaps: true, scaleMode: 'linear' });
-
-  const atlasSource = source(atlas.canvas);
-  const cards = new Map<string, Texture>();
-  for (const [key, { x, y }] of atlas.frames) {
-    cards.set(key, new Texture({ source: atlasSource, frame: new Rectangle(x, y, CARD_W, CARD_H) }));
-  }
-  const chips = new Map<number, Texture>();
-  for (const [value, canvas] of art.chips) chips.set(value, new Texture({ source: source(canvas) }));
-
-  return {
-    card: key => cards.get(key),
-    chips,
-    dealer: new Texture({ source: source(art.dealer) }),
-    shadow: new Texture({ source: source(art.shadow) }),
-    glow: new Texture({ source: source(art.glow) }),
-  };
-}
-
 /** Where bets meet on their way into the pot: just below the middle of the board. */
 function gatherPoint(anchors: SceneAnchors): { x: number; y: number } {
   const card = anchors.board[0];
@@ -1276,8 +974,4 @@ function chipWidth(box: Box): number {
 function near(a: Destination, b: Destination): boolean {
   return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5
     && Math.abs(a.rotation - b.rotation) < 0.002 && Math.abs(a.alpha - b.alpha) < 0.01;
-}
-
-function destroyOnce(node: Container): void {
-  if (!node.destroyed) node.destroy({ children: true });
 }

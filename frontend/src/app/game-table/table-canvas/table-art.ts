@@ -1,4 +1,5 @@
 import { CARD_BACKS, CardLike, cardBackSrc, cardImageSrc } from '../../shared/playing-card/playing-card.component';
+import { isFourColorCard, paintFourColor } from '../../shared/playing-card/four-color-deck';
 import { CHIP_DENOMINATIONS } from './table-canvas.model';
 
 /**
@@ -41,17 +42,25 @@ export function atlasKey(card: CardLike): string {
   return `${card.value}-${card.suit}`.toUpperCase();
 }
 
+/** A diamond or club as the four-color deck prints it. */
+export function fourColorKey(card: CardLike): string {
+  return '4c:' + atlasKey(card);
+}
+
 export function backKey(color: string): string {
   const match = CARD_BACKS.find(back => back.color.toLowerCase() === color.toLowerCase());
   return `back:${(match ?? CARD_BACKS[0]).color.toLowerCase()}`;
 }
 
 async function paintCardAtlas(): Promise<CardAtlas> {
-  const entries: { key: string; src: string; back: boolean }[] = [];
+  const entries: { key: string; src: string; back: boolean; recolor?: CardLike }[] = [];
   for (const suit of SUITS) {
     for (const value of RANKS) {
       const card = { suit, value };
       entries.push({ key: atlasKey(card), src: cardImageSrc(card)!, back: false });
+      if (isFourColorCard(card)) {
+        entries.push({ key: fourColorKey(card), src: cardImageSrc(card)!, back: false, recolor: card });
+      }
     }
   }
   for (const back of CARD_BACKS) {
@@ -73,14 +82,20 @@ async function paintCardAtlas(): Promise<CardAtlas> {
   entries.forEach((entry, i) => {
     const x = (i % ATLAS_COLUMNS) * cellW + CARD_PAD;
     const y = Math.floor(i / ATLAS_COLUMNS) * cellH + CARD_PAD;
-    paintCard(ctx, images[i], x, y, entry.back);
+    paintCard(ctx, entry.recolor ? paintFourColor(images[i], entry.recolor) : images[i], x, y, entry.back);
     frames.set(entry.key, { x, y });
   });
   return { canvas, frames };
 }
 
 /** One card: white stock with rounded corners, the art over it, and a hairline edge. */
-function paintCard(ctx: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, back: boolean): void {
+function paintCard(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement | HTMLCanvasElement,
+  x: number,
+  y: number,
+  back: boolean,
+): void {
   const radius = CARD_W * 0.05;
   ctx.save();
   roundRect(ctx, x, y, CARD_W, CARD_H, radius);
@@ -90,9 +105,11 @@ function paintCard(ctx: CanvasRenderingContext2D, image: HTMLImageElement, x: nu
   if (back) {
     // The back art is a shade taller than the faces; cropped to the same shape, as the
     // DOM card does with object-fit: cover.
-    const scale = Math.max(CARD_W / image.naturalWidth, CARD_H / image.naturalHeight);
-    const w = image.naturalWidth * scale;
-    const h = image.naturalHeight * scale;
+    const iw = 'naturalWidth' in image ? image.naturalWidth : image.width;
+    const ih = 'naturalHeight' in image ? image.naturalHeight : image.height;
+    const scale = Math.max(CARD_W / iw, CARD_H / ih);
+    const w = iw * scale;
+    const h = ih * scale;
     ctx.drawImage(image, x + (CARD_W - w) / 2, y + (CARD_H - h) / 2, w, h);
   } else {
     ctx.drawImage(image, x, y, CARD_W, CARD_H);

@@ -81,7 +81,8 @@
 			     is running. Their DOM below stays in place, transparent: it lays the table out
 			     for the canvas, and is the table for anything that reads the page. -->
 			<app-table-canvas [state]="canvasState()" [turn]="canvasTurn()" [active]="active()"
-				[animate]="animationsEnabled()" (live)="canvasLive.set($event)"></app-table-canvas>
+				[animate]="animationsEnabled()" [animateCards]="animateCards()" [animateChips]="animateChips()"
+				[resync]="resync()" (live)="canvasLive.set($event)"></app-table-canvas>
 
 			<div class="felt-rim"></div>
 			<div class="felt-surface"></div>
@@ -98,7 +99,7 @@
 				<div class="pot" data-cy="pot-display" *ngIf="potSize() > 0">
 					<span class="pot-label">Pot:</span>
 					<span class="coin" aria-hidden="true"></span>
-					<span class="pot-value numeric" data-cy="pot-value">{{ potSize() | number }}</span>
+					<span class="pot-value numeric" data-cy="pot-value">{{ potSize() | chips: chipUnit() }}</span>
 				</div>
 
 				<!-- An empty table says so rather than drawing a board for a hand that has
@@ -180,6 +181,7 @@
 						<ng-container *ngIf="isHero(player); else opponentCards">
 							<app-playing-card *ngFor="let card of humanHand(); let j = index; trackBy: trackByCard"
 								[card]="card"
+								[faceUp]="!hideOwnCards()"
 								size="hero"
 								[dealDelay]="0.08 * j"
 								[backColor]="cardBackColor()"
@@ -217,7 +219,7 @@
 					<span class="pod-name" data-cy="player-name">{{ player.name }}</span>
 					<span class="pod-chips">
 						<span class="coin" aria-hidden="true"></span>
-						<span class="numeric" data-cy="player-chips">{{ player.chips | number }}</span>
+						<span class="numeric" data-cy="player-chips">{{ player.chips | chips: chipUnit() }}</span>
 						<!-- Chips added mid-hand, joining the stack when it ends. -->
 						<span class="pod-pending numeric" *ngIf="(player.pendingTopUp ?? 0) > 0"
 							[title]="'+' + player.pendingTopUp + ' after this hand'" data-cy="pending-top-up">
@@ -240,7 +242,7 @@
 				<!-- The result of the hand, on the seat that won it. -->
 				<div class="win-badge" *ngIf="isWinner(player)" data-cy="win-badge">
 					<span class="win-amount numeric" *ngIf="showsWinAmount(player)" data-cy="win-amount">
-						+{{ winningAmount() | number }}
+						+{{ winningAmount() | chips: chipUnit() }}
 					</span>
 					<span class="win-hand" *ngIf="winningHandDescription()" data-cy="win-hand">
 						{{ winningHandDescription() }}
@@ -251,7 +253,7 @@
 					<span class="chip-stack" aria-hidden="true"></span>
 					<span class="bet-pill">
 						<span class="coin" aria-hidden="true"></span>
-						<span class="bet-amount numeric">{{ player.betAmount | number }}</span>
+						<span class="bet-amount numeric">{{ player.betAmount | chips: chipUnit() }}</span>
 					</span>
 				</div>
 
@@ -311,8 +313,8 @@
 			<!-- What the viewer is holding, named in full. Worked out in the browser:
 			     the server never narrates a live hand to anybody. Its line is kept even
 			     when empty, so the dock does not change height when it appears. -->
-			<div class="hand-strength" [class.is-empty]="!handStrength()" data-cy="hand-strength">
-				<ng-container *ngIf="handStrength()">
+			<div class="hand-strength" [class.is-empty]="!handStrength() || hideOwnCards()" data-cy="hand-strength">
+				<ng-container *ngIf="handStrength() && !hideOwnCards()">
 					<span class="hand-strength-label">You have</span>
 					<strong class="hand-strength-value" data-cy="hand-strength-value">{{ handStrength() }}</strong>
 				</ng-container>
@@ -425,7 +427,7 @@
 
 						<button *ngIf="!canCheck() && canCall()" class="act act-passive" (click)="call()"
 							data-cy="call-btn" type="button">
-							Call <span class="act-sub numeric">{{ callAmount() | number }}</span>
+							Call <span class="act-sub numeric">{{ callAmount() | chips: chipUnit() }}</span>
 						</button>
 					</div>
 				</ng-container>
@@ -452,7 +454,7 @@
 							[class.is-armed]="preAction() === 'CALL'" [attr.aria-pressed]="preAction() === 'CALL'"
 							(click)="togglePreAction('CALL')" data-cy="pre-call">
 							<span class="pre-box" aria-hidden="true"></span>
-							Call <span class="act-sub numeric">{{ callAmount() | number }}</span>
+							Call <span class="act-sub numeric">{{ callAmount() | chips: chipUnit() }}</span>
 						</button>
 
 						<button type="button" class="act act-pre" [class.is-armed]="preAction() === 'CALL_ANY'"
@@ -508,7 +510,7 @@
 			     the Bet button's place. -->
 			<button *ngIf="canPlayerAct() && betMax() <= betMin() && humanChips() > 0; else betButton"
 				class="act act-raise bet-btn" (click)="allIn()" data-cy="all-in-btn" type="button">
-				All-In <span class="act-sub numeric">{{ humanChips() | number }}</span>
+				All-In <span class="act-sub numeric">{{ humanChips() | chips: chipUnit() }}</span>
 			</button>
 			<ng-template #betButton>
 				<button class="act act-raise bet-btn" *ngIf="humanPlayer()" (click)="confirmBet()"

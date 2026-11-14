@@ -314,6 +314,55 @@ describe('WebSocketService', () => {
       expect(received.map(u => [u.tableId, u.message])).toEqual([[GAME_ID, 'a'], ['game-456', 'b']]);
     }));
 
+    it('should deliver an update after a gap, and flag the table for a resync', fakeAsync(() => {
+      const client = connect();
+      service.subscribeToGame(GAME_ID);
+      const received: string[] = [];
+      const resyncs: string[] = [];
+      service.gameUpdates$.subscribe(u => received.push(u.message));
+      service.resyncs$.subscribe(id => resyncs.push(id));
+
+      client.deliver(PUBLIC_TOPIC, { type: 'GAME_STATE', message: 'a', sequenceNumber: 1, sequenceEpoch: 'x' });
+      client.deliver(PUBLIC_TOPIC, { type: 'GAME_STATE', message: 'b', sequenceNumber: 2, sequenceEpoch: 'x' });
+      expect(resyncs).toEqual([]);
+      client.deliver(PUBLIC_TOPIC, { type: 'GAME_STATE', message: 'e', sequenceNumber: 5, sequenceEpoch: 'x' });
+      tick();
+
+      expect(received).toEqual(['a', 'b', 'e']);
+      expect(resyncs).toEqual([GAME_ID]);
+    }));
+
+    it('should take a low number under a new epoch as a fresh start, not a replay', fakeAsync(() => {
+      const client = connect();
+      service.subscribeToGame(GAME_ID);
+      const received: string[] = [];
+      const resyncs: string[] = [];
+      service.gameUpdates$.subscribe(u => received.push(u.message));
+      service.resyncs$.subscribe(id => resyncs.push(id));
+
+      client.deliver(PUBLIC_TOPIC, { type: 'GAME_STATE', message: 'before', sequenceNumber: 40, sequenceEpoch: 'x' });
+      // The server restarted and counts from one again.
+      client.deliver(PUBLIC_TOPIC, { type: 'GAME_STATE', message: 'after', sequenceNumber: 1, sequenceEpoch: 'y' });
+      client.deliver(PUBLIC_TOPIC, { type: 'GAME_STATE', message: 'replay', sequenceNumber: 1, sequenceEpoch: 'y' });
+      tick();
+
+      expect(received).toEqual(['before', 'after']);
+      expect(resyncs).toEqual([GAME_ID]);
+    }));
+
+    it('should pass unnumbered messages through, such as the reply to a subscription', fakeAsync(() => {
+      const client = connect();
+      service.subscribeToGame(GAME_ID);
+      const received: string[] = [];
+      service.gameUpdates$.subscribe(u => received.push(u.message));
+
+      client.deliver(PUBLIC_TOPIC, { type: 'GAME_STATE', message: 'a', sequenceNumber: 3, sequenceEpoch: 'x' });
+      client.deliver(PUBLIC_TOPIC, { type: 'PRIVATE_STATE', message: 'reply', sequenceNumber: null, sequenceEpoch: null });
+      tick();
+
+      expect(received).toEqual(['a', 'reply']);
+    }));
+
     it('should clear the current game on unsubscribe', () => {
       connect();
       service.subscribeToGame(GAME_ID);

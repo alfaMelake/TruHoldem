@@ -45,6 +45,10 @@ export interface SceneState {
   backColor: string;
   /** Seats the table has, to count round from the button when dealing. */
   seatCount: number;
+  /** The big blind, which says how big a pot is for this table; 0 when unknown. */
+  bigBlind: number;
+  /** Diamonds blue and clubs green. */
+  fourColor: boolean;
   seats: SceneSeat[];
 }
 

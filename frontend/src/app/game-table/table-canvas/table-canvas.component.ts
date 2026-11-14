@@ -13,6 +13,8 @@ import {
 } from '@angular/core';
 
 import type { TableScene } from './table-scene';
+import { CanvasLease, canvasBudget } from './canvas-budget';
+import { SceneDirector } from './scene-director';
 import { measureAnchors } from './table-canvas.measure';
 import { SceneState } from './table-canvas.model';
 
@@ -25,6 +27,11 @@ import { SceneState } from './table-canvas.model';
  * still lays the table out -- every card, bet and button it draws is there, transparent,
  * and is measured for where to paint it -- so each screen shape the stylesheet handles,
  * the canvas handles too, and the page reads the same to a screen reader or a test.
+ *
+ * <p>Updates go through a {@link SceneDirector}, which plays the hand's steps in order
+ * rather than on top of each other, and the canvas itself comes out of a
+ * {@link canvasBudget} shared by every open table, so six tables do not hold six WebGL
+ * contexts.
  *
  * <p>Optional by design. Pixi is only fetched where WebGL exists, and {@link live} says
  * whether the canvas is drawing; until it says so, and if it ever stops (no WebGL, the
@@ -51,6 +58,16 @@ export class TableCanvasComponent {
   /** Whether to animate at all; the player's own setting. */
   readonly animate = input(true);
 
+  /** Whether cards are dealt and turned, and chips thrown and pushed; each its own setting. */
+  readonly animateCards = input(true);
+  readonly animateChips = input(true);
+
+  /**
+   * Bumped when the table was read afresh after updates went missing: whatever the canvas
+   * was playing is out of date, so it is put straight at the new state.
+   */
+  readonly resync = input(0);
+
   /** Whether the canvas is drawing the table, so the DOM can stand back. */
   readonly live = output<boolean>();
 
@@ -58,6 +75,11 @@ export class TableCanvasComponent {
   private readonly zone = inject(NgZone);
 
   private scene: TableScene | null = null;
+  private director: SceneDirector | null = null;
+  private lease: CanvasLease | null = null;
+  private starting = false;
+  /** The canvas failed once (no WebGL after all, or the GPU lost it): HTML from now on. */
+  private failed = false;
   private frame = 0;
   /** The next draw puts everything straight rather than animating. */
   private snap = true;
@@ -65,7 +87,11 @@ export class TableCanvasComponent {
   private destroyed = false;
 
   constructor() {
-    afterNextRender(() => this.start());
+    let rendered = false;
+    afterNextRender(() => {
+      rendered = true;
+      if (this.active()) this.start();
+    });
 
     effect(() => {
       this.state();
@@ -75,12 +101,23 @@ export class TableCanvasComponent {
     effect(() => {
       const active = this.active();
       untracked(() => {
+        this.lease?.setActive(active);
+        // A table that gave its canvas up while out of sight asks for one back.
+        if (active && rendered && !this.scene) this.start();
         this.scene?.setRunning(active);
         // Changes made out of sight are not worth replaying when it comes back.
         if (active) {
           this.snap = true;
           this.schedule();
         }
+      });
+    });
+
+    effect(() => {
+      this.resync();
+      untracked(() => {
+        this.snap = true;
+        this.schedule();
       });
     });
 
@@ -96,17 +133,23 @@ export class TableCanvasComponent {
   }
 
   private start(): void {
-    if (!webGlAvailable()) return;
+    if (!webGlAvailable() || this.starting || this.scene || this.destroyed || this.failed) return;
+    const lease = canvasBudget.acquire(() => this.evicted());
+    // Every canvas is on a table on screen: this one stays in HTML.
+    if (!lease) return;
+    this.lease = lease;
+    this.starting = true;
     this.zone.runOutsideAngular(async () => {
       try {
         const { TableScene } = await import('./table-scene');
-        if (this.destroyed) return;
+        if (this.destroyed || this.lease !== lease) return;
         const scene = await TableScene.create(this.host, { onContextLost: () => this.fallBack() });
-        if (this.destroyed) {
+        if (this.destroyed || this.lease !== lease) {
           scene.destroy();
           return;
         }
         this.scene = scene;
+        this.director = new SceneDirector((state, animate) => this.apply(state, animate));
         scene.setRunning(this.active());
         const { id, progress } = this.turn();
         scene.setTurn(id, progress);
@@ -125,12 +168,22 @@ export class TableCanvasComponent {
       } catch (err) {
         console.warn('Table canvas unavailable; drawing the table in HTML instead.', err);
         this.fallBack();
+      } finally {
+        this.starting = false;
       }
     });
   }
 
+  /** Another table needed the canvas: this one draws in HTML until it is back on screen. */
+  private evicted(): void {
+    this.lease = null;
+    this.stop();
+    if (!this.destroyed) this.zone.run(() => this.live.emit(false));
+  }
+
   /** Hands the table back to the DOM for good. */
   private fallBack(): void {
+    this.failed = true;
     this.stop();
     if (!this.destroyed) this.zone.run(() => this.live.emit(false));
   }
@@ -138,6 +191,10 @@ export class TableCanvasComponent {
   private stop(): void {
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
+    this.director?.dispose();
+    this.director = null;
+    this.lease?.release();
+    this.lease = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.scene?.destroy();
@@ -177,7 +234,22 @@ export class TableCanvasComponent {
 
     const animate = this.animate() && !this.snap && !prefersReducedMotion() && document.visibilityState === 'visible';
     this.snap = false;
-    scene.update(this.state(), measureAnchors(felt, stageBox), animate);
+    this.director?.push(this.state(), animate);
+  }
+
+  /**
+   * Draws one step the director has released, measured now: a step held back is drawn
+   * where the table is laid out when its turn comes.
+   *
+   * @returns seconds the step's story takes to play out
+   */
+  private apply(state: SceneState, animate: boolean): number {
+    const scene = this.scene;
+    const felt = this.host.parentElement;
+    const stage = this.stage();
+    if (!scene || !felt || !stage) return 0;
+    const motion = { cards: animate && this.animateCards(), chips: animate && this.animateChips() };
+    return scene.update(state, measureAnchors(felt, stage.getBoundingClientRect()), motion);
   }
 
   private stage(): HTMLElement | null {

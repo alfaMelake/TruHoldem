@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { gameGuard, replayGuard } from './guards/game.guard';
 import { authGuard } from './guards/auth.guard';
+import { environment } from '../environments/environment';
 
 export const routes: Routes = [
   {
@@ -109,6 +110,17 @@ export const routes: Routes = [
     redirectTo: 'auth/register',
     pathMatch: 'full',
   },
+  // A bench for the table canvas: scripted hands, no server. Development builds only.
+  ...(environment.production
+    ? []
+    : [
+        {
+          path: 'dev/table-bench',
+          loadComponent: () =>
+            import('./dev/table-bench/table-bench.component').then((m) => m.TableBenchComponent),
+          title: 'Table Bench - TruHoldem',
+        },
+      ]),
   {
     path: '**',
     loadComponent: () =>

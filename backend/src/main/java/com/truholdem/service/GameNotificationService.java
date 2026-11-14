@@ -40,9 +40,22 @@ public class GameNotificationService {
     private static final Logger logger = LoggerFactory.getLogger(GameNotificationService.class);
 
     private final SimpMessagingTemplate messagingTemplate;
+    private final TableSequencer sequencer;
 
-    public GameNotificationService(SimpMessagingTemplate messagingTemplate) {
+    public GameNotificationService(SimpMessagingTemplate messagingTemplate, TableSequencer sequencer) {
         this.messagingTemplate = messagingTemplate;
+        this.sequencer = sequencer;
+    }
+
+    /**
+     * Sends a message to the table's shared feed, numbered in its sequence so a client
+     * can tell when one has gone missing.
+     */
+    private void publish(Game game, WebSocketGameUpdateMessage message) {
+        TableSequencer.Stamp stamp = sequencer.next(game.getId());
+        messagingTemplate.convertAndSend(
+                (String) ("/topic/game/" + game.getId()),
+                message.numbered(stamp.sequence(), stamp.epoch()));
     }
 
     /**
@@ -81,7 +94,7 @@ public class GameNotificationService {
         );
 
 
-        messagingTemplate.convertAndSend((String) destination, message);
+        publish(game, message);
         sendPrivateViews(game, GameUpdateType.PRIVATE_STATE, "Game state updated");
         logger.debug("Broadcast game update to {}", destination);
     }
@@ -105,7 +118,8 @@ public class GameNotificationService {
             "This table has been removed"
         );
 
-        messagingTemplate.convertAndSend((String) destination, message);
+        publish(game, message);
+        sequencer.forget(game.getId());
         logger.debug("Broadcast table closed to {}", destination);
     }
 
@@ -130,7 +144,7 @@ public class GameNotificationService {
             player.getName() + " performed " + action
         );
 
-        messagingTemplate.convertAndSend((String) destination, message);
+        publish(game, message);
         sendPrivateViews(game, GameUpdateType.PRIVATE_STATE, player.getName() + " performed " + action);
         logger.debug("Broadcast player action: {} {} {}", player.getName(), action, amount);
     }
@@ -147,7 +161,7 @@ public class GameNotificationService {
             "Phase changed to " + game.getPhase()
         );
 
-        messagingTemplate.convertAndSend((String) destination, message);
+        publish(game, message);
         sendPrivateViews(game, GameUpdateType.PRIVATE_STATE, "Phase changed to " + game.getPhase());
         logger.info("Broadcast phase change to {}: {}", destination, game.getPhase());
     }
@@ -164,7 +178,7 @@ public class GameNotificationService {
             result.getMessage()
         );
 
-        messagingTemplate.convertAndSend((String) destination, message);
+        publish(game, message);
         sendPrivateViews(game, GameUpdateType.PRIVATE_STATE, result.getMessage());
         logger.info("Broadcast showdown result: {}", result.getMessage());
     }
@@ -182,7 +196,7 @@ public class GameNotificationService {
         );
 
 
-        messagingTemplate.convertAndSend((String) destination, message);
+        publish(game, message);
         sendPrivateViews(game, GameUpdateType.PRIVATE_STATE, "Game ended. Winner: " + winnerName);
         logger.info("Broadcast game ended: Winner {}", winnerName);
     }

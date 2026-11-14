@@ -1,5 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { NgIf } from '@angular/common';
+
+import { GameSettingsService } from '../../services/game-settings.service';
+import { FourColorDeckService } from './four-color-deck';
 
 export type CardSuit = 'HEARTS' | 'DIAMONDS' | 'CLUBS' | 'SPADES' | string;
 
@@ -122,7 +125,14 @@ export class PlayingCardComponent {
 
   readonly isRed = computed(() => this.suitSpec()?.red ?? false);
 
-  readonly faceSrc = computed(() => cardImageSrc(this.card()));
+  private readonly settings = inject(GameSettingsService);
+  private readonly fourColor = inject(FourColorDeckService);
+
+  /** The deck's image, or its four-color version when that is chosen in Settings. */
+  readonly faceSrc = computed(() => {
+    const card = this.card();
+    return (this.settings.fourColorDeck() ? this.fourColor.src(card) : null) ?? cardImageSrc(card);
+  });
 
   readonly backSrc = computed(() => cardBackSrc(this.backColor()));
 

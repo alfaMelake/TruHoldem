@@ -41,7 +41,13 @@ export interface GameUpdateMessage {
   action?: PlayerActionMessage | null;
   message: string;
   timestamp?: number;
-  sequenceNumber?: number;
+  /** The table's own count of its broadcasts, one up each time. */
+  sequenceNumber?: number | null;
+  /**
+   * Which run of numbers `sequenceNumber` belongs to. It changes when the server starts
+   * counting again from one -- a restart -- so a low number then is news, not a replay.
+   */
+  sequenceEpoch?: string | null;
 }
 
 export interface PlayerActionMessage {
@@ -82,6 +88,8 @@ interface TableFeed {
   /** The player's own queue for this table, which carries their hole cards. */
   own: StompSubscription | null;
   lastSequence: number;
+  /** The run of numbers {@link lastSequence} counts in, once the server has named one. */
+  epoch: string | null;
   lastPhase: string | null;
 }
 
@@ -161,6 +169,15 @@ export class WebSocketService {
   public privateGameUpdates$ = this.privateGameUpdatesSubject.asObservable();
 
   
+  /**
+   * A table whose feed has skipped: broadcasts went missing between two that arrived, or
+   * the server started counting afresh. The update that showed it is delivered as usual
+   * -- each carries the whole table -- but anything animating from the old one is out of
+   * date. Emits the table's id.
+   */
+  private resyncSubject = new Subject<string>();
+  public resyncs$ = this.resyncSubject.asObservable();
+
   private stateSnapshotSubject = new Subject<GameStateSnapshot>();
   public stateSnapshot$ = this.stateSnapshotSubject.asObservable();
 
@@ -441,7 +458,7 @@ export class WebSocketService {
     if (existing) {
       this.detachFeed(existing);
     }
-    const feed: TableFeed = existing ?? { gameId, shared: null, own: null, lastSequence: 0, lastPhase: null };
+    const feed: TableFeed = existing ?? { gameId, shared: null, own: null, lastSequence: 0, epoch: null, lastPhase: null };
     this.tableFeeds.set(gameId, feed);
     this.currentGameId.set(gameId);
     console.log(`[WebSocket] Subscribing to game: ${gameId}`);
@@ -599,13 +616,23 @@ export class WebSocketService {
       }
 
       // Each table numbers its own events: one table's sequence says nothing about another's.
-      if (gameUpdate.sequenceNumber !== undefined) {
-        if (feed.lastSequence > 0 && gameUpdate.sequenceNumber <= feed.lastSequence) {
-          console.warn('[WebSocket] Ignoring out-of-order event:', gameUpdate.sequenceNumber, '<=', feed.lastSequence);
+      let skipped = false;
+      const sequence = gameUpdate.sequenceNumber;
+      if (sequence !== undefined && sequence !== null) {
+        const epoch = gameUpdate.sequenceEpoch ?? null;
+        if (feed.epoch !== null && epoch !== feed.epoch) {
+          // The server is counting again from the start: whatever came before is gone.
+          feed.lastSequence = 0;
+          skipped = true;
+        }
+        feed.epoch = epoch;
+        if (feed.lastSequence > 0 && sequence <= feed.lastSequence) {
+          console.warn('[WebSocket] Ignoring out-of-order event:', sequence, '<=', feed.lastSequence);
           return;
         }
-        feed.lastSequence = gameUpdate.sequenceNumber;
-        this.lastEventSequence.set(gameUpdate.sequenceNumber);
+        skipped ||= feed.lastSequence > 0 && sequence > feed.lastSequence + 1;
+        feed.lastSequence = sequence;
+        this.lastEventSequence.set(sequence);
       }
 
       if (gameUpdate.gameState?.phase) {
@@ -614,6 +641,7 @@ export class WebSocketService {
       }
 
       this.gameUpdatesSubject.next(gameUpdate);
+      if (skipped) this.resyncSubject.next(feed.gameId);
     } catch (error: unknown) {
       console.error('[WebSocket] Error parsing game update:', error);
       this.errorSubject.next('Failed to parse game update');

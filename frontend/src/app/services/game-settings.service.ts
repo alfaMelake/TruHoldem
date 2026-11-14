@@ -13,6 +13,12 @@ export interface GameSettings {
   showChipAnimations: boolean;
   tableColor: string;
   cardBackColor: string;
+  /** Diamonds blue and clubs green, so the four suits never look alike at a glance. */
+  fourColorDeck: boolean;
+  /** Stacks, bets and the pot counted in big blinds rather than chips. */
+  stackInBigBlinds: boolean;
+  /** Your own hole cards drawn face down, for streaming the table. */
+  streamMode: boolean;
 
   autoMuck: boolean;
   showPotOdds: boolean;
@@ -24,6 +30,9 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   showChipAnimations: true,
   tableColor: '#0d5c2e',
   cardBackColor: '#1e3a5f',
+  fourColorDeck: false,
+  stackInBigBlinds: false,
+  streamMode: false,
   autoMuck: true,
   showPotOdds: true,
   confirmActions: true,
@@ -41,6 +50,9 @@ export class GameSettingsService {
   readonly tableColor = computed(() => this._settings().tableColor);
   readonly showCardAnimations = computed(() => this._settings().showCardAnimations);
   readonly showChipAnimations = computed(() => this._settings().showChipAnimations);
+  readonly fourColorDeck = computed(() => this._settings().fourColorDeck);
+  readonly stackInBigBlinds = computed(() => this._settings().stackInBigBlinds);
+  readonly streamMode = computed(() => this._settings().streamMode);
   readonly autoMuck = computed(() => this._settings().autoMuck);
   readonly showPotOdds = computed(() => this._settings().showPotOdds);
   readonly confirmActions = computed(() => this._settings().confirmActions);

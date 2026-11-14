@@ -86,6 +86,33 @@ import {
           </label>
         </div>
 
+        <div class="setting-item" data-cy="four-color-item">
+          <label class="toggle-label">
+            <span>Four-Color Deck</span>
+            <input type="checkbox" [(ngModel)]="gameSettings.fourColorDeck" (change)="saveSettings()" data-cy="four-color-toggle">
+            <span class="toggle-slider"></span>
+          </label>
+          <span class="setting-hint">Diamonds blue and clubs green</span>
+        </div>
+
+        <div class="setting-item" data-cy="stack-bb-item">
+          <label class="toggle-label">
+            <span>Show Amounts in Big Blinds</span>
+            <input type="checkbox" [(ngModel)]="gameSettings.stackInBigBlinds" (change)="saveSettings()" data-cy="stack-bb-toggle">
+            <span class="toggle-slider"></span>
+          </label>
+          <span class="setting-hint">Stacks, bets and the pot counted in big blinds</span>
+        </div>
+
+        <div class="setting-item" data-cy="stream-mode-item">
+          <label class="toggle-label">
+            <span>Stream Mode</span>
+            <input type="checkbox" [(ngModel)]="gameSettings.streamMode" (change)="saveSettings()" data-cy="stream-mode-toggle">
+            <span class="toggle-slider"></span>
+          </label>
+          <span class="setting-hint">Keep your own hole cards face down on screen, for streaming</span>
+        </div>
+
         <div class="setting-item" data-cy="table-color-item" role="group" aria-labelledby="table-color-label">
           <span id="table-color-label" class="setting-label">Table Color</span>
           <div class="color-options" data-cy="table-color-options">

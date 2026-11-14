@@ -1,0 +1,63 @@
+<div class="bench" data-cy="table-bench">
+	<header class="bench-bar">
+		<h1>Table bench</h1>
+		<span class="bench-status" data-cy="bench-canvas-status">
+			{{ live() === null ? 'starting' : live() ? 'canvas live' : 'html fallback' }}
+		</span>
+		<div class="bench-scenarios">
+			<button type="button" *ngFor="let scenario of scenarios" (click)="play(scenario)"
+				[class.is-on]="playing()?.id === scenario.id" [attr.data-cy]="'bench-play-' + scenario.id">
+				{{ scenario.name }}
+			</button>
+		</div>
+		<div class="bench-options">
+			<label><input type="checkbox" [checked]="animate()" (change)="animate.set(!animate())"
+				data-cy="bench-animate" /> Animate</label>
+			<label><input type="checkbox" [checked]="fourColor()" (change)="fourColor.set(!fourColor())"
+				data-cy="bench-four-color" /> Four-color deck</label>
+			<button type="button" (click)="snap()" data-cy="bench-snap">Resync</button>
+		</div>
+		<span class="bench-note" data-cy="bench-note">{{ note() }}</span>
+		<span class="bench-done" *ngIf="finished() as done" [attr.data-cy]="'bench-done-' + done">done</span>
+	</header>
+
+	<!-- The same shape the table's template has: a stage, the felt inside it, the canvas
+	     first in the felt, and the pieces it measures under their usual class names. -->
+	<div class="table-stage">
+		<div class="felt" [class.is-canvas]="live()">
+			<app-table-canvas [state]="view()" [animate]="animate()" [resync]="resync()"
+				(live)="live.set($event)"></app-table-canvas>
+
+			<div class="table-centre">
+				<div class="pot" data-cy="pot-display" *ngIf="state().pot > 0">
+					Pot <span class="numeric">{{ state().pot | number }}</span>
+				</div>
+				<div class="board">
+					<app-playing-card *ngFor="let card of state().board" [card]="card" size="board"
+						data-cy="community-card"></app-playing-card>
+					<app-playing-card *ngFor="let slot of placeholders()" [placeholder]="true" size="board"
+						data-cy="card-placeholder"></app-playing-card>
+				</div>
+			</div>
+
+			<ng-container *ngFor="let slot of seats()">
+				<div *ngIf="slot.player as seat" class="seat" [attr.data-player-id]="seat.id"
+					[style.left.%]="slot.position.left" [style.top.%]="slot.position.top">
+					<div class="avatar-wrap">
+						<div class="avatar">{{ seat.id.charAt(0).toUpperCase() }}</div>
+						<div class="hole-cards">
+							<app-playing-card *ngFor="let card of seat.cards" [card]="card" [faceUp]="!!card"
+								size="opponent"></app-playing-card>
+						</div>
+					</div>
+					<div class="pod">{{ seat.id }}</div>
+					<div class="bet-stack" *ngIf="seat.bet > 0">
+						<span class="chip-stack"></span>
+						<span class="numeric">{{ seat.bet | number }}</span>
+					</div>
+					<span class="dealer-button" *ngIf="isDealer(seat)">D</span>
+				</div>
+			</ng-container>
+		</div>
+	</div>
+</div>
