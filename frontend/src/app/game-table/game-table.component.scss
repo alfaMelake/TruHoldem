@@ -11,14 +11,9 @@
 }
 
 .table-screen {
-  // The Stake table palette. Local to the table so the rest of the app keeps its own.
-  --table-felt: #1b5fc1;
-  --table-felt-dark: #154c9c;
+  // The Stake table palette. Local to the table so the rest of the app keeps its own;
+  // the felt itself is a picture (.felt-art).
   --table-felt-light: #2470d6;
-  --table-trim: #f5a623;
-  --table-rim: #2c3034;
-  --table-rim-light: #3b4045;
-  --table-rim-edge: #1c1f22;
   --plate: rgb(26 38 48 / 92%);
   --turn: #8a2be2;
   --money: #1fd13a;
@@ -28,10 +23,11 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  // Stake's room: charcoal with a faint fleur-de-lis wallpaper, lit from the middle.
   background:
-    radial-gradient(90% 70% at 50% 45%, #22313c 0%, transparent 70%),
-    radial-gradient(circle at 25% 25%, rgb(255 255 255 / 2.5%) 0 2px, transparent 3px) 0 0 / 46px 46px,
-    #18232c;
+    radial-gradient(80% 65% at 50% 45%, rgb(255 255 255 / 4%) 0%, transparent 70%),
+    url('../../assets/table/backdrop.png') 0 0 / 64px 64px,
+    #1b1e22;
 }
 
 // --------------------------------------------------------------- overlays --
@@ -232,8 +228,8 @@
 }
 
 // ------------------------------------------------------------------ felt --
-// Modelled on Stake's table: a blue cloth inside a thin amber edge, a dark
-// leather rail around it, and the seats sitting on the rail itself.
+// Stake's table: a blue cloth inside a thin amber edge, a dark leather rail
+// around it, and the seats sitting on the rail itself.
 .table-stage {
   position: relative;
   display: grid;
@@ -263,41 +259,26 @@
   container-type: inline-size;
 }
 
-// The rail: dark padded leather, lit from above.
-.felt-rim {
+// The table: rail, trim, cloth and the betting line, one picture cut from Stake's
+// artwork. It is drawn as a nine-slice, so the round ends keep their shape at any
+// proportions and only the straight run between them stretches. The slices are in
+// the picture's pixels; the widths scale the ends to the felt's height (on a phone,
+// its width), measured in cqw because the felt is the container its children see.
+//
+// felt-wide.webp is 1336 x 608: each end is a half circle 304 wide. The rows above
+// and below the middle are cut at 300, leaving the middle a few pixels to fill.
+.felt-art {
+  --art-scale: calc(100cqw / var(--felt-ratio) / 608);
+
   position: absolute;
   inset: 0;
-  border-radius: 999px;
-  background:
-    radial-gradient(120% 140% at 50% 0%, rgb(255 255 255 / 7%), transparent 55%),
-    linear-gradient(180deg, var(--table-rim-light) 0%, var(--table-rim) 50%, var(--table-rim-edge) 100%);
-  box-shadow:
-    0 30px 70px rgb(0 0 0 / 55%),
-    0 8px 24px rgb(0 0 0 / 40%),
-    inset 0 2px 2px rgb(255 255 255 / 10%),
-    inset 0 -3px 6px rgb(0 0 0 / 50%);
-}
-
-// The cloth, edged with the amber trim that runs round the inside of the rail.
-.felt-surface {
-  position: absolute;
-  inset: 3.4cqw;
-  border: 3px solid var(--table-trim);
-  border-radius: 999px;
-  background:
-    radial-gradient(75% 85% at 50% 45%, var(--table-felt-light) 0%, var(--table-felt) 60%, var(--table-felt-dark) 100%);
-  box-shadow:
-    0 0 0 2px rgb(0 0 0 / 35%),
-    0 0 14px rgb(245 166 35 / 25%),
-    inset 0 0 40px rgb(0 0 0 / 35%);
-}
-
-// The faint betting line inside the cloth.
-.felt-line {
-  position: absolute;
-  inset: 8cqw;
-  border: 2px solid rgb(255 255 255 / 7%);
-  border-radius: 999px;
+  border-style: solid;
+  border-width: 0;
+  border-image-source: url('../../assets/table/felt-wide.webp');
+  border-image-slice: 300 304 fill;
+  border-image-width: calc(300 * var(--art-scale)) calc(304 * var(--art-scale));
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 22px 34px rgb(0 0 0 / 55%));
   pointer-events: none;
 }
 
@@ -309,7 +290,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1.2cqw;
+  // Far enough apart that the caption sits under the pot, not behind it.
+  gap: 5cqw;
   transform: translate(-50%, -42%);
   pointer-events: none;
   user-select: none;
@@ -607,10 +589,8 @@
   font-size: calc(var(--avatar-size) * 0.4);
   font-weight: var(--weight-bold);
 
-  .seat.active-turn & {
-    border-color: var(--turn);
-  }
-
+  // Whose turn it is shows on the nameplate alone (.pod-clock): a ring round the picture
+  // as well read as a second clock.
   .seat.winner & {
     border-color: var(--chip);
   }
@@ -729,11 +709,6 @@
   line-height: 1.2;
   transition: background var(--duration-base) var(--ease-out);
 
-  // Stake marks whose turn it is by filling their nameplate purple.
-  .seat.active-turn & {
-    background: var(--turn);
-  }
-
   .seat.winner & {
     background: linear-gradient(180deg, #4a3b10, var(--plate));
     box-shadow: 0 0 0 2px var(--chip), 0 3px 8px rgb(0 0 0 / 40%);
@@ -785,16 +760,18 @@
   font-weight: var(--weight-bold);
 }
 
-// Turn timer: a bar across the foot of the nameplate, scaled from the server's clock.
-.turn-timer {
+// The turn clock: Stake fills the nameplate of the seat to act purple, and the fill
+// empties towards the left as its time runs out, red for the last quarter. Behind the
+// name and stack -- the nameplate is a stacking context, so z-index -1 is still on
+// top of its own background. Scaled from the server's clock, a step each tick, with
+// a transition as long as the tick so it runs down smoothly in between.
+.pod-clock {
   position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 3px;
-  background: #fff;
+  inset: 0;
+  z-index: -1;
+  background: var(--turn);
   transform-origin: left center;
-  transition: transform 200ms linear, background 300ms var(--ease-out);
+  transition: transform 200ms linear, background-color 300ms var(--ease-out);
 
   &.is-urgent {
     background: var(--danger);
@@ -2002,6 +1979,17 @@
     width: 92%;
   }
 
+  // The upright table. felt-tall.webp is 778 x 1447: each end a half circle 389 tall.
+  // The columns either side of the middle are cut at 385, leaving it a few pixels to
+  // fill, and the ends scale with the felt's width.
+  .felt-art {
+    --art-scale: calc(100cqw / 778);
+
+    border-image-source: url('../../assets/table/felt-tall.webp');
+    border-image-slice: 389 385 fill;
+    border-image-width: calc(389 * var(--art-scale)) calc(385 * var(--art-scale));
+  }
+
   .board app-playing-card {
     --card-width: clamp(34px, 16cqw, 56px);
   }
@@ -2018,17 +2006,19 @@
     }
   }
 
+  // Sized to sit inside the cloth: at the old 22cqw the name ran off both sides.
   .felt-logo {
-    font-size: clamp(36px, 22cqw, 72px);
+    font-size: clamp(28px, 13cqw, 56px);
   }
 
   .felt-caption {
     font-size: 11px;
   }
 
-  // The caption sits low on the cloth, clear of the board, as on Stake mobile.
+  // The caption sits low on the cloth, clear of the board, as on Stake mobile -- and
+  // below the bets of the two lower side seats, which used to sit on top of it.
   .felt-print {
-    gap: 40cqw;
+    gap: 52cqw;
     transform: translate(-50%, -30%);
   }
 

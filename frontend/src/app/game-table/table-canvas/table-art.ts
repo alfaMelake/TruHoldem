@@ -1,4 +1,4 @@
-import { CARD_BACKS, CardLike, cardBackSrc, cardImageSrc } from '../../shared/playing-card/playing-card.component';
+import { CARD_ASPECT, CARD_BACKS, CardLike, cardBackSrc, cardImageSrc } from '../../shared/playing-card/playing-card.component';
 import { isFourColorCard, paintFourColor } from '../../shared/playing-card/four-color-deck';
 import { CHIP_DENOMINATIONS } from './table-canvas.model';
 
@@ -6,14 +6,14 @@ import { CHIP_DENOMINATIONS } from './table-canvas.model';
  * The canvas table's artwork, painted once per page with the 2D canvas API.
  *
  * Cards come from the same deck images the DOM cards use, scaled down into one atlas:
- * the source images are 500 px wide, and a few dozen of those uploaded at full size
+ * the source images are 400 px wide, and a few dozen of those uploaded at full size
  * would spend tens of megabytes of video memory on cards drawn sixty pixels wide.
  * Chips, the dealer button and the soft shapes are drawn from scratch.
  */
 
 /** A card's size in the atlas: wide enough for the largest board card on a 2x screen. */
 export const CARD_W = 200;
-export const CARD_H = Math.round((CARD_W * 726) / 500);
+export const CARD_H = Math.round(CARD_W * CARD_ASPECT);
 /** Gap round each card, so a scaled-down mip level does not bleed into its neighbour. */
 const CARD_PAD = 8;
 const ATLAS_COLUMNS = 9;
@@ -96,7 +96,7 @@ function paintCard(
   y: number,
   back: boolean,
 ): void {
-  const radius = CARD_W * 0.05;
+  const radius = CARD_W * 0.06;
   ctx.save();
   roundRect(ctx, x, y, CARD_W, CARD_H, radius);
   ctx.clip();
@@ -313,10 +313,12 @@ export function paintDealerButton(): HTMLCanvasElement {
   return canvas;
 }
 
+/** The card a card's shadow is painted for, in texture pixels, inside its blur margin. */
+export const SHADOW_CARD = { w: 100, h: Math.round(100 * CARD_ASPECT) } as const;
+
 /** A soft drop shadow for a card: the shadow alone, the card itself drawn off-canvas. */
 export function paintCardShadow(): HTMLCanvasElement {
-  const w = 100;
-  const h = Math.round((w * 726) / 500);
+  const { w, h } = SHADOW_CARD;
   const blur = 14;
   const canvas = sized(w + blur * 4, h + blur * 4);
   const ctx = canvas.getContext('2d')!;

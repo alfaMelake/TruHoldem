@@ -16,12 +16,12 @@ import type { TableScene } from './table-scene';
 import { CanvasLease, canvasBudget } from './canvas-budget';
 import { SceneDirector } from './scene-director';
 import { measureAnchors } from './table-canvas.measure';
-import { SceneState } from './table-canvas.model';
+import { SceneState, TableCue } from './table-canvas.model';
 
 /**
- * The table drawn on a WebGL canvas, the way Stake draws theirs: cards, chips, the
- * button and the clock are painted by Pixi and animated between states, while the
- * nameplates, buttons and dialogs stay ordinary HTML.
+ * The table drawn on a WebGL canvas, the way Stake draws theirs: the deck, cards, chips
+ * and the button are painted by Pixi and animated between states, while the nameplates
+ * -- the turn clock with them -- buttons and dialogs stay ordinary HTML.
  *
  * <p>Sits inside the felt, over the seats' pictures and under their nameplates. The DOM
  * still lays the table out -- every card, bet and button it draws is there, transparent,
@@ -49,9 +49,6 @@ export class TableCanvasComponent {
   /** The table as the canvas should show it. */
   readonly state = input.required<SceneState>();
 
-  /** The seat on the clock and the share of its time left, for the ring round it. */
-  readonly turn = input<{ id: string | null; progress: number | null }>({ id: null, progress: null });
-
   /** On screen. A table hidden behind another tab draws nothing. */
   readonly active = input(true);
 
@@ -70,6 +67,12 @@ export class TableCanvasComponent {
 
   /** Whether the canvas is drawing the table, so the DOM can stand back. */
   readonly live = output<boolean>();
+
+  /**
+   * The animation has reached a moment with a sound: the shuffle, a card dealt, a card of
+   * the board put down. Emitted outside Angular's zone; it is for sound, not for the page.
+   */
+  readonly cue = output<TableCue>();
 
   private readonly host: HTMLElement = inject(ElementRef<HTMLElement>).nativeElement;
   private readonly zone = inject(NgZone);
@@ -121,11 +124,6 @@ export class TableCanvasComponent {
       });
     });
 
-    effect(() => {
-      const { id, progress } = this.turn();
-      untracked(() => this.scene?.setTurn(id, progress));
-    });
-
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
       this.stop();
@@ -143,7 +141,10 @@ export class TableCanvasComponent {
       try {
         const { TableScene } = await import('./table-scene');
         if (this.destroyed || this.lease !== lease) return;
-        const scene = await TableScene.create(this.host, { onContextLost: () => this.fallBack() });
+        const scene = await TableScene.create(this.host, {
+          onContextLost: () => this.fallBack(),
+          onCue: cue => this.cue.emit(cue),
+        });
         if (this.destroyed || this.lease !== lease) {
           scene.destroy();
           return;
@@ -151,8 +152,6 @@ export class TableCanvasComponent {
         this.scene = scene;
         this.director = new SceneDirector((state, animate) => this.apply(state, animate));
         scene.setRunning(this.active());
-        const { id, progress } = this.turn();
-        scene.setTurn(id, progress);
 
         const stage = this.stage();
         if (stage && typeof ResizeObserver !== 'undefined') {

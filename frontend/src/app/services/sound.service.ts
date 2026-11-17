@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 
 export type SoundEffect =
+  | 'shuffle'
   | 'cardDeal'
   | 'cardFlip'
   | 'chips'
@@ -27,12 +28,19 @@ declare global {
   }
 }
 
+/** Effects played at a share of the volume: a dozen deal sounds at full volume is a din. */
+const EFFECT_GAIN: Partial<Record<SoundEffect, number>> = {
+  cardDeal: 0.6,
+  shuffle: 0.8,
+};
+
 @Injectable({
   providedIn: 'root',
 })
 export class SoundService {
   private audioContext: AudioContext | null = null;
-  private sounds = new Map<SoundEffect, AudioBuffer>();
+  /** Every recording of an effect; one is picked at random each time it plays. */
+  private sounds = new Map<SoundEffect, AudioBuffer[]>();
   private isInitialized = false;
 
 
@@ -45,8 +53,17 @@ export class SoundService {
   // Sound files from Kenney.nl (CC0 licensed)
   // Casino Audio: https://kenney.nl/assets/casino-audio
   // Digital Audio: https://kenney.nl/assets/digital-audio
-  private readonly soundUrls: Record<SoundEffect, string> = {
-    cardDeal: '/assets/sounds/card-deal.ogg',
+  //
+  // A deal plays one card sound per card, a dozen in a row at a full table, so it has
+  // several takes: the same clip a dozen times over sounds like a machine.
+  private readonly soundUrls: Record<SoundEffect, string | string[]> = {
+    shuffle: '/assets/sounds/card-shuffle.ogg',
+    cardDeal: [
+      '/assets/sounds/card-deal.ogg',
+      '/assets/sounds/card-deal-2.ogg',
+      '/assets/sounds/card-deal-3.ogg',
+      '/assets/sounds/card-deal-4.ogg',
+    ],
     cardFlip: '/assets/sounds/card-flip.ogg',
     chips: '/assets/sounds/chips.ogg',
     check: '/assets/sounds/check.ogg',
@@ -94,27 +111,26 @@ export class SoundService {
     if (!this.audioContext) return;
 
     const loadPromises = Object.entries(this.soundUrls).map(
-      async ([key, url]) => {
-        try {
-          const response = await fetch(url);
-          if (response.ok) {
-            const arrayBuffer = await response.arrayBuffer();
-            const audioBuffer = await this.audioContext!.decodeAudioData(
-              arrayBuffer
-            );
-            this.sounds.set(key as SoundEffect, audioBuffer);
-          }
-        } catch {
-          // Fallback to synthetic sound on load error
-          this.sounds.set(
-            key as SoundEffect,
-            this.generateSyntheticSound(key as SoundEffect)
-          );
-        }
+      async ([key, urls]) => {
+        const effect = key as SoundEffect;
+        const takes = await Promise.all(([] as string[]).concat(urls).map(url => this.loadSound(url)));
+        const loaded = takes.filter((buffer): buffer is AudioBuffer => buffer !== null);
+        // Fallback to synthetic sound on load error
+        this.sounds.set(effect, loaded.length ? loaded : [this.generateSyntheticSound(effect)]);
       }
     );
 
     await Promise.allSettled(loadPromises);
+  }
+
+  private async loadSound(url: string): Promise<AudioBuffer | null> {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) return null;
+      return await this.audioContext!.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      return null;
+    }
   }
 
 
@@ -128,6 +144,10 @@ export class SoundService {
     let frequency = 440;
 
     switch (type) {
+      case 'shuffle':
+        duration = 0.3;
+        frequency = 900;
+        break;
       case 'cardDeal':
         duration = 0.05;
         frequency = 800;
@@ -212,15 +232,23 @@ export class SoundService {
   private playSound(effect: SoundEffect, volume: number): void {
     if (!this.audioContext) return;
 
-    const buffer = this.sounds.get(effect);
-    if (!buffer) return;
+    const takes = this.sounds.get(effect);
+    if (!takes?.length) return;
 
     try {
+      // A browser suspends audio until the page is interacted with, and again when a
+      // phone puts the tab to sleep.
+      if (this.audioContext.state === 'suspended') void this.audioContext.resume();
+
       const source = this.audioContext.createBufferSource();
       const gainNode = this.audioContext.createGain();
 
-      source.buffer = buffer;
-      gainNode.gain.value = volume;
+      source.buffer = takes[Math.floor(Math.random() * takes.length)];
+      if (effect === 'cardDeal') {
+        // Each card a shade higher or lower than the last, as no two are pitched alike.
+        source.playbackRate.value = 0.94 + Math.random() * 0.14;
+      }
+      gainNode.gain.value = volume * (EFFECT_GAIN[effect] ?? 1);
 
       source.connect(gainNode);
       gainNode.connect(this.audioContext.destination);
@@ -232,6 +260,9 @@ export class SoundService {
   }
 
 
+  playShuffle(): void {
+    this.play('shuffle');
+  }
   playCardDeal(): void {
     this.play('cardDeal');
   }
@@ -345,6 +376,7 @@ export class SoundService {
       enabled: true,
       volume: 0.5,
       effects: {
+        shuffle: true,
         cardDeal: true,
         cardFlip: true,
         chips: true,
@@ -366,7 +398,14 @@ export class SoundService {
     try {
       const saved = localStorage.getItem('truholdem_sound_settings');
       if (saved) {
-        return { ...defaultSettings, ...JSON.parse(saved) };
+        const parsed = JSON.parse(saved) as Partial<SoundSettings>;
+        // Effects merged one by one: settings saved before an effect existed would
+        // otherwise leave it undefined, which reads as switched off.
+        return {
+          ...defaultSettings,
+          ...parsed,
+          effects: { ...defaultSettings.effects, ...parsed.effects },
+        };
       }
     } catch {
       console.warn('Failed to load sound settings');

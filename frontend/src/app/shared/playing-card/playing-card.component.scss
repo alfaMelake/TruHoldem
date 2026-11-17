@@ -3,13 +3,13 @@
 
 :host {
 	--card-width: 3.4rem;
-	--card-radius: calc(var(--card-width) * 0.05);
+	--card-radius: calc(var(--card-width) * 0.06);
 
 	display: block;
 	position: relative;
 	width: var(--card-width);
-	// The deck's own proportions (500 x 726).
-	aspect-ratio: 500 / 726;
+	// The deck's own proportions (1240 x 1748); CARD_ASPECT in the component says the same.
+	aspect-ratio: 1240 / 1748;
 	// Drives every internal measurement; see the `em` units below.
 	font-size: var(--card-width);
 	perspective: 60rem;

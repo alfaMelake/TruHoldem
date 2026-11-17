@@ -28,6 +28,7 @@ describe('AppComponent', () => {
     enabled: overrides.enabled ?? true,
     volume: overrides.volume ?? 0.5,
     effects: overrides.effects ?? {
+      shuffle: true,
       cardDeal: true,
       cardFlip: true,
       chips: true,

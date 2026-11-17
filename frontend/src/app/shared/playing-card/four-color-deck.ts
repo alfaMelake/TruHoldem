@@ -7,8 +7,8 @@ import { CardLike, cardImageSrc } from './playing-card.component';
  * them so a flush draw never hides in two suits of the same colour.
  *
  * The deck only ships red and black, so the two suits are recoloured from those images
- * on a 2D canvas. Pip cards are recoloured all over; on a court card only the corner
- * indices change, since the picture's own reds and blacks belong to its costume.
+ * on a 2D canvas. Every face is ink on white -- the court cards are a letter and a pip,
+ * with no picture -- so each is recoloured all over.
  */
 
 export const FOUR_COLOR_SUITS: Record<string, [number, number, number]> = {
@@ -16,9 +16,7 @@ export const FOUR_COLOR_SUITS: Record<string, [number, number, number]> = {
   CLUBS: [27, 138, 58],
 };
 
-const COURT = new Set(['JACK', 'QUEEN', 'KING', 'J', 'Q', 'K']);
-
-/** The corner index on a court card, as a share of the card: rank and suit pip. */
+/** The corner index of a pictured court card, as a share of the card: rank and suit pip. */
 const CORNER_W = 0.125;
 const CORNER_H = 0.215;
 /** The card's printed border, left alone so a club's edge does not turn green. */
@@ -49,8 +47,7 @@ export function paintFourColor(
   if (!target) return canvas;
 
   const pixels = ctx.getImageData(0, 0, width, height);
-  recolor(pixels.data, width, height, target, String(card.suit).toUpperCase() === 'DIAMONDS',
-    COURT.has(String(card.value).toUpperCase()));
+  recolor(pixels.data, width, height, target, String(card.suit).toUpperCase() === 'DIAMONDS', false);
   ctx.putImageData(pixels, 0, 0);
   return canvas;
 }

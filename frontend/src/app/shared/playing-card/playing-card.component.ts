@@ -41,6 +41,12 @@ const RANK_FILE_NAME: Record<string, string> = {
 
 const CARD_ASSETS = 'assets/cards';
 
+/**
+ * Height over width of a card face: the deck's own proportions, 1240 x 1748. The
+ * stylesheet's `aspect-ratio` says the same and has to be kept in step.
+ */
+export const CARD_ASPECT = 1748 / 1240;
+
 /** Card backs the deck ships with, keyed by the colour stored in Settings. */
 export const CARD_BACKS = [
   { name: 'Blue', color: '#1e3a5f', image: `${CARD_ASSETS}/Back-B.png` },

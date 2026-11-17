@@ -77,16 +77,15 @@
 	     whole table scales as one unit. -->
 	<div class="table-stage">
 		<div class="felt" #felt [class.is-canvas]="canvasLive()">
-			<!-- Cards, chips, the button and the clock, painted and animated on a canvas once it
+			<!-- The deck, cards, chips and the button, painted and animated on a canvas once it
 			     is running. Their DOM below stays in place, transparent: it lays the table out
 			     for the canvas, and is the table for anything that reads the page. -->
-			<app-table-canvas [state]="canvasState()" [turn]="canvasTurn()" [active]="active()"
+			<app-table-canvas [state]="canvasState()" [active]="active()"
 				[animate]="animationsEnabled()" [animateCards]="animateCards()" [animateChips]="animateChips()"
-				[resync]="resync()" (live)="canvasLive.set($event)"></app-table-canvas>
+				[resync]="resync()" (live)="canvasLive.set($event)" (cue)="onTableCue($event)"></app-table-canvas>
 
-			<div class="felt-rim"></div>
-			<div class="felt-surface"></div>
-			<div class="felt-line"></div>
+			<!-- The table itself: rail, trim and cloth, one picture. -->
+			<div class="felt-art" aria-hidden="true"></div>
 
 			<!-- Brand watermark and table caption printed into the cloth. -->
 			<div class="felt-print" aria-hidden="true">
@@ -211,6 +210,16 @@
 				</div>
 
 				<div class="pod" data-cy="player-info">
+					<!-- The turn clock, as Stake draws it: the nameplate fills purple and empties
+					     from the right as the seat's time runs down. Emptied from the server's
+					     clock rather than by a CSS animation, which had no way of starting over
+					     when the action came back round to the same seat and ran at whatever
+					     pace each client happened to think was right. -->
+					<div class="pod-clock" *ngIf="player.id === activeTurnPlayerId()"
+						[class.is-urgent]="(turnProgress() ?? 1) < 0.25"
+						[style.transform]="'scaleX(' + (turnProgress() ?? 1) + ')'"
+						data-cy="turn-indicator"></div>
+
 					<!-- VPIP out of five stars, filled to the fraction. -->
 					<span class="pod-stars" role="img" [attr.aria-label]="starLabel(player)" [title]="starLabel(player)"
 						data-cy="vpip-stars">
@@ -226,17 +235,6 @@
 							+{{ player.pendingTopUp | number }}
 						</span>
 					</span>
-
-					<!-- Drawn only while this seat actually owes the table a decision, and
-					     emptied from the server's clock rather than by a CSS animation,
-					     which both had no way of starting over when the action came back
-					     round to the same seat and ran at whatever pace each client
-					     happened to think was right. -->
-					<div class="turn-timer"
-						*ngIf="player.id === activeTurnPlayerId() && turnProgress() !== null"
-						[class.is-urgent]="(turnProgress() ?? 1) < 0.25"
-						[style.transform]="'scaleX(' + turnProgress() + ')'"
-						data-cy="turn-indicator"></div>
 				</div>
 
 				<!-- The result of the hand, on the seat that won it. -->

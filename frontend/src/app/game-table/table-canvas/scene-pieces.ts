@@ -2,7 +2,7 @@ import { Container, Graphics, PerspectiveMesh, Sprite, Texture } from 'pixi.js';
 import { gsap } from 'gsap';
 
 import { CardLike } from '../../shared/playing-card/playing-card.component';
-import { CHIP, CHIP_FACE_Y, atlasKey, backKey, fourColorKey } from './table-art';
+import { CHIP, CHIP_FACE_Y, SHADOW_CARD, atlasKey, backKey, fourColorKey } from './table-art';
 import { Box, chipColumns } from './table-canvas.model';
 import { Textures } from './scene-textures';
 
@@ -264,10 +264,10 @@ export class CardView extends Container {
   private layoutShadow(): void {
     if (!this.w) return;
     const lift = this.liftValue;
-    // The shadow art is a 100 x 145 card with room round it for the blur.
+    // The shadow art is a card of SHADOW_CARD's size with room round it for the blur.
     const grow = 1 + lift * 0.12;
-    this.shadow.width = this.w * (this.tex.shadow.width / 100) * grow;
-    this.shadow.height = this.h * (this.tex.shadow.height / 145) * grow;
+    this.shadow.width = this.w * (this.tex.shadow.width / SHADOW_CARD.w) * grow;
+    this.shadow.height = this.h * (this.tex.shadow.height / SHADOW_CARD.h) * grow;
     this.shadow.position.set(this.w * 0.02 * (1 + lift * 3), this.h * (0.035 + lift * 0.12));
     this.shadow.alpha = this.ghost ? 0.15 : 0.5 - lift * 0.22;
   }

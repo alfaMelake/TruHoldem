@@ -38,7 +38,7 @@ import { BRAND } from '../shared/brand';
 import { TableChatComponent } from './table-chat/table-chat.component';
 import { TableChatService } from './table-chat/table-chat.service';
 import { TableCanvasComponent } from './table-canvas/table-canvas.component';
-import { SceneSeat, SceneState } from './table-canvas/table-canvas.model';
+import { SceneSeat, SceneState, TableCue } from './table-canvas/table-canvas.model';
 import {
   BuyInDialogComponent,
   BuyInTable,
@@ -81,6 +81,12 @@ const NEXT_HAND_SECONDS = 5;
  * instead of finishing however many seconds late the browser let it run.
  */
 const TURN_TICK_MS = 200;
+
+/**
+ * Seconds within which a turn figure counts as a turn just begun. Only such a figure may
+ * move the clock back up for the seat already on it; see {@link GameTableComponent.drawTurnClock}.
+ */
+const FRESH_TURN_SECONDS = 1.5;
 
 /** A refill is a buy-in, so it has the buy-in's range. */
 const MIN_REFILL_BIG_BLINDS = MIN_BUY_IN_BIG_BLINDS;
@@ -357,6 +363,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly nextHandIn = this._nextHandIn.asReadonly();
 
   private turnTimer: ReturnType<typeof setInterval> | null = null;
+  /** Which turn the clock is showing: the hand and the seat on it. */
+  private turnShown: string | null = null;
   private nextHandTimer: ReturnType<typeof setInterval> | null = null;
 
   /** Card back chosen on the Settings page. */
@@ -456,7 +464,19 @@ export class GameTableComponent implements OnInit, OnDestroy {
       return;
     }
     const elapsed = (Date.now() - anchor.at) / 1000;
-    this.restartTurnTimer(Math.max(0, anchor.remaining - elapsed), anchor.total);
+    let remaining = Math.max(0, anchor.remaining - elapsed);
+
+    // A figure that spent a second or two in transit -- a slow response, a busy server --
+    // says more time is left than the clock already showed, and anchored on arrival it
+    // would push the clock back up. Within one turn the clock only runs down; a figure
+    // with nearly all the time left is the seat's next turn, and starts it over.
+    const turn = `${this.game()?.handNumber}:${this.activeTurnPlayerId()}`;
+    const shown = this._turnProgress();
+    if (turn === this.turnShown && shown !== null && remaining < anchor.total - FRESH_TURN_SECONDS) {
+      remaining = Math.min(remaining, shown * anchor.total);
+    }
+    this.turnShown = turn;
+    this.restartTurnTimer(remaining, anchor.total);
   }
 
   /** True once the server has told us which seat at this table is ours. */
@@ -1327,8 +1347,24 @@ export class GameTableComponent implements OnInit, OnDestroy {
     };
   });
 
-  /** The seat on the clock and how much of it is left, for the ring round its picture. */
-  readonly canvasTurn = computed(() => ({ id: this.activeTurnPlayerId(), progress: this.turnProgress() }));
+  /**
+   * A sound for a moment in the canvas's animation, played as it happens there. Only the
+   * table on screen makes a sound: six tables at once would be a din.
+   */
+  onTableCue(cue: TableCue): void {
+    if (!this.soundEnabled() || !this.active()) return;
+    switch (cue) {
+      case 'shuffle':
+        this.soundService.playShuffle();
+        break;
+      case 'deal':
+        this.soundService.playCardDeal();
+        break;
+      case 'board':
+        this.soundService.playCardFlip();
+        break;
+    }
+  }
 
   private sceneSeat(player: Player, seat: number): SceneSeat {
     const hero = this.isHero(player);
