@@ -454,8 +454,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
   soundVolume = 0.5;
 
   soundEffects: SoundEffect[] = [
-    'shuffle', 'cardDeal', 'cardFlip', 'chips', 'check',
-    'fold', 'allIn', 'win', 'lose', 'turn', 'click'
+    'shuffle', 'cardDeal', 'flop', 'cardFlip', 'chips', 'check', 'call',
+    'raise', 'reraise', 'fold', 'allIn', 'win', 'lose', 'turn', 'click'
   ];
 
   gameSettings: GameSettings = { ...DEFAULT_GAME_SETTINGS };

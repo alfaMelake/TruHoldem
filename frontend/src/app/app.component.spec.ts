@@ -30,9 +30,13 @@ describe('AppComponent', () => {
     effects: overrides.effects ?? {
       shuffle: true,
       cardDeal: true,
+      flop: true,
       cardFlip: true,
       chips: true,
       check: true,
+      call: true,
+      raise: true,
+      reraise: true,
       fold: true,
       allIn: true,
       win: true,

@@ -54,10 +54,12 @@ export interface SceneState {
 
 /**
  * A moment in the table's animation that has a sound: the deck shuffled as a hand starts,
- * each card dealt to a seat, and each card of the board put down. Sent as the animation
- * reaches it, so the sound lands with the card rather than with the update.
+ * each card dealt to a seat, the flop put down, a turn or river card put down (`board`),
+ * and chips moving -- blinds going in, bets swept into the pot, the pot pushed to the
+ * winner. Sent as the animation reaches it, so the sound lands with the card rather than
+ * with the update.
  */
-export type TableCue = 'shuffle' | 'deal' | 'board';
+export type TableCue = 'shuffle' | 'deal' | 'flop' | 'board' | 'chips';
 
 /** A box in canvas pixels: its centre, its unrotated size, and its rotation in radians. */
 export interface Box {

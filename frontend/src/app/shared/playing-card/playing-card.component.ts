@@ -47,7 +47,10 @@ const CARD_ASSETS = 'assets/cards';
  */
 export const CARD_ASPECT = 1748 / 1240;
 
-/** Card backs the deck ships with, keyed by the colour stored in Settings. */
+/**
+ * Card backs, keyed by the colour stored in Settings. The blue one, the default, is
+ * TruHoldem's own; the red is the deck's.
+ */
 export const CARD_BACKS = [
   { name: 'Blue', color: '#1e3a5f', image: `${CARD_ASSETS}/Back-B.png` },
   { name: 'Red', color: '#7f1d1d', image: `${CARD_ASSETS}/Back-R.png` },

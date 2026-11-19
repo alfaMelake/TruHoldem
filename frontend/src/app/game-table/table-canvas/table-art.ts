@@ -103,8 +103,8 @@ function paintCard(
   ctx.fillStyle = '#fff';
   ctx.fillRect(x, y, CARD_W, CARD_H);
   if (back) {
-    // The back art is a shade taller than the faces; cropped to the same shape, as the
-    // DOM card does with object-fit: cover.
+    // A back's art can be a shade taller than the faces (the red one is); cropped to the
+    // same shape, as the DOM card does with object-fit: cover.
     const iw = 'naturalWidth' in image ? image.naturalWidth : image.width;
     const ih = 'naturalHeight' in image ? image.naturalHeight : image.height;
     const scale = Math.max(CARD_W / iw, CARD_H / ih);

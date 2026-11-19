@@ -1360,9 +1360,35 @@ export class GameTableComponent implements OnInit, OnDestroy {
       case 'deal':
         this.soundService.playCardDeal();
         break;
+      case 'flop':
+        this.soundService.playFlop();
+        break;
       case 'board':
         this.soundService.playCardFlip();
         break;
+      case 'chips':
+        this.soundService.playChips();
+        break;
+    }
+  }
+
+  /** The betting round, as `hand:phase`, in which a raise has been made already. */
+  private raisedIn: string | null = null;
+
+  /**
+   * The sound of an action, anyone's, as the table hears of it. A raise over a raise made
+   * earlier in the same betting round is a re-raise; an all-in counts as a raise there.
+   */
+  private playActionSound(update: GameUpdateMessage): void {
+    const action = update.payload?.action?.toUpperCase();
+    if (!action) return;
+    const round = `${update.gameState?.handNumber}:${update.gameState?.phase}`;
+    const reraise = action === 'RAISE' && this.raisedIn === round;
+    if (action === 'RAISE' || action === 'ALL_IN') this.raisedIn = round;
+    // Only the table on screen makes a sound: six tables at once would be a din. Events
+    // caught up on after a dropped connection are long over, and a burst of them is noise.
+    if (this.soundEnabled() && this.active() && !update.replayed) {
+      this.soundService.playActionSound(action, reraise);
     }
   }
 
@@ -1898,6 +1924,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
         } else {
           this.store.loadTable(tableId);
         }
+        if (update.type === 'PLAYER_ACTION') {
+          this.playActionSound(update);
+        }
       });
 
     // Our own view, which nobody else receives. This is where our two cards arrive, so
@@ -1912,19 +1941,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
   }
 
   private setupSideEffects(): void {
-
-    this.store.lastAction$.pipe(
-      takeUntil(this.destroy$),
-      filter(action => action !== null),
-      tap(action => {
-        // Only the table on screen makes a sound: six tables at once would be a din.
-        if (this.soundEnabled() && this.active() && action) {
-          this.soundService.playActionSound(action.type);
-        }
-      })
-    ).subscribe();
-
-    
     // Only a hand seen ending on this page gets the sound and the chips. Opening a table
     // whose hand is already over just shows the countdown to the next one.
     this.store.game$.pipe(

@@ -39,6 +39,8 @@ export interface GameUpdateMessage {
   gameState: Game | null;
   game?: Game | null;
   action?: PlayerActionMessage | null;
+  /** On a PLAYER_ACTION, who did what. */
+  payload?: PlayerActionMessage | null;
   message: string;
   timestamp?: number;
   /** The table's own count of its broadcasts, one up each time. */
@@ -48,6 +50,8 @@ export interface GameUpdateMessage {
    * counting again from one -- a restart -- so a low number then is news, not a replay.
    */
   sequenceEpoch?: string | null;
+  /** Missed while the connection was down, and caught up on after it came back. */
+  replayed?: boolean;
 }
 
 export interface PlayerActionMessage {
@@ -697,7 +701,7 @@ export class WebSocketService {
         
         const tableId = snapshot.game?.id;
         for (const event of snapshot.missedEvents) {
-          this.gameUpdatesSubject.next({ ...event, tableId: event.tableId ?? tableId });
+          this.gameUpdatesSubject.next({ ...event, tableId: event.tableId ?? tableId, replayed: true });
         }
         
         

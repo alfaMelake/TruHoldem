@@ -4,9 +4,13 @@ import { BehaviorSubject } from 'rxjs';
 export type SoundEffect =
   | 'shuffle'
   | 'cardDeal'
+  | 'flop'
   | 'cardFlip'
   | 'chips'
   | 'check'
+  | 'call'
+  | 'raise'
+  | 'reraise'
   | 'fold'
   | 'allIn'
   | 'win'
@@ -50,7 +54,8 @@ export class SoundService {
   public settings$ = this.settingsSubject.asObservable();
 
 
-  // Sound files from Kenney.nl (CC0 licensed)
+  // The table's own sounds -- the deal, the board, chips and every action -- are .mp3
+  // clips cut from recordings of a live table. The rest are from Kenney.nl (CC0):
   // Casino Audio: https://kenney.nl/assets/casino-audio
   // Digital Audio: https://kenney.nl/assets/digital-audio
   //
@@ -59,16 +64,23 @@ export class SoundService {
   private readonly soundUrls: Record<SoundEffect, string | string[]> = {
     shuffle: '/assets/sounds/card-shuffle.ogg',
     cardDeal: [
-      '/assets/sounds/card-deal.ogg',
-      '/assets/sounds/card-deal-2.ogg',
-      '/assets/sounds/card-deal-3.ogg',
-      '/assets/sounds/card-deal-4.ogg',
+      '/assets/sounds/card-deal-1.mp3',
+      '/assets/sounds/card-deal-2.mp3',
+      '/assets/sounds/card-deal-3.mp3',
+      '/assets/sounds/card-deal-4.mp3',
+      '/assets/sounds/card-deal-5.mp3',
     ],
-    cardFlip: '/assets/sounds/card-flip.ogg',
-    chips: '/assets/sounds/chips.ogg',
-    check: '/assets/sounds/check.ogg',
-    fold: '/assets/sounds/fold.ogg',
-    allIn: '/assets/sounds/all-in.ogg',
+    flop: '/assets/sounds/flop.mp3',
+    // A turn or a river card.
+    cardFlip: '/assets/sounds/turn-river.mp3',
+    // Blinds going in, bets swept into the pot, the pot pushed to the winner.
+    chips: '/assets/sounds/chips.mp3',
+    check: '/assets/sounds/check.mp3',
+    call: '/assets/sounds/call.mp3',
+    raise: '/assets/sounds/raise.mp3',
+    reraise: '/assets/sounds/reraise.mp3',
+    fold: '/assets/sounds/fold.mp3',
+    allIn: '/assets/sounds/all-in.mp3',
     win: '/assets/sounds/win.ogg',
     lose: '/assets/sounds/lose.ogg',
     turn: '/assets/sounds/turn.ogg',
@@ -152,6 +164,10 @@ export class SoundService {
         duration = 0.05;
         frequency = 800;
         break;
+      case 'flop':
+        duration = 0.15;
+        frequency = 600;
+        break;
       case 'cardFlip':
         duration = 0.08;
         frequency = 600;
@@ -163,6 +179,15 @@ export class SoundService {
       case 'check':
         duration = 0.05;
         frequency = 500;
+        break;
+      case 'call':
+        duration = 0.1;
+        frequency = 1100;
+        break;
+      case 'raise':
+      case 'reraise':
+        duration = 0.15;
+        frequency = 1300;
         break;
       case 'fold':
         duration = 0.1;
@@ -266,6 +291,9 @@ export class SoundService {
   playCardDeal(): void {
     this.play('cardDeal');
   }
+  playFlop(): void {
+    this.play('flop');
+  }
   playCardFlip(): void {
     this.play('cardFlip');
   }
@@ -304,12 +332,16 @@ export class SoundService {
   playLoseSound(): void {
     this.playLose();
   }
-  playActionSound(actionType: string): void {
-    this.playForAction(actionType);
+  playActionSound(actionType: string, reraise = false): void {
+    this.playForAction(actionType, reraise);
   }
 
 
-  playForAction(action: string): void {
+  /**
+   * The sound of a player's action. A bet opening the betting sounds like a raise;
+   * `reraise` is for a raise over a raise already made in the same round.
+   */
+  playForAction(action: string, reraise = false): void {
     switch (action.toUpperCase()) {
       case 'FOLD':
         this.playFold();
@@ -318,13 +350,13 @@ export class SoundService {
         this.playCheck();
         break;
       case 'CALL':
-        this.playChips();
+        this.play('call');
         break;
       case 'BET':
-        this.playChips();
+        this.play('raise');
         break;
       case 'RAISE':
-        this.playChips();
+        this.play(reraise ? 'reraise' : 'raise');
         break;
       case 'ALL_IN':
         this.playAllIn();
@@ -378,9 +410,13 @@ export class SoundService {
       effects: {
         shuffle: true,
         cardDeal: true,
+        flop: true,
         cardFlip: true,
         chips: true,
         check: true,
+        call: true,
+        raise: true,
+        reraise: true,
         fold: true,
         allIn: true,
         win: true,

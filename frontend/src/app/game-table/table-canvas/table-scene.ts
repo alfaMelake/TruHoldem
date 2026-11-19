@@ -226,7 +226,7 @@ export class TableScene {
 
     // A board still coming out holds back anything that would give the result away.
     const revealed = this.syncBoard(state, anchors, cards, newHand);
-    const swept = this.syncBets(state, anchors, chips);
+    const swept = this.syncBets(state, anchors, chips, newHand);
     // The winning cards light up as the pot lands, not before.
     const landed = this.syncPot(state, anchors, chips, swept, won ? prev : null, revealed);
     const dealt = this.syncHands(state, anchors, cards, newHand, landed ?? revealed);
@@ -381,8 +381,9 @@ export class TableScene {
    *
    * @returns whether any were swept
    */
-  private syncBets(state: SceneState, anchors: SceneAnchors, anim: boolean): boolean {
+  private syncBets(state: SceneState, anchors: SceneAnchors, anim: boolean, newHand: boolean): boolean {
     let swept = false;
+    let blinds = false;
     const live = new Set<string>();
     const pot = this.pilePoint(anchors);
 
@@ -406,6 +407,7 @@ export class TableScene {
         this.bets.set(seat.id, stack);
         if (anim) {
           // Thrown in from the seat.
+          blinds ||= newHand;
           stack.position.set(at.avatar.x, at.avatar.y);
           stack.alpha = 0;
           stack.scale.set(0.7);
@@ -449,6 +451,8 @@ export class TableScene {
         done();
       }
     }
+    // A bet has a sound of its own, played with the action; the blinds and the sweep do not.
+    if (blinds || swept) this.cue('chips');
     return swept;
   }
 
@@ -540,6 +544,7 @@ export class TableScene {
     const from = { x: this.pile.x, y: this.pile.y };
     this.pile.setAmount(0, chipW);
     const share = Math.floor(total / winners.length);
+    this.cue('chips');
 
     winners.forEach((seat, i) => {
       const avatar = anchors.seats.get(seat.id)?.avatar;
@@ -725,7 +730,7 @@ export class TableScene {
           .to(view, { lift: 0, duration: 0.25 }, slide));
         view.flipTo(view.card, true, delay + 0.4 + k * FLOP_STAGGER, FLIP);
       });
-      this.later(delay, () => this.cue('board'));
+      this.later(delay, () => this.cue('flop'));
       delay += 0.4 + (flop.length - 1) * FLOP_STAGGER + FLIP;
     }
 

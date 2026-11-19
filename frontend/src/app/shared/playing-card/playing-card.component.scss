@@ -86,8 +86,8 @@
 	transform: rotateY(180deg);
 	background: #fff;
 
-	// The back art is a shade taller than the faces; cropping it keeps the two the
-	// same shape when one flips into the other.
+	// A back's art can be a shade taller than the faces (the red one is); cropping it
+	// keeps the two the same shape when one flips into the other.
 	.card-art {
 		object-fit: cover;
 	}
