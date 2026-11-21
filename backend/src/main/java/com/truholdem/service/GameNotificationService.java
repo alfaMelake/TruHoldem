@@ -205,6 +205,16 @@ public class GameNotificationService {
         messagingTemplate.convertAndSendToUser(username, destination, payload);
     }
 
+    /**
+     * An emote or a throwable, to everyone watching the table, spectators included. It goes
+     * out on a topic of its own rather than the game feed: it is not part of the hand, and
+     * the game feed is numbered, so an extra message there would read as one gone missing.
+     */
+    public void broadcastReaction(UUID tableId, Object reaction) {
+        if (tableId == null) return;
+        messagingTemplate.convertAndSend("/topic/game/" + tableId + "/reactions", reaction);
+    }
+
     public void broadcastError(UUID gameId, String errorMessage) {
         if (gameId == null) return;
 

@@ -285,6 +285,29 @@ export class SoundService {
   }
 
 
+  /**
+   * Plays a sound made on the spot rather than recorded: a throwable's whoosh and splat.
+   * `build` connects what it makes to `out`, which carries the volume, and schedules it
+   * from `at` on the context's clock.
+   */
+  playSynth(build: (ctx: AudioContext, out: AudioNode, at: number) => void, gain = 1): void {
+    const settings = this.settingsSubject.value;
+    if (!settings.enabled) return;
+    if (!this.audioContext) {
+      void this.initialize();
+      return;
+    }
+    try {
+      if (this.audioContext.state === 'suspended') void this.audioContext.resume();
+      const out = this.audioContext.createGain();
+      out.gain.value = settings.volume * gain;
+      out.connect(this.audioContext.destination);
+      build(this.audioContext, out, this.audioContext.currentTime);
+    } catch (error) {
+      console.warn('Failed to play a sound', error);
+    }
+  }
+
   playShuffle(): void {
     this.play('shuffle');
   }

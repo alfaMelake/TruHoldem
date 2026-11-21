@@ -113,6 +113,15 @@ import {
           <span class="setting-hint">Keep your own hole cards face down on screen, for streaming</span>
         </div>
 
+        <div class="setting-item" data-cy="reactions-item">
+          <label class="toggle-label">
+            <span>Emotes &amp; Throwables</span>
+            <input type="checkbox" [(ngModel)]="gameSettings.showReactions" (change)="saveSettings()" data-cy="reactions-toggle">
+            <span class="toggle-slider"></span>
+          </label>
+          <span class="setting-hint">Play other players' emotes, throwables and chat bubbles on the table</span>
+        </div>
+
         <div class="setting-item" data-cy="table-color-item" role="group" aria-labelledby="table-color-label">
           <span id="table-color-label" class="setting-label">Table Color</span>
           <div class="color-options" data-cy="table-color-options">

@@ -207,7 +207,16 @@
 					<div class="action-badge" *ngIf="getPlayerStatus(player) as status" data-cy="player-status">
 						{{ status }}
 					</div>
+
+					<!-- How the player feels, over their picture for a few seconds. -->
+					<img class="seat-emote" *ngFor="let emote of emoteFor(player); trackBy: trackByKey"
+						[src]="emote.src" alt="" draggable="false" data-cy="seat-emote" [attr.data-emote]="emote.item" />
 				</div>
+
+				<!-- The last thing they said in chat, over their seat until it times out or they
+				     say something else. -->
+				<div class="chat-bubble" *ngFor="let bubble of bubbleFor(player); trackBy: trackByKey"
+					[style.--life]="bubble.ms + 'ms'" aria-hidden="true" data-cy="chat-bubble">{{ bubble.text }}</div>
 
 				<div class="pod" data-cy="player-info">
 					<!-- The turn clock, as Stake draws it: the nameplate fills purple and empties
@@ -275,6 +284,9 @@
 			</ng-container>
 
 			<!-- The pot being pushed: chips sliding from the middle to each winner. -->
+			<!-- Throwables in the air, over everything on the felt. -->
+			<app-table-fx [active]="active()" [sound]="soundEnabled()"></app-table-fx>
+
 			<div class="flying-chip" *ngFor="let chip of flyingChips(); trackBy: trackByChip"
 				[style.left.px]="chip.x" [style.top.px]="chip.y"
 				[style.--dx]="chip.dx + 'px'" [style.--dy]="chip.dy + 'px'"
@@ -297,16 +309,43 @@
 	<div class="action-dock">
 
 		<div class="dock-tools">
-			<!-- Opens the table chat; a badge counts what arrived while it was shut. -->
-			<button type="button" class="tool-btn" [class.is-on]="chat.isOpen()" (click)="chat.toggle()"
-				[attr.aria-expanded]="chat.isOpen()" title="Table chat"
-				[attr.aria-label]="chat.unread() ? 'Table chat, ' + chat.unread() + ' unread' : 'Table chat'"
-				data-cy="chat-btn">
-				<app-icon name="chat" [size]="16" />
-				<span class="tool-badge numeric" *ngIf="chat.unread() > 0" data-cy="chat-unread">
-					{{ chat.unread() > 9 ? '9+' : chat.unread() }}
-				</span>
-			</button>
+			<!-- Chat and emotes, side by side. -->
+			<div class="dock-left">
+				<!-- Opens the table chat; a badge counts what arrived while it was shut. -->
+				<button type="button" class="tool-btn" [class.is-on]="chat.isOpen()" (click)="chat.toggle()"
+					[attr.aria-expanded]="chat.isOpen()" title="Table chat"
+					[attr.aria-label]="chat.unread() ? 'Table chat, ' + chat.unread() + ' unread' : 'Table chat'"
+					data-cy="chat-btn">
+					<app-icon name="chat" [size]="16" />
+					<span class="tool-badge numeric" *ngIf="chat.unread() > 0" data-cy="chat-unread">
+						{{ chat.unread() > 9 ? '9+' : chat.unread() }}
+					</span>
+				</button>
+
+				<!-- Emotes, shown on the viewer's own seat. Throwables are thrown from a player's
+				     profile card, opened by tapping their picture. -->
+				<div class="emote-menu">
+					<button type="button" class="tool-btn" [class.is-on]="emoteTrayOpen()" (click)="toggleEmoteTray()"
+						[disabled]="!reactions.canSend()" [attr.aria-expanded]="emoteTrayOpen()" aria-haspopup="menu"
+						title="Emotes" aria-label="Emotes" data-cy="emote-btn">
+						<app-icon name="smile" [size]="16" />
+					</button>
+
+					<div class="emote-tray" *ngIf="emoteTrayOpen()" role="menu" aria-label="Emotes" data-cy="emote-tray">
+						<div class="emote-grid">
+							<button type="button" class="emote-option" role="menuitem" *ngFor="let emote of emotes"
+								[disabled]="reactions.cooling()" (click)="sendEmote(emote.id)"
+								[title]="emote.label" [attr.aria-label]="emote.label" [attr.data-cy]="'emote-' + emote.id">
+								<img [src]="emote.still" alt="" draggable="false" />
+							</button>
+						</div>
+						<p class="emote-hint">Tap a player's picture to throw something at them.</p>
+					</div>
+					<div class="reaction-notice" *ngIf="reactions.notice() as notice" role="status" data-cy="reaction-notice">
+						{{ notice }}
+					</div>
+				</div>
+			</div>
 
 			<!-- What the viewer is holding, named in full. Worked out in the browser:
 			     the server never narrates a live hand to anybody. Its line is kept even
@@ -654,6 +693,19 @@
 				<span class="coin" aria-hidden="true"></span>
 				<span class="numeric">{{ seat.chips | number }}</span>
 				<span class="profile-state" *ngIf="seat.away">· Sitting out</span>
+			</div>
+
+			<!-- Something to throw at them, from a seat at the table. -->
+			<div class="profile-throw" *ngIf="canThrowAt(seat)" data-cy="throwables">
+				<span class="profile-throw-label">Throw at {{ seat.name }}</span>
+				<div class="throw-grid">
+					<button type="button" class="throw-option" *ngFor="let item of throwables"
+						[disabled]="reactions.cooling()" (click)="throwAt(seat, item.id)"
+						[title]="item.label" [attr.aria-label]="'Throw ' + item.label + ' at ' + seat.name"
+						[attr.data-cy]="'throw-' + item.id">
+						<img [src]="item.still" alt="" draggable="false" />
+					</button>
+				</div>
 			</div>
 
 			<dl class="profile-stats" *ngIf="profileStats() as stats; else noStats">

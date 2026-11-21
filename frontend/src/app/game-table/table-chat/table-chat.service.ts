@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Subject, Subscription } from 'rxjs';
 import { StompSubscription } from '@stomp/stompjs';
 
 import { environment } from '../../../environments/environment';
@@ -42,6 +42,12 @@ export interface ChatMessage {
   sentAt: string;
   status: 'sent' | 'pending' | 'failed';
   error?: string;
+}
+
+/** A line somebody at the table has just said, for the bubble over their seat. */
+export interface SpokenLine {
+  playerId: string;
+  text: string;
 }
 
 /**
@@ -89,6 +95,13 @@ export class TableChatService implements OnDestroy {
   readonly loadingOlder = signal(false);
 
   readonly hasMessages = computed(() => this._messages().length > 0);
+
+  /**
+   * Each message as it is said: our own the moment it is sent, everybody else's as it
+   * arrives live. History is not news and is not repeated here.
+   */
+  private readonly _spoken = new Subject<SpokenLine>();
+  readonly spoken$ = this._spoken.asObservable();
 
   /** Joins a table's chat, leaving any other first. */
   start(tableId: string): void {
@@ -196,6 +209,8 @@ export class TableChatService implements OnDestroy {
       sentAt: new Date().toISOString(),
       status: 'pending',
     }]);
+    const me = this.viewerPlayerId();
+    if (me) this._spoken.next({ playerId: me, text: content });
     this.post(tableId, content, clientId);
     return true;
   }
@@ -241,7 +256,12 @@ export class TableChatService implements OnDestroy {
     this.feed = this.websocket.subscribeToDestination(`/user/queue/chat/${tableId}`, body => {
       try {
         const message = JSON.parse(body) as ChatMessageDto;
-        if (message.tableId === tableId) this.merge([message], true);
+        if (message.tableId !== tableId) return;
+        // Our own sends from this page replace their pending copy and are not news here;
+        // one sent from another device of ours is.
+        for (const said of this.merge([message], true)) {
+          this._spoken.next({ playerId: said.senderPlayerId, text: said.content });
+        }
       } catch {
         // Not a chat message; nothing to show.
       }
@@ -293,10 +313,13 @@ export class TableChatService implements OnDestroy {
    * Adds server messages, once each, in time order. A message we sent replaces its
    * pending copy. `live` marks messages that are news, which count as unread while the
    * panel is shut -- unless they are our own.
+   *
+   * @returns the messages that were new, not counting our own sends coming back
    */
-  private merge(incoming: ChatMessageDto[], live: boolean): void {
-    if (incoming.length === 0) return;
+  private merge(incoming: ChatMessageDto[], live: boolean): ChatMessageDto[] {
+    if (incoming.length === 0) return [];
     let added = 0;
+    const fresh: ChatMessageDto[] = [];
 
     this._messages.update(current => {
       const list = [...current];
@@ -317,6 +340,7 @@ export class TableChatService implements OnDestroy {
           continue;
         }
         list.push(message);
+        fresh.push(dto);
         if (live && dto.senderPlayerId !== this.viewerPlayerId()) added++;
       }
       // Stored messages in server time order; anything still pending stays at the end.
@@ -327,6 +351,7 @@ export class TableChatService implements OnDestroy {
     if (added > 0 && !this.isOpen()) {
       this.unread.update(n => n + added);
     }
+    return fresh;
   }
 
   private updateByClientId(clientId: string, change: (m: ChatMessage) => ChatMessage): void {

@@ -6,7 +6,7 @@ import { CHIP_DENOMINATIONS } from './table-canvas.model';
  * The canvas table's artwork, painted once per page with the 2D canvas API.
  *
  * Cards come from the same deck images the DOM cards use, scaled down into one atlas:
- * the source images are 400 px wide, and a few dozen of those uploaded at full size
+ * the source images are 500 px wide, and a few dozen of those uploaded at full size
  * would spend tens of megabytes of video memory on cards drawn sixty pixels wide.
  * Chips, the dealer button and the soft shapes are drawn from scratch.
  */

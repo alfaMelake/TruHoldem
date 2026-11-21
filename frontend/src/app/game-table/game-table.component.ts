@@ -38,6 +38,9 @@ import { BRAND } from '../shared/brand';
 import { TableChatComponent } from './table-chat/table-chat.component';
 import { TableChatService } from './table-chat/table-chat.service';
 import { TableCanvasComponent } from './table-canvas/table-canvas.component';
+import { TableFxComponent } from './table-reactions/table-fx.component';
+import { TableReactionsService } from './table-reactions/table-reactions.service';
+import { EMOTES, EmoteId, THROWABLES, ThrowableId, stillSrc } from './table-reactions/reactions';
 import { SceneSeat, SceneState, TableCue } from './table-canvas/table-canvas.model';
 import {
   BuyInDialogComponent,
@@ -178,9 +181,9 @@ interface FlyingChip {
   styleUrls: ['./game-table.component.scss'],
   imports: [
     NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent, TableChatComponent, BuyInDialogComponent,
-    TableCanvasComponent, ChipsPipe,
+    TableCanvasComponent, TableFxComponent, ChipsPipe,
   ],
-  providers: [GameStore, TableChatService],
+  providers: [GameStore, TableChatService, TableReactionsService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(document:keydown.escape)': 'closePopups()',
@@ -208,11 +211,17 @@ export class GameTableComponent implements OnInit, OnDestroy {
   /** This table's chat room, which lives and dies with the page. */
   protected readonly chat = inject(TableChatService);
 
+  /** Emotes, throwables and the chat bubbles over the seats. */
+  protected readonly reactions = inject(TableReactionsService);
+
   /** The chat tells our own messages apart by our seat. */
   private readonly chatViewer = effect(() => {
     // Undefined until the table has loaded and said whether the viewer holds a seat.
     const id = this.game() ? this.humanPlayer()?.id ?? null : undefined;
-    untracked(() => this.chat.setViewer(id));
+    untracked(() => {
+      this.chat.setViewer(id);
+      this.reactions.viewerPlayerId.set(id ?? null);
+    });
   });
 
   /** The felt; seat and pot positions for the chip animation are measured inside it. */
@@ -832,6 +841,49 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   closeProfile(): void {
     this.profilePlayer.set(null);
+  }
+
+  // ------------------------------------------------------------- reactions --
+
+  readonly emotes = EMOTES.map(emote => ({ ...emote, still: stillSrc(emote.id) }));
+  readonly throwables = THROWABLES.map(item => ({ ...item, still: stillSrc(item.id) }));
+
+  /** The tray of emotes, opened from the dock. */
+  readonly emoteTrayOpen = signal(false);
+
+  toggleEmoteTray(): void {
+    this.emoteTrayOpen.update(open => !open);
+  }
+
+  sendEmote(id: EmoteId): void {
+    this.reactions.emote(id);
+    this.emoteTrayOpen.set(false);
+  }
+
+  /** Something can be thrown at a seat by a seated viewer, at anybody but themselves. */
+  canThrowAt(player: Player): boolean {
+    return !!this.humanPlayer() && !this.isHero(player);
+  }
+
+  /** Throws from the profile card, which closes so the throw can be seen landing. */
+  throwAt(player: Player, id: ThrowableId): void {
+    this.reactions.throwAt(player.id, id);
+    this.closeProfile();
+  }
+
+  /** What a seat is saying, as a list of one so a new line replays the pop-in. */
+  bubbleFor(player: Player) {
+    const bubble = this.reactions.bubbles().get(player.id);
+    return bubble ? [bubble] : [];
+  }
+
+  emoteFor(player: Player) {
+    const emote = this.reactions.emotes().get(player.id);
+    return emote ? [emote] : [];
+  }
+
+  trackByKey(_: number, item: { key: number }): number {
+    return item.key;
   }
 
   /** The open profile's seat as it is now, so its stack stays current while open. */
@@ -1486,6 +1538,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
     if (this.playerMenuOpen() && !target?.closest('.player-menu')) {
       this.closePlayerMenu();
     }
+    if (this.emoteTrayOpen() && !target?.closest('.emote-menu')) {
+      this.emoteTrayOpen.set(false);
+    }
     // A tap anywhere outside the keypad and its amount field puts the keypad away.
     if (this.keypadOpen() && !target?.closest('.bet-entry')) {
       this.closeKeypad();
@@ -1497,6 +1552,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.closeProfile();
     this.closeTableMenu();
     this.closePlayerMenu();
+    this.emoteTrayOpen.set(false);
     this.closeKeypad();
     this.chat.close();
     this.closeBuyIn();
@@ -1809,6 +1865,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
     this.store.setTableId(this.currentTableId);
     this.chat.start(this.currentTableId);
+    this.reactions.start(this.currentTableId);
     this.store.loadTable(this.currentTableId);
     this.connectToTable(this.currentTableId);
     this.reportPresence(this.currentTableId);

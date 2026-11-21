@@ -19,6 +19,8 @@ export interface GameSettings {
   stackInBigBlinds: boolean;
   /** Your own hole cards drawn face down, for streaming the table. */
   streamMode: boolean;
+  /** Emotes and throwables played on the table, and chat shown over the seats. */
+  showReactions: boolean;
 
   autoMuck: boolean;
   showPotOdds: boolean;
@@ -33,6 +35,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   fourColorDeck: false,
   stackInBigBlinds: false,
   streamMode: false,
+  showReactions: true,
   autoMuck: true,
   showPotOdds: true,
   confirmActions: true,
@@ -53,6 +56,7 @@ export class GameSettingsService {
   readonly fourColorDeck = computed(() => this._settings().fourColorDeck);
   readonly stackInBigBlinds = computed(() => this._settings().stackInBigBlinds);
   readonly streamMode = computed(() => this._settings().streamMode);
+  readonly showReactions = computed(() => this._settings().showReactions);
   readonly autoMuck = computed(() => this._settings().autoMuck);
   readonly showPotOdds = computed(() => this._settings().showPotOdds);
   readonly confirmActions = computed(() => this._settings().confirmActions);
