@@ -20,6 +20,7 @@ import { Subject, takeUntil, filter, tap, interval, startWith, switchMap, catchE
 
 import { Card } from '../model/card';
 import { Game } from '../model/game';
+import { labelBestHand } from '../model/hand-strength';
 import { Player } from '../model/player';
 import { ErrorHandlerService } from '../services/error-handler.service';
 import { GameSettingsService } from '../services/game-settings.service';
@@ -73,6 +74,9 @@ const WAITING_RESYNC_MS = 4_000;
  * than sit on a negative number if the two ever disagree.
  */
 const NEXT_HAND_SECONDS = 5;
+
+/** The colours a seat without a picture is drawn in. */
+const AVATAR_TINTS = ['#a3591d', '#5b2b78', '#8c2c57', '#1f6b57', '#2a5a8f', '#87382a', '#4c6728', '#43508c'];
 
 /**
  * How often the turn bar is redrawn between server updates.
@@ -292,7 +296,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly phaseDisplayName = computed(() => this.vm().phaseDisplayName);
   readonly isGameFinished = computed(() => this.vm().isGameFinished);
   readonly winnerName = computed(() => this.vm().winnerName);
-  readonly winningHandDescription = computed(() => this.vm().winningHandDescription);
   readonly lastAction = computed(() => this.vm().lastAction);
   readonly minRaiseAmount = computed(() => this.vm().minRaiseAmount);
   readonly maxRaiseAmount = computed(() => this.vm().maxRaiseAmount);
@@ -807,6 +810,13 @@ export class GameTableComponent implements OnInit, OnDestroy {
   /** The seat's picture, or null to draw its initial instead. */
   avatarSrc(player: Player): string | null {
     return player.avatarUrl && !this.brokenAvatars().has(player.id) ? player.avatarUrl : null;
+  }
+
+  /** The colour behind a seat's initial: one of a few, and always the same for a name. */
+  avatarTint(player: Player): string {
+    let hash = 0;
+    for (const letter of player.name) hash = (hash * 31 + (letter.codePointAt(0) ?? 0)) | 0;
+    return AVATAR_TINTS[Math.abs(hash) % AVATAR_TINTS.length];
   }
 
   /** Seats whose picture failed to load, which fall back to their initial. */
@@ -2362,6 +2372,51 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   getPlayerStatus(player: Player): string {
     return this.store.getPlayerStatus(player);
+  }
+
+  /** The tag over a seat's picture. Being all in is said where the stack was instead. */
+  seatTag(player: Player): string {
+    const status = this.getPlayerStatus(player);
+    if (status === 'Folded') return 'Fold';
+    return status === 'All-In' ? '' : status;
+  }
+
+  /** In for everything: there is no stack to show. */
+  isAllInForAll(player: Player): boolean {
+    return player.isAllIn && !player.folded && !player.sittingOut && (player.chips ?? 0) <= 0;
+  }
+
+  /**
+   * What each player still in the hand holds, for the box under their nameplate, once the
+   * hands are face up: from the moment an all-in has left nothing more to bet, card by card
+   * as the board is run out, and at a showdown.
+   *
+   * <p>Only ever from cards this browser has been given. At a showdown the server turns over
+   * the winners', so a hand that lost without being shown has no box, except its own
+   * player's on their own screen.
+   */
+  readonly handLabels = computed<ReadonlyMap<string, string>>(() => {
+    const labels = new Map<string, string>();
+    const contenders = this.sortedPlayers().filter(p => !p.folded && !p.sittingOut);
+    if (contenders.length < 2) return labels;
+
+    const faceUp = this.runningOut() || contenders.every(p => p.revealed);
+    if (!faceUp && !this.isGameFinished()) return labels;
+
+    for (const player of contenders) {
+      const hand = player.hand ?? [];
+      const whole = hand.length >= Math.max(2, player.cardCount ?? 2);
+      const hidden = this.isHero(player) && this.hideOwnCards() && !player.revealed;
+      const label = whole && !hidden ? labelBestHand(hand, this.communityCards()) : null;
+      if (label) labels.set(player.id, label);
+    }
+    return labels;
+  });
+
+  /** A list of the one label, so a hand that improves is drawn as a new box. */
+  handLabelOf(player: Player): string[] {
+    const label = this.handLabels().get(player.id);
+    return label ? [label] : [];
   }
 
   trackBySeat(index: number, slot: SeatSlot): string {

@@ -76,9 +76,11 @@ All Angular components have been updated with comprehensive `data-cy` attributes
 | `data-cy=player-info` | div | Player info |
 | `data-cy=player-name` | div | Player name |
 | `data-cy=turn-indicator` | span | Turn indicator |
-| `data-cy=player-chips` | div | Player chips |
+| `data-cy=player-chips` | span | Player chips, as plain digits |
+| `data-cy=player-all-in` | span | "All-In", in place of a stack with nothing left in it |
 | `data-cy=player-bet` | div | Player bet |
-| `data-cy=player-status` | div | Player status |
+| `data-cy=player-status` | div | Why a seat is out of the hand, e.g. "Fold", over its picture |
+| `data-cy=hand-label` | div | What a face-up hand comes to so far, under its nameplate |
 | `data-cy=community-cards` | div | Community cards section |
 | `data-cy=community-cards-container` | div | Cards container |
 | `data-cy=community-card` | div | Individual community card |
@@ -116,9 +118,8 @@ table, so the badge sits next to the cards and the stack it is talking about.
 
 | Selector | Element | Description |
 |----------|---------|-------------|
-| `data-cy=win-badge` | div | Result badge on the winning seat |
-| `data-cy=win-amount` | span | Amount won (single-winner pots only) |
-| `data-cy=win-hand` | span | What the pot was won with |
+| `data-cy=win-badge` | div | Tag over the winner's cards (single-winner pots only) |
+| `data-cy=win-amount` | span | Amount won |
 
 ---
 

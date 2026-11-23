@@ -169,6 +169,7 @@
 				<!-- The avatar sits on the rail; hole cards and the last action are pinned to it. -->
 				<div class="avatar-wrap">
 					<button type="button" class="avatar" (click)="openProfile(player)"
+						[style.--tint]="avatarTint(player)"
 						[attr.aria-label]="'View profile of ' + player.name" data-cy="seat-avatar">
 						<img *ngIf="avatarSrc(player) as src; else initial" class="avatar-img" [src]="src" alt=""
 							(error)="avatarFailed(player)" draggable="false" />
@@ -205,8 +206,11 @@
 						</ng-template>
 					</div>
 
-					<div class="action-badge" *ngIf="getPlayerStatus(player) as status" data-cy="player-status">
-						{{ status }}
+					<div class="action-badge" *ngIf="seatTag(player) as tag" data-cy="player-status">{{ tag }}</div>
+
+					<!-- What the hand won them, over the cards that won it. -->
+					<div class="win-badge" *ngIf="showsWinAmount(player)" data-cy="win-badge">
+						<span class="win-amount" data-cy="win-amount">+{{ winningAmount() | chips: chipUnit() }}</span>
 					</div>
 
 					<!-- How the player feels, over their picture for a few seconds. -->
@@ -230,15 +234,17 @@
 						[style.transform]="'scaleX(' + (turnProgress() ?? 1) + ')'"
 						data-cy="turn-indicator"></div>
 
+					<span class="pod-name" data-cy="player-name">{{ player.name }}</span>
 					<!-- VPIP out of five stars, filled to the fraction. -->
 					<span class="pod-stars" role="img" [attr.aria-label]="starLabel(player)" [title]="starLabel(player)"
 						data-cy="vpip-stars">
 						<span class="star" *ngFor="let fill of starFills()[player.name]" [style.--fill]="fill"></span>
 					</span>
-					<span class="pod-name" data-cy="player-name">{{ player.name }}</span>
 					<span class="pod-chips">
-						<span class="coin" aria-hidden="true"></span>
-						<span class="numeric" data-cy="player-chips">{{ player.chips | chips: chipUnit() }}</span>
+						<span *ngIf="isAllInForAll(player); else stack" data-cy="player-all-in">All-In</span>
+						<ng-template #stack>
+							<span data-cy="player-chips">{{ player.chips | chips: chipUnit() : false }}</span>
+						</ng-template>
 						<!-- Chips added mid-hand, joining the stack when it ends. -->
 						<span class="pod-pending numeric" *ngIf="(player.pendingTopUp ?? 0) > 0"
 							[title]="'+' + player.pendingTopUp + ' after this hand'" data-cy="pending-top-up">
@@ -247,15 +253,8 @@
 					</span>
 				</div>
 
-				<!-- The result of the hand, on the seat that won it. -->
-				<div class="win-badge" *ngIf="isWinner(player)" data-cy="win-badge">
-					<span class="win-amount numeric" *ngIf="showsWinAmount(player)" data-cy="win-amount">
-						+{{ winningAmount() | chips: chipUnit() }}
-					</span>
-					<span class="win-hand" *ngIf="winningHandDescription()" data-cy="win-hand">
-						{{ winningHandDescription() }}
-					</span>
-				</div>
+				<!-- With the hands face up, what each of them is so far. -->
+				<div class="hand-label" *ngFor="let label of handLabelOf(player)" data-cy="hand-label">{{ label }}</div>
 
 				<div class="bet-stack" *ngIf="player.betAmount > 0" data-cy="player-bet">
 					<span class="chip-stack" aria-hidden="true"></span>

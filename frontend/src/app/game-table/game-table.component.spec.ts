@@ -996,6 +996,127 @@ describe('GameTableComponent', () => {
     }));
   });
 
+  describe('Nameplate', () => {
+    const seat = (id: string) => fixture.nativeElement.querySelector(`[data-player-id="${id}"]`) as HTMLElement;
+    const text = (id: string, selector: string) => seat(id).querySelector(selector)?.textContent?.trim() ?? null;
+
+    it('has the name, then the stars, then the stack, and no coin', fakeAsync(() => {
+      seatPlayersWithChips();
+
+      const parts = Array.from(seat('p2').querySelectorAll('.pod > *'), el => el.className.split(' ')[0])
+        .filter(name => name !== 'pod-clock');
+      expect(parts).toEqual(['pod-name', 'pod-stars', 'pod-chips']);
+      expect(seat('p2').querySelector('.pod .coin')).toBeNull();
+    }));
+
+    it('prints the stack as plain digits', fakeAsync(() => {
+      seatPlayersWithChips({
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', chips: 1000 }),
+          createMockPlayer({ id: 'p2', name: 'Rival', chips: 155817, seatPosition: 1 }),
+        ],
+      });
+
+      expect(text('p2', '[data-cy="player-chips"]')).toBe('155817');
+    }));
+
+    it('says All-In where the stack was, once there is none', fakeAsync(() => {
+      seatPlayersWithChips({
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', chips: 1000 }),
+          createMockPlayer({ id: 'p2', name: 'Rival', chips: 0, isAllIn: true, seatPosition: 1 }),
+        ],
+      });
+
+      expect(text('p2', '[data-cy="player-all-in"]')).toBe('All-In');
+      expect(text('p2', '[data-cy="player-chips"]')).toBeNull();
+      expect(text('p2', '[data-cy="player-status"]')).toBeNull();
+    }));
+
+    it('shows the chips an all-in won back', () => {
+      expect(component.isAllInForAll(createMockPlayer({ isAllIn: true, chips: 900 }))).toBe(false);
+      expect(component.isAllInForAll(createMockPlayer({ isAllIn: true, chips: 0, folded: true }))).toBe(false);
+    });
+
+    it('tags a fold over the picture', fakeAsync(() => {
+      seatPlayersWithChips({
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', chips: 1000 }),
+          createMockPlayer({ id: 'p2', name: 'Rival', chips: 800, folded: true, seatPosition: 1 }),
+        ],
+      });
+
+      expect(text('p2', '[data-cy="player-status"]')).toBe('Fold');
+      expect(text('p1', '[data-cy="player-status"]')).toBeNull();
+    }));
+
+    it('colours a name the same every time, and not every name alike', () => {
+      const tint = (name: string) => component.avatarTint(createMockPlayer({ name }));
+
+      expect(tint('Abebe')).toBe(tint('Abebe'));
+      expect(new Set(['Abebe', 'Mekdes', 'Tesfaye', 'Kidist', 'Yonas', 'Sara'].map(tint)).size).toBeGreaterThan(1);
+      expect(tint('\u12A0\u1260\u1260')).toMatch(/^#[0-9a-f]{6}$/);
+    });
+  });
+
+  describe('Hand labels', () => {
+    const card = (suit: string, value: string) => ({ suit, value }) as Player['hand'][number];
+    const ACES = [card('HEARTS', 'ACE'), card('CLUBS', 'ACE')];
+    const JACKS = [card('SPADES', 'JACK'), card('CLUBS', 'JACK')];
+    const BOARD = [card('SPADES', 'ACE'), card('DIAMONDS', 'ACE'), card('CLUBS', 'FOUR')];
+
+    /** You with aces, Rival with jacks and Third out of it, as the server would send them. */
+    const deal = (game: Partial<Game>, rival: Partial<Player> = {}, you: Partial<Player> = {}) =>
+      seatPlayersWithChips({
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', chips: 0, hand: ACES, cardCount: 2, ...you }),
+          createMockPlayer({ id: 'p2', name: 'Rival', chips: 0, hand: [], cardCount: 2, seatPosition: 1, ...rival }),
+          createMockPlayer({ id: 'p3', name: 'Third', chips: 500, folded: true, hand: [], cardCount: 2, seatPosition: 2 }),
+        ],
+        ...game,
+      });
+
+    const labels = () => Object.fromEntries(component.handLabels());
+    const drawn = (id: string) =>
+      fixture.nativeElement.querySelector(`[data-player-id="${id}"] [data-cy="hand-label"]`)?.textContent.trim() ?? null;
+
+    it('names no hand while it is still being played', fakeAsync(() => {
+      deal({ communityCards: BOARD });
+      expect(labels()).toEqual({});
+      expect(drawn('p1')).toBeNull();
+    }));
+
+    it('names every hand still in, card by card, once all are all in', fakeAsync(() => {
+      const faceUp = { hand: JACKS, revealed: true, isAllIn: true };
+
+      deal({ runningOut: true, communityCards: [] }, faceUp, { revealed: true, isAllIn: true });
+      expect(labels()).toEqual({ p1: "Pair of A's", p2: "Pair of J's" });
+
+      deal({ runningOut: true, communityCards: BOARD }, faceUp, { revealed: true, isAllIn: true });
+      expect(labels()).toEqual({ p1: 'Four of a Kind A', p2: "Two Pair A's and J's" });
+      expect(drawn('p2')).toBe("Two Pair A's and J's");
+      expect(drawn('p3')).toBeNull();
+    }));
+
+    it('names what a showdown turned over, and your own hand, but not one kept hidden', fakeAsync(() => {
+      deal({ isFinished: true, communityCards: BOARD, winnerIds: ['p1'] }, {}, { revealed: true });
+      expect(labels()).toEqual({ p1: 'Four of a Kind A' });
+
+      deal({ isFinished: true, communityCards: BOARD, winnerIds: ['p2'] }, { hand: JACKS, revealed: true });
+      expect(labels()).toEqual({ p1: 'Four of a Kind A', p2: "Two Pair A's and J's" });
+    }));
+
+    it('names nothing from one card of two', fakeAsync(() => {
+      deal({ isFinished: true, communityCards: BOARD, winnerIds: ['p1'] }, { hand: [JACKS[0]], shownCards: 1 });
+      expect(labels()).toEqual({ p1: 'Four of a Kind A' });
+    }));
+
+    it('names nothing when the pot was won by everybody else folding', fakeAsync(() => {
+      deal({ isFinished: true, communityCards: BOARD, winnerIds: ['p1'] }, { folded: true });
+      expect(labels()).toEqual({});
+    }));
+  });
+
   describe('Error Handling', () => {
     it('should clear error', () => {
       component.clearError();

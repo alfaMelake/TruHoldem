@@ -474,9 +474,13 @@
   flex-direction: column;
   align-items: center;
   // The seat box: nameplate width, and avatar plus nameplate height. Its bet is
-  // placed against this box, so these move with every size below.
-  --seat-w: 128px;
-  --seat-h: calc(var(--avatar-size) + 42px);
+  // placed against this box, so these move with every size below. A seat keeps its
+  // proportions at every size: the nameplate goes by the picture above it, and everything
+  // written on it goes by the nameplate.
+  --seat-w: calc(var(--avatar-size) * 1.455);
+  --pod-h: calc(var(--seat-w) * 0.417);
+  --pod-lap: calc(var(--seat-w) * 0.045);
+  --seat-h: calc(var(--avatar-size) + var(--pod-h) - var(--pod-lap));
   // Width of each of your own two cards.
   --hero-card-w: clamp(52px, 6.6cqw, 86px);
 
@@ -485,14 +489,27 @@
 
   width: var(--seat-w);
   transform: translate(-50%, calc(var(--avatar-size) / -2));
-  transition: opacity var(--duration-base) var(--ease-out);
 
+  // Out of the hand: the picture fades and the writing dims, but the nameplate stays whole
+  // and the tag that says why stays bright.
   &.folded,
   &.sitting-out {
-    opacity: 0.45;
+    .avatar {
+      opacity: 0.5;
+    }
+
+    .pod-name,
+    .pod-stars,
+    .pod-chips {
+      opacity: 0.6;
+    }
+
+    .bet-stack {
+      opacity: 0.6;
+    }
   }
 
-  &.hero.folded {
+  &.folded .hole-cards {
     opacity: 0.7;
   }
 }
@@ -621,13 +638,16 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
-  background: radial-gradient(circle at 50% 35%, #3f5566, #22323e 70%);
-  border: 3px solid #5b6b78;
+  box-sizing: border-box;
+  background: var(--tint, #2c3e4b);
+  border: 1px solid rgb(255 255 255 / 22%);
   border-radius: 50%;
-  box-shadow: 0 4px 10px rgb(0 0 0 / 45%);
-  color: rgb(255 255 255 / 85%);
-  font-size: calc(var(--avatar-size) * 0.4);
-  font-weight: var(--weight-bold);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
+  color: rgb(255 255 255 / 88%);
+  font-family: var(--font-condensed);
+  font-size: calc(var(--avatar-size) * 0.32);
+  font-weight: 400;
+  line-height: 1;
 
   // Whose turn it is shows on the nameplate alone (.pod-clock): a ring round the picture
   // as well read as a second clock.
@@ -650,11 +670,12 @@
 // middle of the table -- right of it on the left of the table, left of it on the right --
 // so the seats down the right-hand side never push their cards off the screen.
 .hole-cards {
-  // How far past the avatar's edge the cards reach.
+  // How far past the avatar's edge the cards reach, and how far above its top.
   --hole-reach: 38px;
+  --hole-rise: 8px;
 
   position: absolute;
-  top: -8px;
+  top: calc(var(--hole-rise) * -1);
   left: calc(50% + var(--side) * (var(--avatar-size) / 2 + var(--hole-reach)));
   z-index: 1;
   transform: translateX(calc(-50% - var(--side) * 50%));
@@ -706,30 +727,42 @@
     }
   }
 
-  &.is-revealed app-playing-card {
-    --card-width: clamp(44px, 5cqw, 62px);
+  // Shown by somebody else: side by side on their picture, the foot of them behind the
+  // nameplate, so a seat with its cards up takes no more room than one without.
+  &.is-revealed {
+    bottom: calc(var(--seat-w) * -0.065);
+    gap: 0;
+
+    app-playing-card {
+      --card-width: calc(var(--seat-w) * 0.4);
+    }
   }
 }
 
-// The last thing this seat did, pinned to the foot of the avatar.
-.action-badge {
+// What this seat is out of, or what it won: a tag on the foot of the picture, standing on
+// the nameplate.
+.action-badge,
+.win-badge {
   position: absolute;
-  bottom: 10px;
+  bottom: var(--pod-lap);
   left: 50%;
   z-index: 2;
-  padding: 1px 8px;
+  padding: 0 calc(var(--seat-w) * 0.0875);
   transform: translateX(-50%);
-  background: #d5dde3;
-  border-radius: 4px;
-  color: #1a2c38;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
+  background: linear-gradient(180deg, #e4e5e7, #b3b4b7);
+  border-radius: 1px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 40%);
+  color: #101113;
+  font-family: var(--font-condensed);
+  font-size: max(10.5px, calc(var(--seat-w) * 0.15));
+  line-height: 1.02;
   white-space: nowrap;
+}
 
-  .seat.all-in & {
-    background: var(--chip);
-    color: #17130a;
-  }
+.win-badge {
+  z-index: 4;
+  background: linear-gradient(180deg, #f6c951, #dc9f22);
+  animation: fade-in var(--duration-slow) var(--ease-out);
 }
 
 // ------------------------------------------------------------- reactions --
@@ -857,72 +890,101 @@
   }
 }
 
-// The nameplate.
+// The nameplate: the name on its dark half, the stack on its lighter one, and the stars on
+// the line between them.
 .pod {
   position: relative;
   z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
+  box-sizing: border-box;
   width: 100%;
-  margin-top: -8px;
-  padding: 3px var(--space-2) 4px;
+  height: var(--pod-h);
+  margin-top: calc(var(--pod-lap) * -1);
   overflow: hidden;
-  background: var(--plate);
-  border-radius: 6px;
-  box-shadow: 0 3px 8px rgb(0 0 0 / 40%);
-  line-height: 1.2;
+  background: linear-gradient(180deg, #121316, #141518 42%, #19191c 50%, #1c1d20 51%, #2d2e31);
+  border-radius: calc(var(--seat-w) * 0.055);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 17%),
+    0 0 0 1px rgb(0 0 0 / 30%),
+    0 2px 6px rgb(0 0 0 / 45%);
+  font-family: var(--font-condensed);
+  font-weight: 400;
   transition: background var(--duration-base) var(--ease-out);
 
   .seat.winner & {
-    background: linear-gradient(180deg, #4a3b10, var(--plate));
-    box-shadow: 0 0 0 2px var(--chip), 0 3px 8px rgb(0 0 0 / 40%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 17%),
+      0 0 0 1.5px var(--chip),
+      0 2px 6px rgb(0 0 0 / 45%);
   }
 }
 
 .pod-name {
+  flex: none;
+  box-sizing: border-box;
   max-width: 100%;
+  padding: 0 calc(var(--seat-w) * 0.04);
   overflow: hidden;
-  color: rgb(255 255 255 / 70%);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  color: #fff;
+  font-size: max(10.5px, calc(var(--seat-w) * 0.15));
+  line-height: calc(var(--seat-w) * 0.1675);
   text-overflow: ellipsis;
   white-space: nowrap;
-
-  .seat.active-turn &,
-  .seat.hero & {
-    color: rgb(255 255 255 / 92%);
-  }
 }
 
-// VPIP out of five stars, above the name. Each star is filled yellow from the left
-// by its share of the rating and black beyond it; the drop shadows on the row draw
-// the white outline round the clipped star shapes.
+// VPIP out of five stars, under the name: each is gold from the left by its share of the
+// rating and grey beyond it, lit from above, with a shadow under the row. The line the
+// nameplate is divided by runs out from either side of them.
 .pod-stars {
-  display: inline-flex;
-  gap: 1px;
-  margin-bottom: 1px;
-  filter: drop-shadow(0 0 0.5px #fff) drop-shadow(0 0 0.5px #fff);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--seat-w) * 0.0275);
+  width: 100%;
+  height: calc(var(--seat-w) * 0.0675);
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 1px 1px rgb(0 0 0 / 80%));
+
+  &::before,
+  &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    margin-inline: 0 calc(var(--seat-w) * 0.02);
+    transform: translateY(0.5px);
+    background: rgb(255 255 255 / 15%);
+  }
+
+  &::after {
+    margin-inline: calc(var(--seat-w) * 0.02) 0;
+  }
 }
 
 .star {
   --fill: 0;
 
-  width: 9px;
-  height: 9px;
-  background: linear-gradient(90deg,
-      #f5c542 calc(var(--fill) * 100%),
-      #000 calc(var(--fill) * 100%));
-  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  flex: none;
+  width: calc(var(--seat-w) * 0.0675);
+  height: calc(var(--seat-w) * 0.0675);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 40%), transparent 65%),
+    linear-gradient(90deg,
+      #f2cf3f calc(var(--fill) * 100%),
+      #47484b calc(var(--fill) * 100%));
+  clip-path: polygon(50% 0%, 64% 32%, 100% 36%, 73% 60%, 81% 96%, 50% 77%, 19% 96%, 27% 60%, 0% 36%, 36% 32%);
 }
 
 .pod-chips {
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: #fff;
-  font-size: var(--text-md);
-  font-weight: var(--weight-bold);
+  flex: none;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  color: #f5f0c0;
+  font-size: max(11px, calc(var(--seat-w) * 0.1625));
+  line-height: calc(var(--seat-w) * 0.182);
+  white-space: nowrap;
 }
 
 // The turn clock: Stake fills the nameplate of the seat to act purple, and the fill
@@ -1033,34 +1095,34 @@
   font-weight: var(--weight-bold);
 }
 
-.win-badge {
+// What a hand that is face up comes to so far, under its nameplate. A second line goes
+// upwards, over the stack: below is another seat, or your own buttons. Shown a moment after
+// it is known, so a card run out is seen before what it made.
+.hand-label {
   position: absolute;
-  top: 100%;
+  bottom: calc(var(--seat-w) * -0.195);
   left: 50%;
   z-index: 4;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: 4px;
-  padding: 2px var(--space-2);
+  box-sizing: border-box;
+  width: calc(var(--seat-w) * 1.18);
+  padding: calc(var(--seat-w) * 0.012) calc(var(--seat-w) * 0.03);
   transform: translateX(-50%);
-  background: var(--chip);
-  border-radius: var(--radius-sm);
-  color: #17130a;
+  background: linear-gradient(180deg, #b4b5b8, #97989a);
+  border-top: 1px solid #e6e7e9;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 35%), 0 2px 4px rgb(0 0 0 / 50%);
+  color: #242528;
+  font-family: var(--font-condensed);
+  font-size: max(9.5px, calc(var(--seat-w) * 0.131));
+  font-weight: 400;
+  line-height: 1.17;
   text-align: center;
-  white-space: nowrap;
-  animation: fade-in var(--duration-slow) var(--ease-out);
-}
+  pointer-events: none;
+  animation: fade-in var(--duration-base) var(--ease-out) 0.4s both;
 
-.win-amount {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-bold);
-}
-
-.win-hand {
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-semibold);
-  opacity: 0.8;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 }
 
 // The dealer button, beside the nameplate on whichever side faces the middle
@@ -2256,13 +2318,6 @@ app-table-fx {
 
 // ------------------------------------------------------------ responsive --
 
-// Below this the seat pods start colliding on the oval's flanks, so they shrink.
-@media (width <= 1100px) {
-  .seat {
-    --seat-w: 112px;
-  }
-}
-
 @media (width <= 860px) {
   .table-bar {
     padding: var(--space-2) var(--space-2);
@@ -2307,7 +2362,7 @@ app-table-fx {
   // run down its two long sides.
   .table-stage {
     --felt-ratio: 0.64;
-    --avatar-size: 46px;
+    --avatar-size: 54px;
     // What the top and bottom seats stick out beyond the oval, VPIP stars included.
     --seat-reserve: 68px;
 
@@ -2319,9 +2374,10 @@ app-table-fx {
   // height. The table in it keeps the proportions of its own picture (.felt-art), which is
   // narrower, and the seats stand round the picture.
   //
-  // The bottom seat's nameplate hangs 42px further below the oval than the top seat's
+  // The bottom seat's nameplate hangs 30px further below the oval than the top seat's
   // avatar rises above it, so a centred oval left a band of empty felt-coloured space
-  // under the bar and crowded the dock. It sits half that difference higher instead.
+  // under the bar and crowded the dock. It sits half that difference higher instead, and a
+  // little more, for the box a face-up hand has under its nameplate.
   .felt {
     --felt-w: min(100cqw - 34px, (100cqh - var(--seat-reserve)) * 0.72);
     // How wide the picture comes out: this box's height at felt-tall.webp's proportions.
@@ -2329,7 +2385,7 @@ app-table-fx {
     // below, as they see it.
     --table-w: calc(min(100cqh - var(--seat-reserve), 100cqw / 0.58) * 404 / 746);
 
-    top: -21px;
+    top: -18px;
     width: var(--felt-w);
     height: min(100cqh - var(--seat-reserve), var(--felt-w) / 0.58);
     aspect-ratio: auto;
@@ -2342,7 +2398,6 @@ app-table-fx {
   // the table is too small to seat anybody along its edge, as under a tournament's details
   // on a short phone, where they keep the room there is.
   .seat {
-    --seat-w: 88px;
     --hero-card-w: 50px;
     --ring-w: max(
       var(--table-w),
@@ -2355,14 +2410,6 @@ app-table-fx {
   // only the header above them: their chat hangs under the nameplate instead.
   .chat-bubble {
     --flip: clamp(0, (10 - var(--y)) * 1000, 1);
-  }
-
-  .pod-name {
-    font-size: var(--text-xs);
-  }
-
-  .pod-chips {
-    font-size: var(--text-sm);
   }
 
   .table-centre {
@@ -2395,14 +2442,11 @@ app-table-fx {
   }
 
   .hole-cards {
-    --hole-reach: 28px;
+    --hole-reach: 24px;
+    --hole-rise: 4px;
 
     app-playing-card {
       --card-width: 30px;
-    }
-
-    &.is-revealed app-playing-card {
-      --card-width: 44px;
     }
   }
 
@@ -2526,16 +2570,11 @@ app-table-fx {
     width: 28px;
   }
 
-  .star {
-    width: 8px;
-    height: 8px;
-  }
-
   // A narrow oval leaves little room between the seats, so the bet is a slim pill
   // with just its coin, and lower seats lift theirs clear of your own bet.
   .bet-stack {
     --pill-half-w: 24px;
-    --bet-lift: 0.4px;
+    --bet-lift: 0.25px;
   }
 
   .seat.is-dealer .bet-stack {
@@ -2615,7 +2654,7 @@ app-table-fx {
 
   .table-stage {
     grid-area: stage;
-    --avatar-size: 40px;
+    --avatar-size: 46px;
     --seat-reserve: 84px;
 
     padding: var(--space-2);
@@ -2635,27 +2674,15 @@ app-table-fx {
   }
 
   .seat {
-    --seat-w: 92px;
     --hero-card-w: 42px;
   }
 
-  .pod-name {
-    font-size: var(--text-xs);
-  }
-
-  .pod-chips {
-    font-size: var(--text-sm);
-  }
-
   .hole-cards {
-    --hole-reach: 26px;
+    --hole-reach: 23px;
+    --hole-rise: 5px;
 
     app-playing-card {
       --card-width: 26px;
-    }
-
-    &.is-revealed app-playing-card {
-      --card-width: 36px;
     }
   }
 
@@ -2663,9 +2690,11 @@ app-table-fx {
     --card-width: clamp(28px, 7cqw, 48px);
   }
 
-  .star {
-    width: 8px;
-    height: 8px;
+  // The board is right under the seats along the top: their box goes over the stack instead.
+  .hand-label {
+    --top: clamp(0, (10 - var(--y)) * 1000, 1);
+
+    bottom: calc(var(--seat-w) * (0.15 * var(--top) - 0.195));
   }
 
   .action-dock {
@@ -2724,38 +2753,20 @@ app-table-fx {
 // end up covering each other and the pot, so the seats and their cards shrink.
 @media (width <= 360px) and (orientation: portrait) {
   .table-stage {
-    --avatar-size: 38px;
+    --avatar-size: 46px;
     --seat-reserve: 62px;
   }
 
   .seat {
-    --seat-w: 74px;
     --hero-card-w: 40px;
   }
 
-  .pod-name {
-    font-size: var(--text-2xs);
-  }
-
-  .pod-chips {
-    font-size: var(--text-xs);
-  }
-
   .hole-cards {
-    --hole-reach: 20px;
+    --hole-reach: 16px;
 
     app-playing-card {
       --card-width: 22px;
     }
-
-    &.is-revealed app-playing-card {
-      --card-width: 34px;
-    }
-  }
-
-  .star {
-    width: 7px;
-    height: 7px;
   }
 }
 

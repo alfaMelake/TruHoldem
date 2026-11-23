@@ -1,5 +1,5 @@
 import { Card } from './card';
-import { describeBestHand } from './hand-strength';
+import { describeBestHand, labelBestHand } from './hand-strength';
 
 /** Shorthand so a test case reads as the cards it is about: `c('AH', 'KH')`. */
 const SUITS: Record<string, Card['suit']> = { H: 'HEARTS', D: 'DIAMONDS', C: 'CLUBS', S: 'SPADES' };
@@ -84,5 +84,30 @@ describe('describeBestHand', () => {
   it('says nothing when there is nothing to describe', () => {
     expect(describeBestHand([], [])).toBeNull();
     expect(describeBestHand(undefined, undefined)).toBeNull();
+  });
+});
+
+// The same hands, in the few letters a box under a nameplate has room for.
+describe('labelBestHand', () => {
+  it('names every kind of hand', () => {
+    expect(labelBestHand(c('AH', '7S'), [])).toBe('High Card A');
+    expect(labelBestHand(c('TH', 'TS'), [])).toBe("Pair of 10's");
+    expect(labelBestHand(c('KH', '5S'), c('KD', '5C', 'QH'))).toBe("Two Pair K's and 5's");
+    expect(labelBestHand(c('QH', 'QS'), c('QD', '4C', '9H'))).toBe('Three of a Kind Q');
+    expect(labelBestHand(c('9H', '8S'), c('7D', '6C', 'TH'))).toBe('Straight 10 high');
+    expect(labelBestHand(c('AH', '4H'), c('9H', 'JH', '2H'))).toBe('Flush A high');
+    expect(labelBestHand(c('4H', '4C'), c('3C', 'AS', 'AC', 'AD'))).toBe("Full House A's and 4's");
+    expect(labelBestHand(c('AH', 'JS'), c('3C', '4S', 'AS', 'AC', 'AD'))).toBe('Four of a Kind A');
+    expect(labelBestHand(c('9H', '8H'), c('7H', '6H', '5H'))).toBe('Straight Flush 9');
+    expect(labelBestHand(c('AH', 'KH'), c('QH', 'JH', 'TH'))).toBe('Royal Flush');
+  });
+
+  it('names the best two of three pairs', () => {
+    expect(labelBestHand(c('KH', '5S'), c('KD', '5C', '9H', '9S', '2D'))).toBe("Two Pair K's and 9's");
+  });
+
+  it('says nothing when there is nothing to name', () => {
+    expect(labelBestHand([], [])).toBeNull();
+    expect(labelBestHand(undefined, undefined)).toBeNull();
   });
 });
