@@ -19,6 +19,11 @@
   // Translucent fills for hover/active states. Layering these over a surface
   // keeps one set of states working on every background.
   --fill-subtle: rgb(255 255 255 / 4%);
+
+  // The round buttons laid over a poker table: along its header, and at its foot.
+  --round-bg: rgb(50 71 86 / 92%);
+  --round-bg-hover: rgb(66 92 110 / 96%);
+  --round-ink: #fff;
   --fill-muted: rgb(255 255 255 / 7%);
   --fill-strong: rgb(255 255 255 / 11%);
 
@@ -79,6 +84,8 @@
     Roboto, 'Helvetica Neue', Arial, sans-serif;
   // Chip counts, pots and bets are read as columns of digits and compared
   // against each other, so they need fixed-width figures.
+  // A nameplate's: as much of a name, and as big a stack, as a thumbnail's width allows.
+  --font-condensed: 'Roboto Condensed', 'Arial Narrow', 'Avenir Next Condensed', var(--font-sans);
   --font-numeric: ui-monospace, 'SF Mono', 'Segoe UI Mono', 'Roboto Mono',
     menlo, consolas, monospace;
 

@@ -45,7 +45,7 @@ describe('Tournament Mode', () => {
   const mockUser = {
     id: 'current-user-id',
     username: 'TestPlayer',
-    email: 'test@example.com',
+    phoneNumber: '+251911234567',
   };
 
   

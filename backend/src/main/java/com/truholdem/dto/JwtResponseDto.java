@@ -10,19 +10,17 @@ public class JwtResponseDto {
     private String tokenType;
     private Instant expiresAt;
     private String username;
-    private String email;
     private List<String> roles;
 
     public JwtResponseDto() {}
 
     public JwtResponseDto(String accessToken, String refreshToken, String tokenType, 
-                         Instant expiresAt, String username, String email, List<String> roles) {
+                         Instant expiresAt, String username, List<String> roles) {
         this.accessToken = accessToken;
         this.refreshToken = refreshToken;
         this.tokenType = tokenType;
         this.expiresAt = expiresAt;
         this.username = username;
-        this.email = email;
         this.roles = roles;
     }
 
@@ -65,14 +63,6 @@ public class JwtResponseDto {
 
     public void setUsername(String username) {
         this.username = username;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public void setEmail(String email) {
-        this.email = email;
     }
 
     public List<String> getRoles() {

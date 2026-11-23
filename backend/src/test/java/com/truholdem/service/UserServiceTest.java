@@ -16,6 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -63,28 +64,24 @@ class UserServiceTest {
         testUser = new User();
         testUser.setId(UUID.randomUUID());
         testUser.setUsername("testuser");
-        testUser.setEmail("test@example.com");
+        testUser.setPhoneNumber("+251911234567");
         testUser.setPasswordHash("hashedPassword");
         testUser.setFirstName("John");
         testUser.setLastName("Doe");
         testUser.setActive(true);
-        testUser.setEmailVerified(false);
         Set<Role> mutableRoles = new HashSet<>();
         mutableRoles.add(userRole);
         testUser.setRoles(mutableRoles);
         testUser.setCreatedAt(Instant.now());
 
         registrationDto = new UserRegistrationDto();
+        registrationDto.setPhoneNumber("0922 345 678");
         registrationDto.setUsername("newuser");
-        registrationDto.setEmail("new@example.com");
         registrationDto.setPassword("password");
-        registrationDto.setFirstName("Jane");
-        registrationDto.setLastName("Smith");
 
         updateDto = new UserUpdateDto();
         updateDto.setFirstName("UpdatedJohn");
         updateDto.setLastName("UpdatedDoe");
-        updateDto.setEmail("updated@example.com");
     }
 
     @Test
@@ -116,21 +113,60 @@ class UserServiceTest {
     void createUser_ValidRegistration_ReturnsCreatedUser() {
         // Given
         when(userRepository.existsByUsername(registrationDto.getUsername())).thenReturn(false);
-        when(userRepository.existsByEmail(registrationDto.getEmail())).thenReturn(false);
+        when(userRepository.existsByPhoneNumber("+251922345678")).thenReturn(false);
         when(passwordEncoder.encode(registrationDto.getPassword())).thenReturn("encodedPassword");
         when(roleRepository.findByName("USER")).thenReturn(Optional.of(userRole));
-        when(userRepository.save(any(User.class))).thenReturn(testUser);
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(call -> call.getArgument(0));
 
         // When
         User result = userService.createUser(registrationDto);
 
         // Then
-        assertNotNull(result);
+        assertEquals("newuser", result.getUsername());
+        assertEquals("+251922345678", result.getPhoneNumber(), "stored in the form it is looked up by");
+        assertEquals("encodedPassword", result.getPasswordHash());
         verify(userRepository).existsByUsername(registrationDto.getUsername());
-        verify(userRepository).existsByEmail(registrationDto.getEmail());
         verify(passwordEncoder).encode(registrationDto.getPassword());
         verify(roleRepository).findByName("USER");
-        verify(userRepository).save(any(User.class));
+    }
+
+    @Test
+    void createUser_TakenWhileSigningUp_ThrowsUserAlreadyExistsException() {
+        // Given: free when checked, and taken by somebody else by the time it is saved
+        when(passwordEncoder.encode(registrationDto.getPassword())).thenReturn("encodedPassword");
+        when(roleRepository.findByName("USER")).thenReturn(Optional.of(userRole));
+        when(userRepository.saveAndFlush(any(User.class)))
+                .thenThrow(new DataIntegrityViolationException("uk_users_phone_number"));
+
+        // When & Then
+        assertThrows(UserAlreadyExistsException.class, () -> userService.createUser(registrationDto));
+    }
+
+    @Test
+    void createUser_NotAPhoneNumber_IsRefused() {
+        registrationDto.setPhoneNumber("not a number");
+
+        assertThrows(IllegalArgumentException.class, () -> userService.createUser(registrationDto));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void findByPhoneNumber_FindsTheAccountHoweverTheNumberIsTyped() {
+        when(userRepository.findByPhoneNumber("+251911234567")).thenReturn(Optional.of(testUser));
+
+        for (String typed : List.of("0911234567", "911 234 567", "+251 911-234-567", "00251911234567")) {
+            assertEquals(Optional.of(testUser), userService.findByPhoneNumber(typed), typed);
+        }
+        assertTrue(userService.findByPhoneNumber("testuser").isEmpty());
+        assertTrue(userService.findByPhoneNumber(null).isEmpty());
+    }
+
+    @Test
+    void loadUserByUsername_PhoneNumber_IsNotAUsername() {
+        when(userRepository.findByUsername("+251911234567")).thenReturn(Optional.empty());
+
+        assertThrows(UsernameNotFoundException.class, () -> userService.loadUserByUsername("+251911234567"));
+        verify(userRepository, never()).findByPhoneNumber(any());
     }
 
     @Test
@@ -142,21 +178,20 @@ class UserServiceTest {
         assertThrows(UserAlreadyExistsException.class, 
                 () -> userService.createUser(registrationDto));
         verify(userRepository).existsByUsername(registrationDto.getUsername());
-        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
     }
 
     @Test
-    void createUser_EmailAlreadyExists_ThrowsUserAlreadyExistsException() {
+    void createUser_PhoneNumberAlreadyExists_ThrowsUserAlreadyExistsException() {
         // Given
         when(userRepository.existsByUsername(registrationDto.getUsername())).thenReturn(false);
-        when(userRepository.existsByEmail(registrationDto.getEmail())).thenReturn(true);
+        when(userRepository.existsByPhoneNumber("+251922345678")).thenReturn(true);
 
         // When & Then
-        assertThrows(UserAlreadyExistsException.class, 
+        UserAlreadyExistsException refused = assertThrows(UserAlreadyExistsException.class,
                 () -> userService.createUser(registrationDto));
-        verify(userRepository).existsByUsername(registrationDto.getUsername());
-        verify(userRepository).existsByEmail(registrationDto.getEmail());
-        verify(userRepository, never()).save(any(User.class));
+        assertEquals("This phone number is already registered", refused.getMessage());
+        verify(userRepository, never()).saveAndFlush(any(User.class));
     }
 
     @Test
@@ -191,7 +226,6 @@ class UserServiceTest {
     @Test
     void updateUser_ValidUpdate_ReturnsUpdatedUser() {
         // Given
-        when(userRepository.existsByEmail(updateDto.getEmail())).thenReturn(false);
         when(userRepository.save(testUser)).thenReturn(testUser);
 
         // When
@@ -201,21 +235,8 @@ class UserServiceTest {
         assertNotNull(result);
         assertEquals("UpdatedJohn", testUser.getFirstName());
         assertEquals("UpdatedDoe", testUser.getLastName());
-        assertEquals("updated@example.com", testUser.getEmail());
-        assertFalse(testUser.isEmailVerified()); // Should reset email verification
+        assertEquals("+251911234567", testUser.getPhoneNumber(), "the number it signs in with is not changed");
         verify(userRepository).save(testUser);
-    }
-
-    @Test
-    void updateUser_EmailAlreadyExists_ThrowsUserAlreadyExistsException() {
-        // Given
-        when(userRepository.existsByEmail(updateDto.getEmail())).thenReturn(true);
-
-        // When & Then
-        assertThrows(UserAlreadyExistsException.class, 
-                () -> userService.updateUser(testUser, updateDto));
-        verify(userRepository).existsByEmail(updateDto.getEmail());
-        verify(userRepository, never()).save(any(User.class));
     }
 
     @Test
@@ -274,19 +295,6 @@ class UserServiceTest {
 
         // Then
         assertNotNull(testUser.getLastLogin());
-        verify(userRepository).save(testUser);
-    }
-
-    @Test
-    void verifyEmail_SetsEmailVerifiedToTrue() {
-        // Given
-        when(userRepository.save(testUser)).thenReturn(testUser);
-
-        // When
-        userService.verifyEmail(testUser);
-
-        // Then
-        assertTrue(testUser.isEmailVerified());
         verify(userRepository).save(testUser);
     }
 
@@ -362,7 +370,7 @@ class UserServiceTest {
         UUID userId = testUser.getId();
         UserProfileDto profileDto = new UserProfileDto();
         profileDto.setUsername("testuser");
-        profileDto.setEmail("test@example.com");
+        profileDto.setPhoneNumber("+251911234567");
 
         when(userRepository.findById(userId)).thenReturn(Optional.of(testUser));
         when(userMapper.toProfileDto(testUser)).thenReturn(profileDto);

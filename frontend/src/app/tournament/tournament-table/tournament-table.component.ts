@@ -4,6 +4,8 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { interval, map } from 'rxjs';
 
+import { UiStateService } from '../../services/ui-state.service';
+import { IconComponent } from '../../shared/icon/icon.component';
 import { TournamentStore } from '../../store/tournament.store';
 import { BlindTimerComponent } from '../blind-timer/blind-timer.component';
 import { TournamentLeaderboardComponent } from '../tournament-leaderboard/tournament-leaderboard.component';
@@ -24,19 +26,28 @@ import {
  * it, and whatever the tournament needs from you (a rebuy, the add-on). When the
  * tournament moves you to another table, the page follows you there by itself.
  *
+ * Phones and tablets have no room to spare beside the table, and the page does not scroll:
+ * there the bar is one thin row, and everything else -- the standings, the other tables,
+ * the rest of the figures -- is in a panel the bar's last button slides over the table.
+ *
  * `?table=<gameId>` watches a particular table instead of your own.
  */
 @Component({
   selector: 'app-tournament-table',
   standalone: true,
-  imports: [DecimalPipe, RouterLink, BlindTimerComponent, TournamentLeaderboardComponent, GameTableComponent],
+  imports: [DecimalPipe, RouterLink, BlindTimerComponent, TournamentLeaderboardComponent, GameTableComponent, IconComponent],
   providers: [TournamentStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown.escape)': 'closePanel()' },
   template: `
     <div class="tournament-play" data-cy="tournament-table">
       <header class="tournament-bar">
         <div class="bar-left">
-          <a class="btn btn-ghost btn-sm" [routerLink]="['/tournaments', tournamentId]" data-cy="exit-btn">← Lobby</a>
+          <a class="btn btn-ghost btn-sm exit" [routerLink]="['/tournaments', tournamentId]"
+            aria-label="Back to the tournament lobby" title="Tournament lobby" data-cy="exit-btn">
+            <app-icon class="narrow-only" name="back" [size]="18" [strokeWidth]="2.75" />
+            <span class="wide-only">← Lobby</span>
+          </a>
           <div class="identity">
             <span class="name">{{ t()?.name ?? 'Tournament' }}</span>
             <span class="sub">
@@ -57,16 +68,22 @@ import {
 
           <dl class="stats">
             <div><dt>Left</dt><dd class="numeric" data-cy="players-left">{{ t.playersRemaining }}/{{ t.registeredPlayers }}</dd></div>
-            <div><dt>Avg stack</dt><dd class="numeric">{{ t.averageStack | number }}</dd></div>
+            <div class="wide-only"><dt>Avg stack</dt><dd class="numeric">{{ t.averageStack | number }}</dd></div>
             @if (myRank()) {
-              <div><dt>Your rank</dt><dd class="numeric rank" data-cy="my-rank">{{ myRank() }}</dd></div>
+              <div><dt><span class="wide-only">Your </span>rank</dt><dd class="numeric rank" data-cy="my-rank">{{ myRank() }}</dd></div>
             }
-            <div><dt>Prize pool</dt><dd class="numeric money">{{ t.prizePool | number }}</dd></div>
+            <div class="wide-only"><dt>Prize pool</dt><dd class="numeric money">{{ t.prizePool | number }}</dd></div>
             @if (toTheMoney() > 0) {
-              <div><dt>To the money</dt><dd class="numeric">{{ toTheMoney() }}</dd></div>
+              <div class="wide-only"><dt>To the money</dt><dd class="numeric">{{ toTheMoney() }}</dd></div>
             }
           </dl>
         }
+
+        <button type="button" class="round standings-btn narrow-only" (click)="togglePanel()" [class.is-on]="panelOpen()"
+          [attr.aria-expanded]="panelOpen()" aria-controls="tournament-panel"
+          aria-label="Standings and details" title="Standings" data-cy="standings-btn">
+          <app-icon name="trophy" [size]="17" [strokeWidth]="2" />
+        </button>
       </header>
 
       <!-- What the tournament needs from you, or wants you to know. -->
@@ -161,7 +178,45 @@ import {
           }
         </main>
 
-        <aside class="side-panel">
+        @if (panelOpen()) {
+          <button type="button" class="panel-backdrop narrow-only" (click)="closePanel()" tabindex="-1"
+            aria-label="Close standings" data-cy="standings-backdrop"></button>
+        }
+
+        <aside class="side-panel" id="tournament-panel" [class.is-open]="panelOpen()" aria-label="Standings and details"
+          data-cy="standings-panel">
+          <div class="panel-head narrow-only">
+            <div class="identity">
+              <span class="name">{{ t()?.name ?? 'Tournament' }}</span>
+              <span class="sub">
+                @if (watchedTableNumber()) { Table {{ watchedTableNumber() }} }
+                @if (spectating()) { · watching }
+              </span>
+            </div>
+            <button type="button" class="round" (click)="closePanel()" aria-label="Close standings"
+              data-cy="close-standings-btn">
+              <app-icon name="close" [size]="14" [strokeWidth]="2.5" />
+            </button>
+          </div>
+
+          @if (t(); as t) {
+            <dl class="facts narrow-only">
+              @if (t.currentBlinds; as now) {
+                <div><dt>Level {{ now.level }}</dt><dd class="numeric" data-cy="panel-blinds">{{ now.smallBlind | number }}/{{ now.bigBlind | number }}
+                  @if (now.ante > 0) { · ante {{ now.ante | number }} }</dd></div>
+              }
+              @if (t.nextBlinds; as next) {
+                <div><dt>Next level</dt><dd class="numeric">{{ next.smallBlind | number }}/{{ next.bigBlind | number }}
+                  @if (next.ante > 0) { · ante {{ next.ante | number }} }</dd></div>
+              }
+              <div><dt>Avg stack</dt><dd class="numeric">{{ t.averageStack | number }}</dd></div>
+              <div><dt>Prize pool</dt><dd class="numeric money">{{ t.prizePool | number }}</dd></div>
+              @if (toTheMoney() > 0) {
+                <div><dt>To the money</dt><dd class="numeric">{{ toTheMoney() }}</dd></div>
+              }
+            </dl>
+          }
+
           @if ((t()?.tables?.length ?? 0) > 1) {
             <div class="table-switch">
               <span class="muted">Tables</span>
@@ -174,6 +229,13 @@ import {
             </div>
           }
           <app-tournament-leaderboard [players]="t()?.players ?? []" [myPlayerId]="me()?.playerId ?? null" [compact]="true" />
+
+          <!-- The table's own bar, with its sound button, is not shown beside this one. -->
+          <button type="button" class="sound narrow-only" (click)="toggleSound()" [attr.aria-pressed]="soundEnabled()"
+            data-cy="tournament-sound-btn">
+            <app-icon [name]="soundEnabled() ? 'volume' : 'volume-off'" [size]="16" />
+            {{ soundEnabled() ? 'Sound on' : 'Sound off' }}
+          </button>
         </aside>
       </div>
     </div>
@@ -229,7 +291,12 @@ import {
     .notice.warning { background: var(--warning-dim); color: var(--warning); }
     .notice.danger { background: var(--danger-dim); color: var(--danger); }
 
-    .play-area { display: grid; grid-template-columns: minmax(0, 1fr) 280px; min-height: 0; }
+    .play-area {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 280px;
+      grid-template-rows: minmax(0, 1fr);
+      min-height: 0;
+    }
     .table-area { position: relative; min-height: 0; overflow: hidden; }
     .no-table {
       height: 100%;
@@ -256,11 +323,188 @@ import {
     .chip.is-active { border-color: var(--accent); }
     .chip.mine { background: var(--success-dim); }
 
+    .round {
+      position: relative;
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 32px;
+      height: 32px;
+      min-height: 0;
+      padding: 0;
+      background: var(--round-bg);
+      border: 0;
+      border-radius: 50%;
+      box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
+      color: var(--round-ink);
+      cursor: pointer;
+    }
+    .round:hover { background: var(--round-bg-hover); }
+    .round.is-on { background: var(--accent); }
+    /* Easier to hit than it looks. */
+    .round::after { content: ''; position: absolute; inset: -6px -4px; }
+
+    @media (width > 900px) {
+      .narrow-only { display: none; }
+    }
+
     @media (width <= 900px) {
-      .tournament-play { height: auto; }
-      .play-area { grid-template-columns: 1fr; }
-      .table-area { height: 72vh; }
-      .side-panel { border-left: none; border-top: 1px solid var(--border-subtle); }
+      .wide-only,
+      .stats .wide-only { display: none; }
+
+      /* The room, up behind the bar as well as round the table. */
+      .tournament-play {
+        background:
+          radial-gradient(80% 65% at 50% 45%, rgb(255 255 255 / 4%) 0%, transparent 70%),
+          url('../../../assets/table/backdrop.png') 0 0 / 64px 64px,
+          #1b1e22;
+      }
+
+      /* One thin row: the way out, the clock, how many are left and where you are, and the
+         button for the rest. */
+      .tournament-bar {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        gap: var(--space-2);
+        height: 46px;
+        box-sizing: border-box;
+        padding: 0 var(--space-2);
+        background: linear-gradient(180deg, rgb(0 0 0 / 18%), transparent);
+        border-bottom: 0;
+      }
+      .bar-left { flex: none; }
+      .bar-left .identity { display: none; }
+      .exit {
+        position: relative;
+        width: 32px;
+        height: 32px;
+        min-height: 0;
+        padding: 0;
+        background: var(--round-bg);
+        border: 0;
+        border-radius: 50%;
+        box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
+        color: var(--round-ink);
+      }
+      .exit:hover { background: var(--round-bg-hover); color: var(--round-ink); }
+      .exit::after { content: ''; position: absolute; inset: -6px -4px; }
+
+      /* What does not fit -- the next level, when the blinds are long -- wraps on to a second
+         line, out of sight; it is in the panel as well. */
+      .bar-timer { flex: 0 1 auto; min-width: 0; }
+      .bar-timer ::ng-deep .blind-timer {
+        flex-wrap: wrap;
+        align-content: flex-start;
+        justify-content: flex-start;
+        gap: 0 var(--space-2);
+        height: 36px;
+        min-width: 0;
+        padding: 0;
+        overflow: hidden;
+        background: none;
+        border: 0;
+        border-radius: 0;
+      }
+      .bar-timer ::ng-deep .level,
+      .bar-timer ::ng-deep .next-blinds {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 1px;
+        height: 36px;
+        line-height: 1.15;
+        white-space: nowrap;
+      }
+      /* Blinds too long for even that are cut short, never dropped. */
+      .bar-timer ::ng-deep .level { max-width: calc(100% - 36px - var(--space-2)); }
+      .bar-timer ::ng-deep .current-blinds { max-width: 100%; }
+      .bar-timer ::ng-deep .blinds-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .bar-timer ::ng-deep .level-badge {
+        padding: 0;
+        background: none;
+        font-size: 10px;
+      }
+      .bar-timer ::ng-deep .current-blinds { flex-direction: row; align-items: baseline; gap: 4px; }
+      .bar-timer ::ng-deep .blinds-value { font-size: var(--text-sm); }
+      .bar-timer ::ng-deep .ante-value { font-size: 10px; }
+      .bar-timer ::ng-deep .timer-display { order: -1; flex: none; width: 36px; height: 36px; }
+      .bar-timer ::ng-deep .time-remaining { font-size: 10px; }
+      .bar-timer ::ng-deep .next-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+      .bar-timer ::ng-deep .next-value { font-size: var(--text-sm); }
+      .bar-timer ::ng-deep .next-ante { display: none; }
+
+      .stats { flex: none; flex-wrap: nowrap; gap: var(--space-3); margin-left: auto; line-height: 1.15; }
+      .stats dt { font-size: 10px; }
+      .stats dd { font-size: var(--text-sm); }
+      .stats + .standings-btn { margin-left: 0; }
+      .standings-btn { margin-left: auto; }
+
+      .notice { gap: var(--space-2); padding: 6px var(--space-2); font-size: var(--text-xs); }
+
+      .play-area { position: relative; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+
+      /* Over the table, never beside it. Above a table's away screen, so it stays usable
+         while sitting out. */
+      .panel-backdrop {
+        position: absolute;
+        inset: 0;
+        z-index: calc(var(--z-modal) - 1);
+        min-height: 0;
+        padding: 0;
+        background: rgb(4 6 12 / 40%);
+        border: 0;
+        border-radius: 0;
+        cursor: default;
+      }
+      .side-panel {
+        position: absolute;
+        inset: 0 0 0 auto;
+        z-index: calc(var(--z-modal) - 1);
+        box-sizing: border-box;
+        width: min(320px, 86%);
+        background: var(--bg-elevated);
+        box-shadow: -8px 0 24px rgb(0 0 0 / 35%);
+        overscroll-behavior: contain;
+        transform: translateX(100%);
+        visibility: hidden;
+        transition:
+          transform var(--duration-base) var(--ease-out),
+          visibility 0s var(--duration-base);
+      }
+      .side-panel.is-open { transform: none; visibility: visible; transition-delay: 0s; }
+      /* The panel is what scrolls, not a list inside it. */
+      .side-panel ::ng-deep .compact .player-list { max-height: none; }
+
+      .panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+      .facts { margin: 0; font-size: var(--text-sm); }
+      .facts div {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--space-2);
+        padding: 5px 0;
+        border-bottom: 1px solid rgb(255 255 255 / 5%);
+      }
+      .facts div:last-child { border-bottom: 0; }
+      .sound {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        flex: none;
+        min-height: 40px;
+        padding: 0 var(--space-3);
+        background: var(--fill-subtle);
+        border: 0;
+        border-radius: var(--radius-sm);
+        color: var(--text-secondary);
+        font-size: var(--text-sm);
+        cursor: pointer;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .side-panel { transition: none; }
     }
   `]
 })
@@ -268,8 +512,14 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
   protected readonly store = inject(TournamentStore);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly uiState = inject(UiStateService);
 
   tournamentId = '';
+
+  readonly soundEnabled = this.uiState.soundEnabled;
+
+  /** The standings panel, where it slides over the table; on a wide screen it is always there. */
+  readonly panelOpen = signal(false);
 
   readonly t = toSignal(this.store.detail$, { initialValue: null as TournamentDetail | null });
   readonly me = toSignal(this.store.me$, { initialValue: null as MyTournamentStatus | null });
@@ -379,6 +629,19 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
   watch(gameId: string): void {
     // Watching your own table is just playing it.
     this.chosenTable.set(gameId === this.me()?.gameId ? null : gameId);
+    this.closePanel();
+  }
+
+  togglePanel(): void {
+    this.panelOpen.update(open => !open);
+  }
+
+  closePanel(): void {
+    this.panelOpen.set(false);
+  }
+
+  toggleSound(): void {
+    this.uiState.toggleSound();
   }
 
   toLobby(): void {

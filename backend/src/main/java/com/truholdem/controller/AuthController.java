@@ -1,6 +1,5 @@
 package com.truholdem.controller;
 
-import com.truholdem.config.OAuth2Config;
 import com.truholdem.config.api.ApiV1Config;
 import com.truholdem.dto.*;
 import com.truholdem.service.AuthService;
@@ -19,9 +18,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
-import java.util.Map;
-
 
 @RestController
 @RequestMapping("/auth")
@@ -31,18 +27,16 @@ public class AuthController {
     private static final Logger logger = LoggerFactory.getLogger(AuthController.class);
 
     private final AuthService authService;
-    private final OAuth2Config oAuth2Config;
 
-    public AuthController(AuthService authService, OAuth2Config oAuth2Config) {
+    public AuthController(AuthService authService) {
         this.authService = authService;
-        this.oAuth2Config = oAuth2Config;
     }
 
     @PostMapping("/login")
     @Operation(
         summary = "User login",
         description = """
-            Authenticate user with username/password and receive JWT tokens.
+            Authenticate with a phone number and password and receive JWT tokens.
             
             **Returns:**
             - `accessToken`: Short-lived JWT for API authentication
@@ -63,7 +57,7 @@ public class AuthController {
         )
     })
     public ResponseEntity<JwtResponseDto> login(@Valid @RequestBody LoginRequestDto loginRequest) {
-        logger.info("Login attempt for username: {}", loginRequest.getUsername());
+        logger.info("Login attempt");
         JwtResponseDto response = authService.login(loginRequest);
         return ResponseEntity.ok(response);
     }
@@ -75,8 +69,9 @@ public class AuthController {
             Register a new user account.
             
             **Requirements:**
-            - Username: 3-50 characters, unique
-            - Email: Valid email format, unique
+            - Phone number: unique; an Ethiopian mobile (09..., 07... or +251...), or any
+              other number written with its country code
+            - Username: 3-50 characters, unique; the name shown at the table
             - Password: Minimum 8 characters
             """
     )
@@ -232,21 +227,5 @@ public class AuthController {
         }
         logger.debug("Token validation request for user: {}", userDetails.getUsername());
         return ResponseEntity.ok(new MessageResponseDto("Token is valid"));
-    }
-
-    @GetMapping("/oauth2/providers")
-    @Operation(
-        summary = "Get available OAuth2 providers",
-        description = "Returns which OAuth2 providers (Google, GitHub) are configured and available"
-    )
-    @ApiResponse(
-        responseCode = "200",
-        description = "OAuth2 provider availability"
-    )
-    public ResponseEntity<Map<String, Object>> getOAuth2Providers() {
-        Map<String, Object> response = new HashMap<>();
-        response.put("google", oAuth2Config.isGoogleConfigured());
-        response.put("github", oAuth2Config.isGithubConfigured());
-        return ResponseEntity.ok(response);
     }
 }

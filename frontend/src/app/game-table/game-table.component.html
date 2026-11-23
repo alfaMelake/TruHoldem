@@ -1,4 +1,5 @@
-<div class="table-screen" data-cy="poker-table" [attr.data-seats]="seatCount()"
+<div class="table-screen" data-cy="poker-table" [class.is-hosted]="hosted()"
+	[class.is-tournament]="tournamentMode()" [attr.data-seats]="seatCount()"
 	[attr.data-hand-number]="hasDealtAHand() ? game()?.handNumber ?? null : null">
 
 	<div *ngIf="isLoading()" class="loading-overlay" data-cy="loading-overlay">
@@ -168,6 +169,7 @@
 				<!-- The avatar sits on the rail; hole cards and the last action are pinned to it. -->
 				<div class="avatar-wrap">
 					<button type="button" class="avatar" (click)="openProfile(player)"
+						[style.--tint]="avatarTint(player)"
 						[attr.aria-label]="'View profile of ' + player.name" data-cy="seat-avatar">
 						<img *ngIf="avatarSrc(player) as src; else initial" class="avatar-img" [src]="src" alt=""
 							(error)="avatarFailed(player)" draggable="false" />
@@ -204,8 +206,11 @@
 						</ng-template>
 					</div>
 
-					<div class="action-badge" *ngIf="getPlayerStatus(player) as status" data-cy="player-status">
-						{{ status }}
+					<div class="action-badge" *ngIf="seatTag(player) as tag" data-cy="player-status">{{ tag }}</div>
+
+					<!-- What the hand won them, over the cards that won it. -->
+					<div class="win-badge" *ngIf="showsWinAmount(player)" data-cy="win-badge">
+						<span class="win-amount" data-cy="win-amount">+{{ winningAmount() | chips: chipUnit() }}</span>
 					</div>
 
 					<!-- How the player feels, over their picture for a few seconds. -->
@@ -229,15 +234,17 @@
 						[style.transform]="'scaleX(' + (turnProgress() ?? 1) + ')'"
 						data-cy="turn-indicator"></div>
 
+					<span class="pod-name" data-cy="player-name">{{ player.name }}</span>
 					<!-- VPIP out of five stars, filled to the fraction. -->
 					<span class="pod-stars" role="img" [attr.aria-label]="starLabel(player)" [title]="starLabel(player)"
 						data-cy="vpip-stars">
 						<span class="star" *ngFor="let fill of starFills()[player.name]" [style.--fill]="fill"></span>
 					</span>
-					<span class="pod-name" data-cy="player-name">{{ player.name }}</span>
 					<span class="pod-chips">
-						<span class="coin" aria-hidden="true"></span>
-						<span class="numeric" data-cy="player-chips">{{ player.chips | chips: chipUnit() }}</span>
+						<span *ngIf="isAllInForAll(player); else stack" data-cy="player-all-in">All-In</span>
+						<ng-template #stack>
+							<span data-cy="player-chips">{{ player.chips | chips: chipUnit() : false }}</span>
+						</ng-template>
 						<!-- Chips added mid-hand, joining the stack when it ends. -->
 						<span class="pod-pending numeric" *ngIf="(player.pendingTopUp ?? 0) > 0"
 							[title]="'+' + player.pendingTopUp + ' after this hand'" data-cy="pending-top-up">
@@ -246,15 +253,8 @@
 					</span>
 				</div>
 
-				<!-- The result of the hand, on the seat that won it. -->
-				<div class="win-badge" *ngIf="isWinner(player)" data-cy="win-badge">
-					<span class="win-amount numeric" *ngIf="showsWinAmount(player)" data-cy="win-amount">
-						+{{ winningAmount() | chips: chipUnit() }}
-					</span>
-					<span class="win-hand" *ngIf="winningHandDescription()" data-cy="win-hand">
-						{{ winningHandDescription() }}
-					</span>
-				</div>
+				<!-- With the hands face up, what each of them is so far. -->
+				<div class="hand-label" *ngFor="let label of handLabelOf(player)" data-cy="hand-label">{{ label }}</div>
 
 				<div class="bet-stack" *ngIf="player.betAmount > 0" data-cy="player-bet">
 					<span class="chip-stack" aria-hidden="true"></span>
@@ -271,13 +271,17 @@
 			<ng-template #emptySeat>
 				<div class="seat seat-empty" [ngClass]="'seat-' + slot.display" [attr.data-cy]="'empty-seat-' + slot.seat">
 					<div class="avatar-wrap">
-						<button type="button" class="seat-take" *ngIf="isCashTable(); else vacantSeat"
+						<button type="button" class="seat-take" *ngIf="isCashTable()"
 							[disabled]="!canTakeSeat()" (click)="openBuyIn(slot.seat)"
 							[attr.aria-label]="canTakeSeat() ? 'Sit in seat ' + (slot.seat + 1) : 'Seat ' + (slot.seat + 1) + ', empty'"
-							[title]="canTakeSeat() ? 'Sit here' : 'Empty seat'" data-cy="take-seat-btn">
-							<app-icon name="chevron" [size]="16" [strokeWidth]="2.25" />
-						</button>
-						<ng-template #vacantSeat><span class="seat-vacant" aria-hidden="true"></span></ng-template>
+							[title]="canTakeSeat() ? 'Sit here' : 'Empty seat'" data-cy="take-seat-btn"></button>
+						<span class="seat-disc" aria-hidden="true">
+							<svg class="seat-arrow" viewBox="0 0 24 24">
+								<path d="M12 3.5v11" />
+								<path d="m6.4 9.1 5.6 5.6 5.6-5.6" />
+								<path d="M5.4 19.5h13.2" />
+							</svg>
+						</span>
 					</div>
 				</div>
 			</ng-template>
@@ -312,11 +316,11 @@
 			<!-- Chat and emotes, side by side. -->
 			<div class="dock-left">
 				<!-- Opens the table chat; a badge counts what arrived while it was shut. -->
-				<button type="button" class="tool-btn" [class.is-on]="chat.isOpen()" (click)="chat.toggle()"
+				<button type="button" class="tool-btn chat-toggle" [class.is-on]="chat.isOpen()" (click)="chat.toggle()"
 					[attr.aria-expanded]="chat.isOpen()" title="Table chat"
 					[attr.aria-label]="chat.unread() ? 'Table chat, ' + chat.unread() + ' unread' : 'Table chat'"
 					data-cy="chat-btn">
-					<app-icon name="chat" [size]="16" />
+					<app-icon name="chat-solid" [size]="22" />
 					<span class="tool-badge numeric" *ngIf="chat.unread() > 0" data-cy="chat-unread">
 						{{ chat.unread() > 9 ? '9+' : chat.unread() }}
 					</span>
@@ -328,7 +332,7 @@
 					<button type="button" class="tool-btn" [class.is-on]="emoteTrayOpen()" (click)="toggleEmoteTray()"
 						[disabled]="!reactions.canSend()" [attr.aria-expanded]="emoteTrayOpen()" aria-haspopup="menu"
 						title="Emotes" aria-label="Emotes" data-cy="emote-btn">
-						<app-icon name="smile" [size]="16" />
+						<app-icon name="smile" [size]="22" [strokeWidth]="2" />
 					</button>
 
 					<div class="emote-tray" *ngIf="emoteTrayOpen()" role="menu" aria-label="Emotes" data-cy="emote-tray">
@@ -361,7 +365,7 @@
 				<button type="button" class="tool-btn" [class.is-active]="isAway()" (click)="togglePlayerMenu()"
 					[attr.aria-expanded]="playerMenuOpen()" aria-haspopup="menu" aria-label="Player options"
 					title="Player options" data-cy="player-options-btn">
-					<app-icon name="chevron-right" [size]="16" />
+					<app-icon name="options-solid" [size]="22" />
 				</button>
 
 				<div class="player-menu-list" *ngIf="playerMenuOpen()" role="menu" data-cy="player-options-menu">

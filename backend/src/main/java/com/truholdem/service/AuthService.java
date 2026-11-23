@@ -26,6 +26,9 @@ public class AuthService {
 
     private static final Logger logger = LoggerFactory.getLogger(AuthService.class);
 
+    /** A username nobody can have, to sign in as when a phone number has no account. */
+    private static final String NO_ACCOUNT = "";
+
     private final AuthenticationManager authenticationManager;
     private final UserService userService;
     private final RefreshTokenService refreshTokenService;
@@ -44,20 +47,21 @@ public class AuthService {
         this.refreshTokenRepository = refreshTokenRepository;
     }
 
+    /**
+     * Signs in with a phone number and password, and with nothing else: a username is a
+     * public name at the table, not something to sign in with.
+     */
     @Transactional
     public JwtResponseDto login(LoginRequestDto loginRequest) {
-        logger.info("Attempting login for username: {}", loginRequest.getUsername());
-        logger.debug("Login password length: {}, first char code: {}, last char code: {}",
-            loginRequest.getPassword().length(),
-            (int) loginRequest.getPassword().charAt(0),
-            (int) loginRequest.getPassword().charAt(loginRequest.getPassword().length() - 1));
+        // A number with no account is put through the same password check as one that has
+        // an account, so neither the answer nor the time it takes gives away which it was.
+        String username = userService.findByPhoneNumber(loginRequest.getPhoneNumber())
+                .map(User::getUsername)
+                .orElse(NO_ACCOUNT);
 
         try {
             Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                    loginRequest.getUsername(),
-                    loginRequest.getPassword()
-                )
+                new UsernamePasswordAuthenticationToken(username, loginRequest.getPassword())
             );
 
             User user = (User) authentication.getPrincipal();
@@ -77,15 +81,14 @@ public class AuthService {
                 "Bearer",
                 jwtUtil.getTokenExpiration(),
                 user.getUsername(),
-                user.getEmail(),
                 user.getRoles().stream()
                     .map(role -> role.getName())
                     .toList()
             );
 
         } catch (AuthenticationException e) {
-            logger.warn("Login failed for username: {} - {}", loginRequest.getUsername(), e.getMessage());
-            throw new InvalidCredentialsException("Invalid username or password");
+            logger.warn("Login failed - {}", e.getMessage());
+            throw new InvalidCredentialsException("Invalid phone number or password");
         }
     }
 
@@ -117,7 +120,6 @@ public class AuthService {
                         "Bearer",
                         jwtUtil.getTokenExpiration(),
                         user.getUsername(),
-                        user.getEmail(),
                         user.getRoles().stream()
                             .map(role -> role.getName())
                             .toList()

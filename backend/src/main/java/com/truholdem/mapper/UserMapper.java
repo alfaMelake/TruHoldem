@@ -25,11 +25,10 @@ public interface UserMapper {
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "lastLogin", ignore = true)
     @Mapping(target = "active", constant = "true")
-    @Mapping(target = "emailVerified", constant = "false")
     @Mapping(target = "avatarUrl", ignore = true)
     @Mapping(target = "refreshTokens", ignore = true)
-    @Mapping(target = "oauthProvider", ignore = true)
-    @Mapping(target = "oauthId", ignore = true)
+    @Mapping(target = "firstName", ignore = true)
+    @Mapping(target = "lastName", ignore = true)
     @Mapping(target = "authorities", ignore = true)
     User toEntity(UserRegistrationDto registrationDto);
 

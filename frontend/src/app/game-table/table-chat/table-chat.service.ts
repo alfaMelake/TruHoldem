@@ -77,6 +77,7 @@ export class TableChatService implements OnDestroy {
   readonly messages = this._messages.asReadonly();
 
   readonly isOpen = signal(false);
+  /** What there is to see in the shut panel: news, and sends of our own that failed. */
   readonly unread = signal(0);
 
   /** The viewer's seat, which is how their own messages are told apart. */
@@ -305,6 +306,8 @@ export class TableChatService implements OnDestroy {
       error: (err: HttpErrorResponse) => {
         if (session !== this.session) return;
         this.updateByClientId(clientId, m => ({ ...m, status: 'failed', error: failureReason(err) }));
+        // Sending shuts the panel, so a failure would otherwise pass unseen.
+        if (!this.isOpen()) this.unread.update(n => n + 1);
       },
     });
   }

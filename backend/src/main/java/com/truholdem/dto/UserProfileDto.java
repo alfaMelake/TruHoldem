@@ -9,13 +9,12 @@ public class UserProfileDto {
 
     private UUID id;
     private String username;
-    private String email;
+    private String phoneNumber;
     private String firstName;
     private String lastName;
     private String fullName;
     private String avatarUrl;
     private boolean isActive;
-    private boolean isEmailVerified;
     private Instant lastLogin;
     private Instant createdAt;
     private List<String> roles;
@@ -41,12 +40,12 @@ public class UserProfileDto {
         this.username = username;
     }
 
-    public String getEmail() {
-        return email;
+    public String getPhoneNumber() {
+        return phoneNumber;
     }
 
-    public void setEmail(String email) {
-        this.email = email;
+    public void setPhoneNumber(String phoneNumber) {
+        this.phoneNumber = phoneNumber;
     }
 
     public String getFirstName() {
@@ -87,14 +86,6 @@ public class UserProfileDto {
 
     public void setActive(boolean active) {
         isActive = active;
-    }
-
-    public boolean isEmailVerified() {
-        return isEmailVerified;
-    }
-
-    public void setEmailVerified(boolean emailVerified) {
-        isEmailVerified = emailVerified;
     }
 
     public Instant getLastLogin() {

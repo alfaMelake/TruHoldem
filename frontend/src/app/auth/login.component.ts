@@ -5,7 +5,7 @@ import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angula
 import { Router, RouterModule } from '@angular/router';
 import { AuthService, LoginRequest } from '../services/auth.service';
 import { ErrorHandlerService } from '../services/error-handler.service';
-import { environment } from '../../environments/environment';
+import { parsePhoneNumber, phoneNumberValidator } from './phone-number';
 
 @Component({
   selector: 'app-login',
@@ -26,14 +26,9 @@ export class LoginComponent implements OnInit {
   isLoading = false;
   showPassword = false;
 
-  // OAuth availability flags
-  googleEnabled = false;
-  githubEnabled = false;
-  oauthLoaded = false;
-
   constructor() {
     this.loginForm = this.fb.group({
-      username: ['', [Validators.required, Validators.minLength(3)]],
+      phoneNumber: ['', [Validators.required, phoneNumberValidator]],
       password: ['', [Validators.required, Validators.minLength(6)]],
       rememberMe: [false]
     });
@@ -43,25 +38,6 @@ export class LoginComponent implements OnInit {
     if (this.authService.isAuthenticated()) {
       this.router.navigate(['/game']);
     }
-
-    // Check OAuth availability
-    this.checkOAuthProviders();
-  }
-
-  private checkOAuthProviders(): void {
-    fetch(`${environment.apiUrl}/auth/oauth2/providers`)
-      .then(response => response.json())
-      .then((data: Record<string, boolean>) => {
-        this.googleEnabled = data['google'] === true;
-        this.githubEnabled = data['github'] === true;
-        this.oauthLoaded = true;
-      })
-      .catch(() => {
-        // Backend not available - hide OAuth buttons
-        this.googleEnabled = false;
-        this.githubEnabled = false;
-        this.oauthLoaded = true;
-      });
   }
 
   onLogin(): void {
@@ -72,7 +48,7 @@ export class LoginComponent implements OnInit {
 
     this.isLoading = true;
     const loginRequest: LoginRequest = {
-      username: this.loginForm.value.username,
+      phoneNumber: parsePhoneNumber(this.loginForm.value.phoneNumber) ?? this.loginForm.value.phoneNumber,
       password: this.loginForm.value.password
     };
 
@@ -85,8 +61,8 @@ export class LoginComponent implements OnInit {
       error: (error) => {
         this.isLoading = false;
         this.errorHandler.handleHttpError(error);
-        
-        
+
+
         this.loginForm.patchValue({ password: '' });
       }
     });
@@ -107,21 +83,5 @@ export class LoginComponent implements OnInit {
         control.markAsTouched();
       }
     });
-  }
-
-  loginWithGoogle(): void {
-    if (this.googleEnabled) {
-      window.location.href = environment.googleOAuthUrl;
-    }
-  }
-
-  loginWithGitHub(): void {
-    if (this.githubEnabled) {
-      window.location.href = environment.githubOAuthUrl;
-    }
-  }
-
-  get isAnyOAuthEnabled(): boolean {
-    return this.googleEnabled || this.githubEnabled;
   }
 }

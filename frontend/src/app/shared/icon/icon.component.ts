@@ -66,6 +66,14 @@ const ICON_PATHS: Record<string, string> = {
     '<path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/><path d="m16 9 5 6"/><path d="m21 9-5 6"/>',
   history:
     '<path d="M3 12a9 9 0 1 0 2.6-6.4"/><path d="M3 4v5h5"/><path d="M12 7v5l3.5 2"/>',
+  home:
+    '<path d="M2.8 11.4 12 3.6l9.2 7.8"/><path d="M5.4 11.6 12 6l6.6 5.6v8h-4.5v-4.9H9.9v4.9H5.4z" fill="currentColor"/>',
+  // Solid, for the round buttons over a table: a bubble with its dots cut out, and a disc
+  // with an arrow cut out of it.
+  'chat-solid':
+    '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 3.6c5.2 0 9.4 3.5 9.4 7.9s-4.2 7.9-9.4 7.9c-1 0-2-.1-2.9-.4l-4.4 1.8 1-3.9c-1.9-1.4-3.1-3.3-3.1-5.4 0-4.4 4.2-7.9 9.4-7.9Zm-4.4 6.4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm4.4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm4.4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/>',
+  'options-solid':
+    '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 2.6a9.4 9.4 0 1 1 0 18.8 9.4 9.4 0 0 1 0-18.8Zm-1.4 4.6L8.9 8.9l3.1 3.1-3.1 3.1 1.7 1.7 4.8-4.8-4.8-4.8Z"/>',
   chat: '<path d="M20 15a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9Z"/>',
   smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01"/><path d="M15 9.5h.01"/>',
   logout:

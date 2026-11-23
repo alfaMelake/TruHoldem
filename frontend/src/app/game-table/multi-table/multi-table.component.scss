@@ -7,20 +7,26 @@
 }
 
 .mt {
-  // Header controls are round buttons of this size; a tab is as tall, and half again
-  // as wide.
-  --mt-size: 40px;
-  --mt-tab-w: calc(var(--mt-size) * 1.5);
-  --mt-btn-bg: #24333f;
-  --mt-tab-bg: #1f2c36;
-  --mt-tab-active-bg: #2f4553;
+  // The round buttons are this size. A tab is a pill as tall as they are, and this much
+  // wider, in their colour when it is the table on screen and a darker one when it is not.
+  --mt-btn: 36px;
+  --mt-tab-w: calc(var(--mt-btn) * 1.65);
+  --mt-tab-bg: rgb(33 46 57 / 88%);
+  // Space round the tabs inside their strip: for the turn ring, and for a thumb. It is also
+  // what keeps the header its height.
+  --mt-strip-pad: 5px;
 
   position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: #18232c;
+  // The room, all the way up behind the header: charcoal with a faint wallpaper, lit from
+  // the middle. The tables in it are drawn straight on to it.
+  background:
+    radial-gradient(80% 65% at 50% 45%, rgb(255 255 255 / 4%) 0%, transparent 70%),
+    url('../../../assets/table/backdrop.png') 0 0 / 64px 64px,
+    #1b1e22;
 }
 
 // ------------------------------------------------------------------ header --
@@ -33,8 +39,8 @@
   gap: var(--space-2);
   flex: none;
   padding: var(--space-2) var(--space-3);
-  background: rgb(11 13 22 / 70%);
-  border-bottom: 1px solid var(--border-subtle);
+  // All but clear, so the room shows through.
+  background: linear-gradient(180deg, rgb(0 0 0 / 18%), transparent);
 }
 
 .mt-btn {
@@ -42,22 +48,27 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: var(--mt-size);
-  height: var(--mt-size);
+  width: var(--mt-btn);
+  height: var(--mt-btn);
   min-height: 0;
   padding: 0;
-  background: var(--mt-btn-bg);
-  border: 1px solid rgb(255 255 255 / 6%);
+  background: var(--round-bg);
+  border: 0;
   border-radius: 50%;
-  color: var(--text-secondary);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
+  color: var(--round-ink);
   cursor: pointer;
-  transition:
-    background var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out);
+  transition: background var(--duration-fast) var(--ease-out);
+
+  // Easier to hit than it looks.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -6px -3px;
+  }
 
   &:hover:not(:disabled) {
-    background: var(--mt-tab-active-bg);
-    color: var(--text-primary);
+    background: var(--round-bg-hover);
   }
 
   &:disabled {
@@ -120,7 +131,8 @@
 .mt-nav {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  // As far apart as the buttons are.
+  gap: inherit;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -128,11 +140,13 @@
 .mt-strip {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: inherit;
   flex: 0 1 auto;
   min-width: 0;
-  // Room for the turn ring drawn just outside each tab.
-  padding: 3px;
+  // Room for the turn ring drawn just outside each tab, given back at the ends so the first
+  // and last tabs stand as far from the buttons as the buttons do from each other.
+  margin-inline: -3px;
+  padding: var(--mt-strip-pad) 3px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
@@ -150,36 +164,46 @@
   flex: none;
   box-sizing: border-box;
   width: var(--mt-tab-w);
-  height: var(--mt-size);
+  height: var(--mt-btn);
   min-height: 0;
-  padding: 0 4px;
+  padding: 0 6px;
   background: var(--mt-tab-bg);
-  border: 1px solid rgb(255 255 255 / 5%);
-  border-radius: 12px;
-  color: var(--text-muted);
+  border: 0;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
+  color: var(--text-secondary);
   cursor: pointer;
   scroll-snap-align: center;
   transition:
     background var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out);
 
+  // Easier to hit than it looks.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: calc(var(--mt-strip-pad) * -1) -3px;
+  }
+
   &:hover {
-    background: var(--mt-btn-bg);
-    color: var(--text-secondary);
+    background: var(--round-bg);
   }
 
   &.is-active {
-    background: var(--mt-tab-active-bg);
-    border-color: rgb(255 255 255 / 22%);
-    color: var(--text-primary);
+    background: var(--round-bg);
+    color: var(--round-ink);
+  }
+
+  // Which one of several is on screen: cards hide most of the colour that says so.
+  &.is-active:not(:only-child) {
+    box-shadow: 0 0 0 1.5px rgb(255 255 255 / 55%);
   }
 }
 
 .mt-tab-label {
   overflow: hidden;
   max-width: 100%;
-  font-size: var(--text-2xs);
+  font-size: 10px;
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -189,17 +213,13 @@
 // Unread chat at that table.
 .mt-unread {
   position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 7px;
-  height: 7px;
+  top: 0;
+  right: 5px;
+  width: 8px;
+  height: 8px;
   background: var(--danger);
   border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--mt-tab-bg);
-
-  .is-active & {
-    box-shadow: 0 0 0 2px var(--mt-tab-active-bg);
-  }
+  box-shadow: 0 0 0 2px rgb(22 27 33);
 }
 
 // At the limit the plus still answers -- with why it cannot open another -- but looks spent.
@@ -275,63 +295,35 @@
 // --------------------------------------------------------------- add stack --
 .mt-stack {
   margin-left: auto;
-  color: var(--money, #1fd13a);
+
+  // Over to the left a little, to leave the corner to its plus.
+  app-icon {
+    transform: translate(-1px, -1px);
+  }
 
   .mt-stack-plus {
     position: absolute;
-    right: 5px;
+    right: 4px;
     bottom: 4px;
-    font-size: 12px;
-    font-weight: var(--weight-bold);
+    font-size: 13px;
+    font-weight: 900;
     line-height: 1;
   }
 }
 
 // ---------------------------------------------------------------- info "i" --
-// A small ringed "i" at the very end of the header. The button is as tall as the others,
-// so it is as easy to hit; the mark inside it is what is small.
-.mt-info-btn {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: calc(var(--mt-size) * 0.8);
-  height: var(--mt-size);
-  min-height: 0;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  color: var(--text-secondary);
-  cursor: pointer;
-
-  &:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
-  &:hover:not(:disabled) .mt-info-mark,
-  &.is-on .mt-info-mark {
-    background: var(--mt-tab-active-bg);
-    border-color: rgb(255 255 255 / 45%);
-    color: var(--text-primary);
-  }
-}
-
+// The letter: an italic serif "i", over half as tall as its button.
 .mt-info-mark {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  background: var(--mt-btn-bg);
-  border: 1.5px solid rgb(255 255 255 / 28%);
-  border-radius: 50%;
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: 14px;
+  font-size: calc(var(--mt-btn) * 0.58);
   font-style: italic;
   font-weight: var(--weight-bold);
   line-height: 1;
-  transition:
-    background var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out);
+}
+
+// Its panel is open.
+.mt-info-btn.is-on {
+  background: var(--accent);
 }
 
 // -------------------------------------------------------------- info panel --
@@ -570,7 +562,8 @@
 // ------------------------------------------------------------------ phones --
 @media (width <= 680px) {
   .mt {
-    --mt-size: 38px;
+    --mt-btn: 32px;
+    --mt-strip-pad: 6px;
   }
 
   .mt-bar {
@@ -580,24 +573,26 @@
 }
 
 // ------------------------------------------------------------ tab content --
-// The player's own two cards at the table, side by side and as large as the tab
-// allows, with the stakes on a strip along the foot so the table stays identifiable.
+// The player's own two cards at the table, side by side and as large as the pill's round
+// ends allow, with the stakes on a strip along the foot so the table stays identifiable.
 .mt-cards {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
+  padding-top: 3px;
   overflow: hidden;
-  border-radius: 11px;
+  border-radius: inherit;
 }
 
 // More specific than the card's own size rule, which would otherwise win and draw a
 // table-sized card cropped to the tab.
 .mt-cards app-playing-card.mt-card {
-  --card-width: 24px;
+  --card-width: 20px;
 
   animation: none;
 }
@@ -607,7 +602,10 @@
   right: 0;
   bottom: 0;
   left: 0;
-  padding: 1px 0;
+  // In from the pill's round ends.
+  padding: 1px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: rgb(10 14 20 / 72%);
   color: rgb(255 255 255 / 82%);
   font-size: 8.5px;
@@ -634,6 +632,9 @@
   pointer-events: none;
 
   rect {
+    // Round ends, like the tab's: half of how tall this is.
+    rx: calc(var(--mt-btn) / 2 + 2px);
+    ry: calc(var(--mt-btn) / 2 + 2px);
     fill: none;
     stroke-width: 2.5px;
     vector-effect: non-scaling-stroke;
@@ -676,8 +677,7 @@
 
 // On the clock: the tab lifts a touch too, so a waiting decision is found at a glance.
 .mt-tab.is-turn {
-  border-color: rgb(168 85 247 / 45%);
-  box-shadow: 0 0 10px rgb(168 85 247 / 35%);
+  box-shadow: 0 0 6px rgb(168 85 247 / 45%);
 }
 
 // --------------------------------------------------------------- folded --
@@ -716,6 +716,6 @@
 
 @media (width <= 680px) {
   .mt-cards app-playing-card.mt-card {
-    --card-width: 22px;
+    --card-width: 18px;
   }
 }

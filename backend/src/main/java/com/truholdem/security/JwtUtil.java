@@ -1,6 +1,7 @@
 package com.truholdem.security;
 
 import com.truholdem.config.AppProperties;
+import com.truholdem.model.User;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
 import org.slf4j.Logger;
@@ -21,6 +22,9 @@ public class JwtUtil {
 
     private static final Logger logger = LoggerFactory.getLogger(JwtUtil.class);
 
+    /** The claim naming the account a token was issued to. */
+    private static final String ACCOUNT_CLAIM = "uid";
+
     private final AppProperties appProperties;
     private final SecretKey secretKey;
 
@@ -30,12 +34,14 @@ public class JwtUtil {
     }
 
     public String generateToken(UserDetails userDetails) {
-        Map<String, Object> claims = new HashMap<>();
-        return createToken(claims, userDetails.getUsername());
+        return generateTokenWithClaims(userDetails, Map.of());
     }
 
     public String generateTokenWithClaims(UserDetails userDetails, Map<String, Object> extraClaims) {
         Map<String, Object> claims = new HashMap<>(extraClaims);
+        if (userDetails instanceof User user && user.getId() != null) {
+            claims.put(ACCOUNT_CLAIM, user.getId().toString());
+        }
         return createToken(claims, userDetails.getUsername());
     }
 
@@ -67,11 +73,25 @@ public class JwtUtil {
     public Boolean validateToken(String token, UserDetails userDetails) {
         try {
             final String username = getUsernameFromToken(token);
-            return (username.equals(userDetails.getUsername()) && !isTokenExpired(token));
+            return username.equals(userDetails.getUsername()) && !isTokenExpired(token)
+                    && isForAccount(token, userDetails);
         } catch (JwtException e) {
             logger.warn("JWT validation failed: {}", e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * Whether a token was issued to this very account, and not to an earlier one of the
+     * same name: a username is free again once its account is removed, and a token
+     * outlives the account it was issued to.
+     */
+    private boolean isForAccount(String token, UserDetails userDetails) {
+        if (!(userDetails instanceof User user) || user.getId() == null) {
+            return true;
+        }
+        String account = getClaimFromToken(token, claims -> claims.get(ACCOUNT_CLAIM, String.class));
+        return user.getId().toString().equals(account);
     }
 
     public Boolean validateToken(String token) {

@@ -2,10 +2,6 @@ export const environment = {
   production: false,
   apiUrl: '/api',
   wsUrl: '/api/ws',
-
-  // OAuth2 URLs
-  googleOAuthUrl: '/api/auth/oauth2/authorize/google',
-  githubOAuthUrl: '/api/auth/oauth2/authorize/github',
   
   
   defaultStartingChips: 1000,

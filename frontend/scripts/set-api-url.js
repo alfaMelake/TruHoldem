@@ -34,8 +34,6 @@ const wsBase = apiBase.replace(/^http/, 'ws');
 const replacements = {
   apiUrl: `${apiBase}/api`,
   wsUrl: `${wsBase}/api/ws`,
-  googleOAuthUrl: `${apiBase}/api/auth/oauth2/authorize/google`,
-  githubOAuthUrl: `${apiBase}/api/auth/oauth2/authorize/github`,
 };
 
 const target = path.join(__dirname, '..', 'src', 'environments', 'environment.prod.ts');

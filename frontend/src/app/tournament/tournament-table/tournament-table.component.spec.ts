@@ -136,6 +136,72 @@ describe('TournamentTableComponent', () => {
     expect(shownTable()).not.toBeNull();
   });
 
+  describe('the standings panel, where it slides over the table', () => {
+    const isOpen = () => el('standings-panel')!.classList.contains('is-open');
+    const press = (cy: string) => {
+      el(cy)!.click();
+      fixture.detectChanges();
+    };
+
+    beforeEach(async () => create());
+
+    it('is shut until its button is pressed, and the button says which', () => {
+      expect(isOpen()).toBe(false);
+      expect(el('standings-btn')!.getAttribute('aria-expanded')).toBe('false');
+      expect(el('standings-backdrop')).toBeNull();
+
+      press('standings-btn');
+      expect(isOpen()).toBe(true);
+      expect(el('standings-btn')!.getAttribute('aria-expanded')).toBe('true');
+
+      press('standings-btn');
+      expect(isOpen()).toBe(false);
+    });
+
+    it('shuts by its own button, by a tap beside it, and on Escape', () => {
+      press('standings-btn');
+      press('close-standings-btn');
+      expect(isOpen()).toBe(false);
+
+      press('standings-btn');
+      press('standings-backdrop');
+      expect(isOpen()).toBe(false);
+
+      press('standings-btn');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      fixture.detectChanges();
+      expect(isOpen()).toBe(false);
+    });
+
+    it('gets out of the way of the table picked in it', () => {
+      press('standings-btn');
+      (fixture.nativeElement.querySelector('.table-switch .chip:not(.mine)') as HTMLElement).click();
+      fixture.detectChanges();
+
+      expect(shownTable()).toBe('game-2');
+      expect(isOpen()).toBe(false);
+    });
+
+    it('gives the blinds the bar may have cut short in full', () => {
+      store.detail$.next(detail({
+        status: 'RUNNING', tables,
+        currentBlinds: { level: 12, smallBlind: 100000, bigBlind: 200000, ante: 25000 },
+      }));
+      fixture.detectChanges();
+
+      expect(el('panel-blinds')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('100,000/200,000 · ante 25,000');
+    });
+
+    it('turns the sound on and off', () => {
+      const sound = () => el('tournament-sound-btn')!;
+      const before = sound().getAttribute('aria-pressed');
+      press('tournament-sound-btn');
+      expect(sound().getAttribute('aria-pressed')).not.toBe(before);
+      press('tournament-sound-btn');
+      expect(sound().getAttribute('aria-pressed')).toBe(before);
+    });
+  });
+
   it('goes back to the lobby when the table is left', async () => {
     await create();
     const router = TestBed.inject(Router);

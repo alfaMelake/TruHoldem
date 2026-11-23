@@ -1,7 +1,6 @@
 package com.truholdem.model;
 
 import jakarta.persistence.*;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.security.core.GrantedAuthority;
@@ -25,21 +24,14 @@ public class User implements UserDetails {
     @Size(min = 3, max = 50)
     private String username;
 
-    @Column(name = "email", unique = true, nullable = false, length = 100)
+    /** What the account signs in with, in E.164 form (see PhoneNumber). Never shown to other players. */
+    @Column(name = "phone_number", unique = true, nullable = false, length = 16)
     @NotBlank
-    @Email
-    @Size(max = 100)
-    private String email;
+    @Size(max = 16)
+    private String phoneNumber;
 
-    @Column(name = "password_hash")
+    @Column(name = "password_hash", nullable = false)
     private String passwordHash;
-
-    @Column(name = "oauth_provider", length = 20)
-    @Enumerated(EnumType.STRING)
-    private OAuthProvider oauthProvider;
-
-    @Column(name = "oauth_id", length = 255)
-    private String oauthId;
 
     @Column(name = "first_name", length = 50)
     @Size(max = 50)
@@ -54,9 +46,6 @@ public class User implements UserDetails {
 
     @Column(name = "is_active", nullable = false)
     private boolean isActive = true;
-
-    @Column(name = "is_email_verified", nullable = false)
-    private boolean isEmailVerified = false;
 
     @Column(name = "last_login")
     private Instant lastLogin;
@@ -80,9 +69,9 @@ public class User implements UserDetails {
 
     public User() {}
 
-    public User(String username, String email, String passwordHash) {
+    public User(String username, String phoneNumber, String passwordHash) {
         this.username = username;
-        this.email = email;
+        this.phoneNumber = phoneNumber;
         this.passwordHash = passwordHash;
         this.createdAt = Instant.now();
         this.updatedAt = Instant.now();
@@ -150,12 +139,12 @@ public class User implements UserDetails {
         this.username = username;
     }
 
-    public String getEmail() {
-        return email;
+    public String getPhoneNumber() {
+        return phoneNumber;
     }
 
-    public void setEmail(String email) {
-        this.email = email;
+    public void setPhoneNumber(String phoneNumber) {
+        this.phoneNumber = phoneNumber;
     }
 
     public String getPasswordHash() {
@@ -201,14 +190,6 @@ public class User implements UserDetails {
 
     public void setActive(boolean active) {
         isActive = active;
-    }
-
-    public boolean isEmailVerified() {
-        return isEmailVerified;
-    }
-
-    public void setEmailVerified(boolean emailVerified) {
-        isEmailVerified = emailVerified;
     }
 
     public Instant getLastLogin() {
@@ -259,26 +240,6 @@ public class User implements UserDetails {
         this.refreshTokens = refreshTokens;
     }
 
-    public OAuthProvider getOauthProvider() {
-        return oauthProvider;
-    }
-
-    public void setOauthProvider(OAuthProvider oauthProvider) {
-        this.oauthProvider = oauthProvider;
-    }
-
-    public String getOauthId() {
-        return oauthId;
-    }
-
-    public void setOauthId(String oauthId) {
-        this.oauthId = oauthId;
-    }
-
-    public boolean isOAuthUser() {
-        return oauthProvider != null;
-    }
-
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -297,7 +258,6 @@ public class User implements UserDetails {
         return "User{" +
                 "id=" + id +
                 ", username='" + username + '\'' +
-                ", email='" + email + '\'' +
                 ", isActive=" + isActive +
                 ", createdAt=" + createdAt +
                 '}';

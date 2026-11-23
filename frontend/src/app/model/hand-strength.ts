@@ -41,6 +41,14 @@ const RANK_NAMES: Record<number, [string, string]> = {
 const one = (rank: number): string => RANK_NAMES[rank]?.[0] ?? '?';
 const many = (rank: number): string => RANK_NAMES[rank]?.[1] ?? '?';
 
+/** A hand by its kind, and the ranks that make it, the most telling first. */
+interface BestHand {
+  kind:
+    | 'royal-flush' | 'straight-flush' | 'quads' | 'full-house' | 'flush'
+    | 'straight' | 'trips' | 'two-pair' | 'pair' | 'high-card';
+  ranks: number[];
+}
+
 /**
  * Describes the best hand available from these cards, or null if there is nothing to
  * describe yet.
@@ -49,6 +57,49 @@ const many = (rank: number): string => RANK_NAMES[rank]?.[1] ?? '?';
  * @param board the community cards, which may be empty
  */
 export function describeBestHand(hole: Card[] | undefined, board: Card[] | undefined): string | null {
+  const best = bestHand(hole, board);
+  if (!best) return null;
+
+  const [first, second] = best.ranks;
+  switch (best.kind) {
+    case 'royal-flush': return 'Royal Flush';
+    case 'straight-flush': return `Straight Flush, ${one(first)} high`;
+    case 'quads': return `Four of a Kind, ${many(first)}`;
+    case 'full-house': return `Full House, ${many(first)} full of ${many(second)}`;
+    case 'flush': return `Flush, ${one(first)} high`;
+    case 'straight': return `Straight, ${one(first)} high`;
+    case 'trips': return `Three of a Kind, ${many(first)}`;
+    case 'two-pair': return `Two Pair, ${many(first)} and ${many(second)}`;
+    case 'pair': return `One Pair, ${many(first)}`;
+    case 'high-card': return `${one(first)} High`;
+  }
+}
+
+/** The same, in as few letters as a box under a nameplate has room for. */
+export function labelBestHand(hole: Card[] | undefined, board: Card[] | undefined): string | null {
+  const best = bestHand(hole, board);
+  if (!best) return null;
+
+  const [first, second] = best.ranks.map(short);
+  switch (best.kind) {
+    case 'royal-flush': return 'Royal Flush';
+    case 'straight-flush': return `Straight Flush ${first}`;
+    case 'quads': return `Four of a Kind ${first}`;
+    case 'full-house': return `Full House ${first}'s and ${second}'s`;
+    case 'flush': return `Flush ${first} high`;
+    case 'straight': return `Straight ${first} high`;
+    case 'trips': return `Three of a Kind ${first}`;
+    case 'two-pair': return `Two Pair ${first}'s and ${second}'s`;
+    case 'pair': return `Pair of ${first}'s`;
+    case 'high-card': return `High Card ${first}`;
+  }
+}
+
+/** A rank as a card prints it: A, K, Q, J, 10, 9. */
+const short = (rank: number): string =>
+  ({ 14: 'A', 13: 'K', 12: 'Q', 11: 'J' } as Record<number, string>)[rank] ?? String(rank);
+
+function bestHand(hole: Card[] | undefined, board: Card[] | undefined): BestHand | null {
   const cards = [...(hole ?? []), ...(board ?? [])].filter(Boolean);
   if (cards.length < 2) return null;
 
@@ -75,29 +126,26 @@ export function describeBestHand(hole: Card[] | undefined, board: Card[] | undef
   const straightFlushHigh = flushSuit ? highestStraight(flushRanks) : null;
   if (straightFlushHigh) {
     return straightFlushHigh === RANK_ORDER.ACE
-      ? 'Royal Flush'
-      : `Straight Flush, ${one(straightFlushHigh)} high`;
+      ? { kind: 'royal-flush', ranks: [] }
+      : { kind: 'straight-flush', ranks: [straightFlushHigh] };
   }
 
-  if (quads.length) return `Four of a Kind, ${many(quads[0])}`;
+  if (quads.length) return { kind: 'quads', ranks: [quads[0]] };
 
   // Two sets of trips make a full house out of the higher set and a pair from the lower.
-  if (trips.length >= 2) return `Full House, ${many(trips[0])} full of ${many(trips[1])}`;
-  if (trips.length && pairs.length) return `Full House, ${many(trips[0])} full of ${many(pairs[0])}`;
+  if (trips.length >= 2) return { kind: 'full-house', ranks: [trips[0], trips[1]] };
+  if (trips.length && pairs.length) return { kind: 'full-house', ranks: [trips[0], pairs[0]] };
 
-  if (flushSuit) {
-    const high = Math.max(...flushRanks);
-    return `Flush, ${one(high)} high`;
-  }
+  if (flushSuit) return { kind: 'flush', ranks: [Math.max(...flushRanks)] };
 
   const straightHigh = highestStraight(ranks);
-  if (straightHigh) return `Straight, ${one(straightHigh)} high`;
+  if (straightHigh) return { kind: 'straight', ranks: [straightHigh] };
 
-  if (trips.length) return `Three of a Kind, ${many(trips[0])}`;
-  if (pairs.length >= 2) return `Two Pair, ${many(pairs[0])} and ${many(pairs[1])}`;
-  if (pairs.length) return `One Pair, ${many(pairs[0])}`;
+  if (trips.length) return { kind: 'trips', ranks: [trips[0]] };
+  if (pairs.length >= 2) return { kind: 'two-pair', ranks: [pairs[0], pairs[1]] };
+  if (pairs.length) return { kind: 'pair', ranks: [pairs[0]] };
 
-  return `${one(Math.max(...ranks))} High`;
+  return { kind: 'high-card', ranks: [Math.max(...ranks)] };
 }
 
 /** The suit we hold five or more of, if any. */

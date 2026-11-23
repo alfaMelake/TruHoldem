@@ -66,23 +66,20 @@ class AuthControllerIT {
         jwtResponse.setTokenType("Bearer");
         jwtResponse.setExpiresIn(3600L);
         jwtResponse.setUsername("testuser");
-        jwtResponse.setEmail("test@example.com");
         jwtResponse.setRoles(Collections.singletonList("ROLE_USER"));
 
         successMessage = new MessageResponseDto("Operation successful");
 
         
         validLogin = new LoginRequestDto();
-        validLogin.setUsername("testuser");
+        validLogin.setPhoneNumber("0911234567");
         validLogin.setPassword("password123");
 
         
         validRegistration = new UserRegistrationDto();
+        validRegistration.setPhoneNumber("0911234567");
         validRegistration.setUsername("newuser");
-        validRegistration.setEmail("newuser@example.com");
         validRegistration.setPassword("securePassword123");
-        validRegistration.setFirstName("John");
-        validRegistration.setLastName("Doe");
 
         
         validRefresh = new TokenRefreshRequestDto();
@@ -131,10 +128,10 @@ class AuthControllerIT {
         }
 
         @Test
-        @DisplayName("Should reject duplicate email - returns 409")
-        void register_ExistingEmail_Returns409() throws Exception {
+        @DisplayName("Should reject a phone number already registered - returns 409 and says so")
+        void register_ExistingPhoneNumber_Returns409() throws Exception {
             when(authService.register(any(UserRegistrationDto.class)))
-                    .thenThrow(new UserAlreadyExistsException("Email already registered"));
+                    .thenThrow(new UserAlreadyExistsException("This phone number is already registered"));
 
             mockMvc.perform(post(BASE_URL + "/register")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -143,19 +140,19 @@ class AuthControllerIT {
         }
 
         @Test
-        @DisplayName("Should reject invalid email format - returns 400")
-        void register_InvalidEmail_Returns400() throws Exception {
-            UserRegistrationDto invalidEmailRequest = new UserRegistrationDto();
-            invalidEmailRequest.setUsername("validuser");
-            invalidEmailRequest.setEmail("not-an-email");
-            invalidEmailRequest.setPassword("securePassword123");
+        @DisplayName("Should reject what is not a phone number - returns 400")
+        void register_InvalidPhoneNumber_Returns400() throws Exception {
+            UserRegistrationDto invalidPhoneRequest = new UserRegistrationDto();
+            invalidPhoneRequest.setUsername("validuser");
+            invalidPhoneRequest.setPhoneNumber("someone@example.com");
+            invalidPhoneRequest.setPassword("securePassword123");
 
             mockMvc.perform(post(BASE_URL + "/register")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(invalidEmailRequest)))
+                            .content(objectMapper.writeValueAsString(invalidPhoneRequest)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.fieldErrors").isArray())
-                    .andExpect(jsonPath("$.fieldErrors[?(@.field == 'email')]").exists());
+                    .andExpect(jsonPath("$.fieldErrors[?(@.field == 'phoneNumber')]").exists());
         }
 
         @Test
@@ -163,7 +160,7 @@ class AuthControllerIT {
         void register_PasswordTooShort_Returns400() throws Exception {
             UserRegistrationDto shortPasswordRequest = new UserRegistrationDto();
             shortPasswordRequest.setUsername("validuser");
-            shortPasswordRequest.setEmail("valid@email.com");
+            shortPasswordRequest.setPhoneNumber("0911234567");
             shortPasswordRequest.setPassword("short");
 
             mockMvc.perform(post(BASE_URL + "/register")
@@ -188,7 +185,7 @@ class AuthControllerIT {
         void register_BlankUsername_Returns400() throws Exception {
             UserRegistrationDto blankUsernameRequest = new UserRegistrationDto();
             blankUsernameRequest.setUsername("");
-            blankUsernameRequest.setEmail("valid@email.com");
+            blankUsernameRequest.setPhoneNumber("0911234567");
             blankUsernameRequest.setPassword("securePassword123");
 
             mockMvc.perform(post(BASE_URL + "/register")
@@ -203,7 +200,7 @@ class AuthControllerIT {
         void register_UsernameTooShort_Returns400() throws Exception {
             UserRegistrationDto shortUsernameRequest = new UserRegistrationDto();
             shortUsernameRequest.setUsername("ab");
-            shortUsernameRequest.setEmail("valid@email.com");
+            shortUsernameRequest.setPhoneNumber("0911234567");
             shortUsernameRequest.setPassword("securePassword123");
 
             mockMvc.perform(post(BASE_URL + "/register")
@@ -213,11 +210,11 @@ class AuthControllerIT {
         }
 
         @Test
-        @DisplayName("Should accept registration with optional fields empty")
-        void register_OptionalFieldsEmpty_Returns200() throws Exception {
+        @DisplayName("Should need a phone number, a username and a password, and nothing else")
+        void register_OnlyThreeFields_Returns200() throws Exception {
             UserRegistrationDto minimalRequest = new UserRegistrationDto();
             minimalRequest.setUsername("minimaluser");
-            minimalRequest.setEmail("minimal@email.com");
+            minimalRequest.setPhoneNumber("+14155550123");
             minimalRequest.setPassword("securePassword123");
             
 
@@ -253,7 +250,7 @@ class AuthControllerIT {
                     .andExpect(jsonPath("$.tokenType").value("Bearer"))
                     .andExpect(jsonPath("$.expiresIn").value(3600))
                     .andExpect(jsonPath("$.username").value("testuser"))
-                    .andExpect(jsonPath("$.email").value("test@example.com"))
+                    .andExpect(jsonPath("$.email").doesNotExist())
                     .andExpect(jsonPath("$.roles").isArray());
 
             verify(authService).login(any(LoginRequestDto.class));
@@ -263,11 +260,11 @@ class AuthControllerIT {
         @DisplayName("Should reject wrong password - returns 401")
         void login_WrongPassword_Returns401() throws Exception {
             LoginRequestDto wrongPassword = new LoginRequestDto();
-            wrongPassword.setUsername("testuser");
+            wrongPassword.setPhoneNumber("0911234567");
             wrongPassword.setPassword("wrongpassword");
 
             when(authService.login(any(LoginRequestDto.class)))
-                    .thenThrow(new InvalidCredentialsException("Invalid username or password"));
+                    .thenThrow(new InvalidCredentialsException("Invalid phone number or password"));
 
             mockMvc.perform(post(BASE_URL + "/login")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -279,7 +276,7 @@ class AuthControllerIT {
         @DisplayName("Should reject non-existing user - returns 401")
         void login_NonExistingUser_Returns401() throws Exception {
             LoginRequestDto unknownUser = new LoginRequestDto();
-            unknownUser.setUsername("unknownuser");
+            unknownUser.setPhoneNumber("0911000000");
             unknownUser.setPassword("somepassword");
 
             when(authService.login(any(LoginRequestDto.class)))
@@ -292,23 +289,20 @@ class AuthControllerIT {
         }
 
         @Test
-        @DisplayName("Should reject missing username - returns 400")
-        void login_MissingUsername_Returns400() throws Exception {
-            LoginRequestDto missingUsername = new LoginRequestDto();
-            missingUsername.setPassword("password123");
-
+        @DisplayName("Should reject a username in place of a phone number - returns 400")
+        void login_UsernameInstead_Returns400() throws Exception {
             mockMvc.perform(post(BASE_URL + "/login")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(missingUsername)))
+                            .content("{\"username\":\"testuser\",\"password\":\"password123\"}"))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.fieldErrors[?(@.field == 'username')]").exists());
+                    .andExpect(jsonPath("$.fieldErrors[?(@.field == 'phoneNumber')]").exists());
         }
 
         @Test
         @DisplayName("Should reject missing password - returns 400")
         void login_MissingPassword_Returns400() throws Exception {
             LoginRequestDto missingPassword = new LoginRequestDto();
-            missingPassword.setUsername("testuser");
+            missingPassword.setPhoneNumber("0911234567");
 
             mockMvc.perform(post(BASE_URL + "/login")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -327,15 +321,15 @@ class AuthControllerIT {
         }
 
         @Test
-        @DisplayName("Should reject blank username - returns 400")
-        void login_BlankUsername_Returns400() throws Exception {
-            LoginRequestDto blankUsername = new LoginRequestDto();
-            blankUsername.setUsername("   ");
-            blankUsername.setPassword("password123");
+        @DisplayName("Should reject a blank phone number - returns 400")
+        void login_BlankPhoneNumber_Returns400() throws Exception {
+            LoginRequestDto blankPhoneNumber = new LoginRequestDto();
+            blankPhoneNumber.setPhoneNumber("   ");
+            blankPhoneNumber.setPassword("password123");
 
             mockMvc.perform(post(BASE_URL + "/login")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(blankUsername)))
+                            .content(objectMapper.writeValueAsString(blankPhoneNumber)))
                     .andExpect(status().isBadRequest());
         }
     }

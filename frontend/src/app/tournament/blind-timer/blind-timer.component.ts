@@ -26,17 +26,19 @@ import { BlindLevel, formatClock } from '../../model/tournament';
       role="timer"
       [attr.aria-label]="ariaLabel()"
     >
-      <div class="level-badge" data-cy="level-badge">
-        @if (onBreak()) { Break } @else { Level {{ level() }} }
-      </div>
+      <div class="level">
+        <div class="level-badge" data-cy="level-badge">
+          @if (onBreak()) { Break } @else { Level {{ level() }} }
+        </div>
 
-      <div class="current-blinds" data-cy="current-blinds">
-        <span class="blinds-value numeric">
-          {{ smallBlind() | number }}/{{ bigBlind() | number }}
-        </span>
-        @if (ante() > 0) {
-          <span class="ante-value" data-cy="ante">Ante {{ ante() | number }}</span>
-        }
+        <div class="current-blinds" data-cy="current-blinds">
+          <span class="blinds-value numeric">
+            {{ smallBlind() | number }}/{{ bigBlind() | number }}
+          </span>
+          @if (ante() > 0) {
+            <span class="ante-value" data-cy="ante">Ante {{ ante() | number }}</span>
+          }
+        </div>
       </div>
 
       <div class="timer-display" data-cy="timer-display">
@@ -83,6 +85,8 @@ import { BlindLevel, formatClock } from '../../model/tournament';
     .blind-timer.break { border-color: var(--success); background: var(--success-dim); }
     .blind-timer.paused { opacity: 0.75; }
 
+    /* Two of the clock's parts, for a page that wants them as one; on its own it is not there. */
+    .level { display: contents; }
     .level-badge {
       padding: 2px var(--space-3);
       background: var(--info-dim);
