@@ -5,6 +5,7 @@ import {
   ElementRef,
   afterRenderEffect,
   computed,
+  effect,
   inject,
   signal,
   untracked,
@@ -24,6 +25,9 @@ const NEAR_TOP_PX = 40;
  * The table's chat board. An overlay on the felt: on a phone it slides in from the left
  * over half the table, on a wide screen it rises from the bottom as a floating panel.
  * Either way it is drawn over the table and never moves or resizes it.
+ *
+ * It is there to be glanced at: sending a message puts it away, and so does a touch
+ * anywhere else on the page.
  */
 @Component({
   selector: 'app-table-chat',
@@ -36,6 +40,7 @@ const NEAR_TOP_PX = 40;
     '[class.is-open]': 'chat.isOpen()',
     '[attr.inert]': 'chat.isOpen() ? null : ""',
     '[attr.aria-hidden]': 'chat.isOpen() ? null : "true"',
+    '(document:pointerdown)': 'onDocumentPointerDown($event)',
   },
 })
 export class TableChatComponent {
@@ -43,6 +48,7 @@ export class TableChatComponent {
 
   readonly maxLength = CHAT_MAX_LENGTH;
 
+  private readonly host: HTMLElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly input = viewChild<ElementRef<HTMLInputElement>>('input');
 
@@ -66,6 +72,12 @@ export class TableChatComponent {
       const messages = this.chat.messages();
       const open = this.chat.isOpen();
       untracked(() => this.afterMessagesRendered(messages, open));
+    });
+
+    // Put away, however it was, it lets go of the message box, and a phone's keyboard
+    // goes with it.
+    effect(() => {
+      if (!this.chat.isOpen()) this.input()?.nativeElement.blur();
     });
   }
 
@@ -117,12 +129,27 @@ export class TableChatComponent {
     this.draft.set(value.slice(0, CHAT_MAX_LENGTH));
   }
 
+  /** Sends what is typed and puts the board away; what cannot be sent leaves it as it is. */
   send(): void {
     if (this.chat.send(this.draft())) {
       this.draft.set('');
       this.following.set(true);
-      this.input()?.nativeElement.focus();
+      this.close();
     }
+  }
+
+  /**
+   * A touch anywhere off the board puts it away. The chat button is left to its own
+   * click, which would otherwise open again what this had just shut.
+   *
+   * On the press rather than the click: an iPhone sends no click for a tap on plain felt,
+   * and text dragged out of the message box would end in one off the board.
+   */
+  onDocumentPointerDown(event: Event): void {
+    if (!this.chat.isOpen()) return;
+    const target = event.target as Element | null;
+    if (this.host.contains(target) || target?.closest('.chat-toggle')) return;
+    this.close();
   }
 
   onKeydown(event: KeyboardEvent): void {

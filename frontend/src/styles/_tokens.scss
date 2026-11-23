@@ -19,6 +19,11 @@
   // Translucent fills for hover/active states. Layering these over a surface
   // keeps one set of states working on every background.
   --fill-subtle: rgb(255 255 255 / 4%);
+
+  // The round buttons laid over a poker table: along its header, and at its foot.
+  --round-bg: rgb(50 71 86 / 92%);
+  --round-bg-hover: rgb(66 92 110 / 96%);
+  --round-ink: #fff;
   --fill-muted: rgb(255 255 255 / 7%);
   --fill-strong: rgb(255 255 255 / 11%);
 

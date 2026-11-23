@@ -1,4 +1,5 @@
-<div class="table-screen" data-cy="poker-table" [attr.data-seats]="seatCount()"
+<div class="table-screen" data-cy="poker-table" [class.is-hosted]="hosted()"
+	[class.is-tournament]="tournamentMode()" [attr.data-seats]="seatCount()"
 	[attr.data-hand-number]="hasDealtAHand() ? game()?.handNumber ?? null : null">
 
 	<div *ngIf="isLoading()" class="loading-overlay" data-cy="loading-overlay">
@@ -271,13 +272,17 @@
 			<ng-template #emptySeat>
 				<div class="seat seat-empty" [ngClass]="'seat-' + slot.display" [attr.data-cy]="'empty-seat-' + slot.seat">
 					<div class="avatar-wrap">
-						<button type="button" class="seat-take" *ngIf="isCashTable(); else vacantSeat"
+						<button type="button" class="seat-take" *ngIf="isCashTable()"
 							[disabled]="!canTakeSeat()" (click)="openBuyIn(slot.seat)"
 							[attr.aria-label]="canTakeSeat() ? 'Sit in seat ' + (slot.seat + 1) : 'Seat ' + (slot.seat + 1) + ', empty'"
-							[title]="canTakeSeat() ? 'Sit here' : 'Empty seat'" data-cy="take-seat-btn">
-							<app-icon name="chevron" [size]="16" [strokeWidth]="2.25" />
-						</button>
-						<ng-template #vacantSeat><span class="seat-vacant" aria-hidden="true"></span></ng-template>
+							[title]="canTakeSeat() ? 'Sit here' : 'Empty seat'" data-cy="take-seat-btn"></button>
+						<span class="seat-disc" aria-hidden="true">
+							<svg class="seat-arrow" viewBox="0 0 24 24">
+								<path d="M12 3.5v11" />
+								<path d="m6.4 9.1 5.6 5.6 5.6-5.6" />
+								<path d="M5.4 19.5h13.2" />
+							</svg>
+						</span>
 					</div>
 				</div>
 			</ng-template>
@@ -312,11 +317,11 @@
 			<!-- Chat and emotes, side by side. -->
 			<div class="dock-left">
 				<!-- Opens the table chat; a badge counts what arrived while it was shut. -->
-				<button type="button" class="tool-btn" [class.is-on]="chat.isOpen()" (click)="chat.toggle()"
+				<button type="button" class="tool-btn chat-toggle" [class.is-on]="chat.isOpen()" (click)="chat.toggle()"
 					[attr.aria-expanded]="chat.isOpen()" title="Table chat"
 					[attr.aria-label]="chat.unread() ? 'Table chat, ' + chat.unread() + ' unread' : 'Table chat'"
 					data-cy="chat-btn">
-					<app-icon name="chat" [size]="16" />
+					<app-icon name="chat-solid" [size]="22" />
 					<span class="tool-badge numeric" *ngIf="chat.unread() > 0" data-cy="chat-unread">
 						{{ chat.unread() > 9 ? '9+' : chat.unread() }}
 					</span>
@@ -328,7 +333,7 @@
 					<button type="button" class="tool-btn" [class.is-on]="emoteTrayOpen()" (click)="toggleEmoteTray()"
 						[disabled]="!reactions.canSend()" [attr.aria-expanded]="emoteTrayOpen()" aria-haspopup="menu"
 						title="Emotes" aria-label="Emotes" data-cy="emote-btn">
-						<app-icon name="smile" [size]="16" />
+						<app-icon name="smile" [size]="22" [strokeWidth]="2" />
 					</button>
 
 					<div class="emote-tray" *ngIf="emoteTrayOpen()" role="menu" aria-label="Emotes" data-cy="emote-tray">
@@ -361,7 +366,7 @@
 				<button type="button" class="tool-btn" [class.is-active]="isAway()" (click)="togglePlayerMenu()"
 					[attr.aria-expanded]="playerMenuOpen()" aria-haspopup="menu" aria-label="Player options"
 					title="Player options" data-cy="player-options-btn">
-					<app-icon name="chevron-right" [size]="16" />
+					<app-icon name="options-solid" [size]="22" />
 				</button>
 
 				<div class="player-menu-list" *ngIf="playerMenuOpen()" role="menu" data-cy="player-options-menu">

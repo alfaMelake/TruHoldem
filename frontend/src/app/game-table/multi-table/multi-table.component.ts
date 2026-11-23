@@ -47,6 +47,16 @@ const RING_JITTER_MS = 500;
 const ADD_MENU_WIDTH = 200;
 const ADD_MENU_MARGIN = 8;
 
+/** Stakes as a tab has room for them: "500 / 1000" as "500/1K". */
+const shortStakes = (stakes: string): string =>
+  stakes
+    .replace(/\s*\/\s*/, '/')
+    .replace(/\d+/g, digits => {
+      const amount = Number(digits);
+      if (amount >= 1_000_000) return `${+(amount / 1_000_000).toFixed(2)}M`;
+      return amount >= 1000 ? `${+(amount / 1000).toFixed(2)}K` : digits;
+    });
+
 /** The countdown drawn round a tab while the player is on the clock there. */
 interface TurnRing {
   /** The table and its deadline: a new deadline is a new ring. */
@@ -223,9 +233,10 @@ export class MultiTableComponent implements OnInit {
     return this.stateOf(table)?.heroCards ?? [];
   }
 
-  /** The tab's own words, when it has no cards to show: the stakes, or the name. */
+  /** The tab's own words: the stakes, or the name until they are known. */
   labelOf(table: OpenTable): string {
-    return this.stateOf(table)?.stakes || table.name.slice(0, 6) || 'Table';
+    const stakes = this.stateOf(table)?.stakes;
+    return (stakes && shortStakes(stakes)) || table.name.slice(0, 6) || 'Table';
   }
 
   titleOf(table: OpenTable): string {

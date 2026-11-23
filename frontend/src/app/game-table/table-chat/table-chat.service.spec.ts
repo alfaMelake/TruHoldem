@@ -137,6 +137,21 @@ describe('TableChatService', () => {
     expect(chat.messages()[0].status).toBe('sent');
   });
 
+  it('points at the shut panel when a send fails, and not when it is open to be seen', () => {
+    join();
+    const refuse = () => http.expectOne(req => req.method === 'POST').error(new ProgressEvent('error'));
+
+    chat.send('lost');
+    refuse();
+    expect(chat.unread()).toBe(1);
+
+    chat.open();
+    expect(chat.unread()).toBe(0);
+    chat.send('lost too');
+    refuse();
+    expect(chat.unread()).toBe(0);
+  });
+
   it('refuses empty and overlong messages', () => {
     join();
     expect(chat.send('   ')).toBe(false);

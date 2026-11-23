@@ -164,7 +164,22 @@ describe('MultiTableComponent', () => {
 
       const tab = tabs()[1];
       expect(tab.querySelectorAll('app-playing-card').length).toBe(2);
-      expect(tab.textContent).toContain('10 / 20');
+      expect(tab.textContent).toContain('10/20');
+    });
+
+    it('shortens the stakes to fit the tab, and keeps them whole in its name', () => {
+      const shown = (stakes: string) => {
+        open.report('t2', state({ name: 'Bole', stakes }));
+        fixture.detectChanges();
+        return tabs()[1].textContent!.trim();
+      };
+
+      expect(shown('25 / 50')).toBe('25/50');
+      expect(shown('500 / 1000')).toBe('500/1K');
+      expect(shown('2500 / 5000')).toBe('2.5K/5K');
+      expect(shown('1250 / 2500')).toBe('1.25K/2.5K');
+      expect(shown('1000000 / 2000000')).toBe('1M/2M');
+      expect(tabs()[1].title).toContain('1000000 / 2000000');
     });
 
     it('marks a table where the player folded, and only that one', () => {
@@ -307,6 +322,19 @@ describe('MultiTableComponent', () => {
     });
 
     const plus = () => el('add-table-btn') as HTMLButtonElement;
+
+    it('goes back to the lobby from the home button, leaving the tables open', () => {
+      const tables = tabs().length;
+      expect(tables).toBeGreaterThan(0);
+
+      const home = el('home-btn')!;
+      expect(home.getAttribute('aria-label')).toBe('Back to lobby');
+      home.click();
+      fixture.detectChanges();
+
+      expect(navigate).toHaveBeenCalledWith(['/tables']);
+      expect(open.count()).toBe(tables);
+    });
 
     it('offers Quick Join and the lobby, from a dropdown inside the header', () => {
       plus().click();

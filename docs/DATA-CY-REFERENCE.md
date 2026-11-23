@@ -96,6 +96,7 @@ All Angular components have been updated with comprehensive `data-cy` attributes
 | `data-cy=hand-strength-value` | strong | Named hand, e.g. "Two Pair, Kings and Fives" |
 | `data-cy=next-hand-countdown` | div | Seconds until the next hand |
 | `data-cy=back-to-lobby-btn` | button | Leave the table and return to the lobby |
+| `data-cy=home-btn` | button | Back to the lobby, with the tables left open |
 
 ### Idle table
 A table with fewer than two players cannot deal, and says so rather than showing a felt

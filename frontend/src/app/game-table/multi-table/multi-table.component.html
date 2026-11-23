@@ -1,12 +1,12 @@
 <div class="mt" data-cy="multi-table">
 
-	<!-- The header: the menu, a tab for every open table and the way to open another,
-	     chips for the table on screen, and what that table is. -->
+	<!-- The header: the menu, the way back to the lobby, a tab for every open table and the
+	     way to open another, chips for the table on screen, and what that table is. -->
 	<header class="mt-bar" #bar>
 		<div class="mt-menu">
 			<button type="button" class="mt-btn" (click)="toggleMenu()" [attr.aria-expanded]="menuOpen()"
 				aria-haspopup="menu" aria-label="Menu" data-cy="table-menu-btn">
-				<app-icon [name]="menuOpen() ? 'close' : 'menu'" [size]="20" />
+				<app-icon [name]="menuOpen() ? 'close' : 'menu'" [size]="18" [strokeWidth]="2.75" />
 			</button>
 
 			<div class="mt-menu-list" *ngIf="menuOpen()" role="menu" data-cy="table-menu">
@@ -26,6 +26,12 @@
 				</button>
 			</div>
 		</div>
+
+		<!-- The menu's Lobby, in one tap. -->
+		<button type="button" class="mt-btn" (click)="goToLobby()" title="Back to lobby" aria-label="Back to lobby"
+			data-cy="home-btn">
+			<app-icon name="home" [size]="20" [strokeWidth]="2" />
+		</button>
 
 		<!-- The tabs scroll when there are more than fit; the plus stays at their end, and
 		     at the end of the space when they overflow, so it is always in reach. -->
@@ -52,8 +58,8 @@
 					     clock, started from the time the server says is left. -->
 					<svg class="mt-ring" *ngFor="let ring of ringsOf(table); trackBy: trackByRing" aria-hidden="true"
 						data-cy="tab-turn-ring">
-						<rect class="mt-ring-track" x="0" y="0" width="100%" height="100%" rx="14" ry="14" pathLength="100" />
-						<rect class="mt-ring-time" x="0" y="0" width="100%" height="100%" rx="14" ry="14" pathLength="100"
+						<rect class="mt-ring-track" x="0" y="0" width="100%" height="100%" rx="18" ry="18" pathLength="100" />
+						<rect class="mt-ring-time" x="0" y="0" width="100%" height="100%" rx="18" ry="18" pathLength="100"
 							[style.animation-duration.ms]="ring.total" [style.animation-delay.ms]="ring.delay" />
 					</svg>
 
@@ -67,7 +73,7 @@
 				[attr.aria-label]="open.isFull() ? 'Table limit reached: ' + maxTables + ' open' : 'Add a table'"
 				[title]="open.isFull() ? maxTables + ' tables open: close one to open another' : 'Add a table'"
 				data-cy="add-table-btn">
-				<app-icon name="plus" [size]="18" />
+				<app-icon name="plus" [size]="18" [strokeWidth]="3" />
 			</button>
 		</nav>
 
@@ -94,12 +100,12 @@
 
 		<button type="button" class="mt-btn mt-stack" (click)="addStack()" [disabled]="!open.activeId()"
 			title="Add chips" aria-label="Add chips to this table" data-cy="add-stack-btn">
-			<app-icon name="chip-stack" [size]="19" />
+			<app-icon name="chip-stack" [size]="18" [strokeWidth]="2" />
 			<span class="mt-stack-plus" aria-hidden="true">+</span>
 		</button>
 
 		<!-- What the table on screen is: name, game, stakes, buy-ins, seats. -->
-		<button type="button" class="mt-info-btn" (click)="toggleInfo()" [disabled]="!open.activeId()"
+		<button type="button" class="mt-btn mt-info-btn" (click)="toggleInfo()" [disabled]="!open.activeId()"
 			[class.is-on]="infoOpen()" [attr.aria-expanded]="infoOpen()" aria-controls="mt-info-panel"
 			title="Table information" aria-label="Table information" data-cy="table-info-btn">
 			<span class="mt-info-mark" aria-hidden="true">i</span>
