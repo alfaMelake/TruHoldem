@@ -15,14 +15,13 @@ describe('AuthService', () => {
     tokenType: 'Bearer',
     expiresIn: 3600,
     username: 'testuser',
-    email: 'test@example.com',
     roles: ['USER']
   };
 
   const mockUser: User = {
     id: 'user-123',
     username: 'testuser',
-    email: 'test@example.com',
+    phoneNumber: '+251911234567',
     firstName: 'Test',
     lastName: 'User',
     roles: ['USER'],
@@ -92,7 +91,7 @@ describe('AuthService', () => {
 
   describe('login', () => {
     it('should login successfully and store tokens', fakeAsync(() => {
-      const credentials: LoginRequest = { username: 'testuser', password: 'password123' };
+      const credentials: LoginRequest = { phoneNumber: '+251911234567', password: 'password123' };
 
       service.login(credentials).subscribe(response => {
         expect(response).toEqual(mockAuthResponse);
@@ -100,6 +99,7 @@ describe('AuthService', () => {
 
       const loginReq = httpMock.expectOne('/api/auth/login');
       expect(loginReq.request.method).toBe('POST');
+      expect(loginReq.request.body).toEqual(credentials);
       loginReq.flush(mockAuthResponse);
 
       
@@ -116,7 +116,7 @@ describe('AuthService', () => {
     }));
 
     it('should handle login error', fakeAsync(() => {
-      const credentials: LoginRequest = { username: 'wrong', password: 'wrong' };
+      const credentials: LoginRequest = { phoneNumber: '+251911000000', password: 'wrong' };
 
       service.login(credentials).subscribe({
         error: (error) => {
@@ -135,11 +135,9 @@ describe('AuthService', () => {
   describe('register', () => {
     it('should register a new user', fakeAsync(() => {
       const userData: RegisterRequest = {
+        phoneNumber: '+251922345678',
         username: 'newuser',
-        email: 'new@example.com',
-        password: 'password123',
-        firstName: 'New',
-        lastName: 'User'
+        password: 'password123'
       };
 
       service.register(userData).subscribe(response => {
@@ -256,7 +254,7 @@ describe('AuthService', () => {
   describe('role management', () => {
     it('should check user roles correctly', fakeAsync(() => {
       
-      service.login({ username: 'test', password: 'test' }).subscribe();
+      service.login({ phoneNumber: '+251911234567', password: 'test' }).subscribe();
 
       const loginReq = httpMock.expectOne('/api/auth/login');
       loginReq.flush({ ...mockAuthResponse, roles: ['USER', 'ADMIN'] });

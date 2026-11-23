@@ -117,8 +117,6 @@ services:
         value: https://truholdem-web.onrender.com
       - key: APP_BASE_URL
         value: https://truholdem-web.onrender.com
-      - key: OAUTH2_REDIRECT_URI
-        value: https://truholdem-web.onrender.com/auth/oauth-callback
 
   # --------------------------------------------------------------- frontend --
   - type: web

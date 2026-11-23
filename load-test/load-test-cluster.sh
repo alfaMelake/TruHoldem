@@ -292,9 +292,10 @@ const WS_URL = BASE_URL.replace('http', 'ws') + '/ws';
 
 export function setup() {
     // Register a test user and get auth token
+    const phoneNumber = `+2519${String(Date.now()).slice(-8)}`;
     const registerRes = http.post(`${BASE_URL}/api/auth/register`, JSON.stringify({
+        phoneNumber: phoneNumber,
         username: `loadtest_${Date.now()}`,
-        email: `loadtest_${Date.now()}@test.com`,
         password: 'LoadTest123!'
     }), {
         headers: { 'Content-Type': 'application/json' }
@@ -305,7 +306,7 @@ export function setup() {
     }
 
     const loginRes = http.post(`${BASE_URL}/api/auth/login`, JSON.stringify({
-        username: 'loadtest_user',
+        phoneNumber: phoneNumber,
         password: 'LoadTest123!'
     }), {
         headers: { 'Content-Type': 'application/json' }

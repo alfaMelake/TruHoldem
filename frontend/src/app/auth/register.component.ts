@@ -1,14 +1,16 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule, AbstractControl, ValidationErrors } from '@angular/forms';
+import { IconComponent } from '../shared/icon/icon.component';
+import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { AuthService, RegisterRequest } from '../services/auth.service';
 import { ErrorHandlerService } from '../services/error-handler.service';
+import { parsePhoneNumber, phoneNumberValidator } from './phone-number';
 
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterModule],
+  imports: [CommonModule, ReactiveFormsModule, RouterModule, IconComponent],
   template: `
     <div class="auth-container" data-cy="register-page">
       <div class="auth-card" data-cy="register-card">
@@ -18,40 +20,8 @@ import { ErrorHandlerService } from '../services/error-handler.service';
         </div>
 
         <form [formGroup]="registerForm" (ngSubmit)="onRegister()" class="auth-form" data-cy="register-form">
-          <div class="form-row" data-cy="name-row">
-            <div class="form-group" data-cy="first-name-group">
-              <label for="firstName" class="form-label">First Name <span class="required">*</span></label>
-              <input
-                type="text"
-                id="firstName"
-                formControlName="firstName"
-                class="form-input"
-                placeholder="John"
-                [class.error]="isFieldInvalid('firstName')"
-                data-cy="first-name-input"
-                autocomplete="given-name">
-              @if (isFieldInvalid('firstName')) {
-                <div class="error-message" data-cy="first-name-error" role="alert">First name is required</div>
-              }
-            </div>
-
-            <div class="form-group" data-cy="last-name-group">
-              <label for="lastName" class="form-label">Last Name <span class="required">*</span></label>
-              <input
-                type="text"
-                id="lastName"
-                formControlName="lastName"
-                class="form-input"
-                placeholder="Doe"
-                [class.error]="isFieldInvalid('lastName')"
-                data-cy="last-name-input"
-                autocomplete="family-name">
-              @if (isFieldInvalid('lastName')) {
-                <div class="error-message" data-cy="last-name-error" role="alert">Last name is required</div>
-              }
-            </div>
-          </div>
-
+          <!-- The phone number comes just before the password because a password manager
+               saves that pair, and it is the pair that signs in. -->
           <div class="form-group" data-cy="username-group">
             <label for="username" class="form-label">Username <span class="required">*</span></label>
             <input
@@ -62,13 +32,15 @@ import { ErrorHandlerService } from '../services/error-handler.service';
               placeholder="pokerpro123"
               [class.error]="isFieldInvalid('username')"
               data-cy="username-input"
-              autocomplete="username">
+              autocomplete="nickname">
             @if (isFieldInvalid('username')) {
               <div class="error-message" data-cy="username-error" role="alert">
                 @if (registerForm.get('username')?.errors?.['required']) {
                   Username is required
                 } @else if (registerForm.get('username')?.errors?.['minlength']) {
                   Username must be at least 3 characters
+                } @else if (registerForm.get('username')?.errors?.['maxlength']) {
+                  Username must be at most 50 characters
                 } @else if (registerForm.get('username')?.errors?.['pattern']) {
                   Username can only contain letters, numbers, and underscores
                 }
@@ -76,23 +48,24 @@ import { ErrorHandlerService } from '../services/error-handler.service';
             }
           </div>
 
-          <div class="form-group" data-cy="email-group">
-            <label for="email" class="form-label">Email Address <span class="required">*</span></label>
+          <div class="form-group" data-cy="phone-group">
+            <label for="phoneNumber" class="form-label">Phone number <span class="required">*</span></label>
             <input
-              type="email"
-              id="email"
-              formControlName="email"
+              type="tel"
+              id="phoneNumber"
+              formControlName="phoneNumber"
               class="form-input"
-              placeholder="john&#64;example.com"
-              [class.error]="isFieldInvalid('email')"
-              data-cy="email-input"
-              autocomplete="email">
-            @if (isFieldInvalid('email')) {
-              <div class="error-message" data-cy="email-error" role="alert">
-                @if (registerForm.get('email')?.errors?.['required']) {
-                  Email is required
-                } @else if (registerForm.get('email')?.errors?.['email'] || registerForm.get('email')?.errors?.['pattern']) {
-                  Please enter a valid email address
+              placeholder="0911 234 567"
+              inputmode="tel"
+              [class.error]="isFieldInvalid('phoneNumber')"
+              data-cy="phone-input"
+              autocomplete="tel">
+            @if (isFieldInvalid('phoneNumber')) {
+              <div class="error-message" data-cy="phone-error" role="alert">
+                @if (registerForm.get('phoneNumber')?.errors?.['required']) {
+                  Phone number is required
+                } @else {
+                  Enter a valid phone number, such as 0911 234 567
                 }
               </div>
             }
@@ -100,24 +73,23 @@ import { ErrorHandlerService } from '../services/error-handler.service';
 
           <div class="form-group" data-cy="password-group">
             <label for="password" class="form-label">Password <span class="required">*</span></label>
-            <div class="input-wrapper">
+            <div class="input-group">
               <input
                 [type]="showPassword ? 'text' : 'password'"
                 id="password"
                 formControlName="password"
-                class="form-input with-toggle"
+                class="form-input"
                 placeholder="Min. 8 characters"
                 [class.error]="isFieldInvalid('password')"
                 data-cy="password-input"
                 autocomplete="new-password">
               <button
                 type="button"
-                class="password-toggle-btn"
-                (click)="togglePassword('password')"
+                class="password-toggle"
+                (click)="togglePassword()"
                 data-cy="toggle-password-btn"
-                [attr.aria-label]="showPassword ? 'Hide password' : 'Show password'"
-                tabindex="-1">
-                <span class="toggle-icon">{{ showPassword ? '&#128584;' : '&#128065;' }}</span>
+                [attr.aria-label]="showPassword ? 'Hide password' : 'Show password'">
+                <app-icon [name]="showPassword ? 'eye-off' : 'eye'" [size]="16" />
               </button>
             </div>
             @if (isFieldInvalid('password')) {
@@ -126,6 +98,8 @@ import { ErrorHandlerService } from '../services/error-handler.service';
                   Password is required
                 } @else if (registerForm.get('password')?.errors?.['minlength']) {
                   Password must be at least 8 characters
+                } @else if (registerForm.get('password')?.errors?.['maxlength']) {
+                  Password must be at most 100 characters
                 }
               </div>
             }
@@ -135,52 +109,10 @@ import { ErrorHandlerService } from '../services/error-handler.service';
             </div>
           </div>
 
-          <div class="form-group" data-cy="confirm-password-group">
-            <label for="confirmPassword" class="form-label">Confirm Password <span class="required">*</span></label>
-            <div class="input-wrapper">
-              <input
-                [type]="showConfirmPassword ? 'text' : 'password'"
-                id="confirmPassword"
-                formControlName="confirmPassword"
-                class="form-input with-toggle"
-                placeholder="Re-enter your password"
-                [class.error]="isFieldInvalid('confirmPassword')"
-                data-cy="confirm-password-input"
-                autocomplete="new-password">
-              <button
-                type="button"
-                class="password-toggle-btn"
-                (click)="togglePassword('confirm')"
-                data-cy="toggle-confirm-password-btn"
-                [attr.aria-label]="showConfirmPassword ? 'Hide password' : 'Show password'"
-                tabindex="-1">
-                <span class="toggle-icon">{{ showConfirmPassword ? '&#128584;' : '&#128065;' }}</span>
-              </button>
-            </div>
-            @if (isFieldInvalid('confirmPassword')) {
-              <div class="error-message" data-cy="confirm-password-error" role="alert">
-                @if (registerForm.get('confirmPassword')?.errors?.['required']) {
-                  Please confirm your password
-                } @else if (registerForm.get('confirmPassword')?.errors?.['passwordMismatch']) {
-                  Passwords do not match
-                }
-              </div>
-            }
-            @if (registerForm.get('confirmPassword')?.value && !registerForm.get('confirmPassword')?.errors) {
-              <div class="success-message">&#10004; Passwords match</div>
-            }
-          </div>
-
-          <div class="form-group checkbox-group" data-cy="form-options">
-            <label class="checkbox-label" data-cy="terms-label">
-              <input type="checkbox" formControlName="agreeToTerms" data-cy="terms-checkbox">
-              <span class="checkmark"></span>
-              <span class="checkbox-text">I agree to the <a href="#" class="link">Terms of Service</a> and <a href="#" class="link">Privacy Policy</a></span>
-            </label>
-            @if (registerForm.get('agreeToTerms')?.touched && registerForm.get('agreeToTerms')?.errors) {
-              <div class="error-message" role="alert">You must agree to the terms to continue</div>
-            }
-          </div>
+          <p class="terms-note" data-cy="terms-note">
+            By creating an account you agree to the <a href="#" class="link">Terms of Service</a> and
+            <a href="#" class="link">Privacy Policy</a>.
+          </p>
 
           <button
             type="submit"
@@ -215,43 +147,15 @@ export class RegisterComponent {
   registerForm: FormGroup;
   isLoading = false;
   showPassword = false;
-  showConfirmPassword = false;
-
-  // RFC 5322 compliant email regex
-  private readonly emailPattern = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
 
   constructor() {
     this.registerForm = this.fb.group({
-      firstName: ['', [Validators.required, Validators.minLength(1)]],
-      lastName: ['', [Validators.required, Validators.minLength(1)]],
-      username: ['', [Validators.required, Validators.minLength(3), Validators.pattern(/^[a-zA-Z0-9_]+$/)]],
-      email: ['', [Validators.required, Validators.pattern(this.emailPattern)]],
-      password: ['', [Validators.required, Validators.minLength(8)]],
-      confirmPassword: ['', [Validators.required]],
-      agreeToTerms: [false, [Validators.requiredTrue]]
-    }, {
-      validators: this.passwordMatchValidator
+      username: ['', [
+        Validators.required, Validators.minLength(3), Validators.maxLength(50), Validators.pattern(/^[a-zA-Z0-9_]+$/)
+      ]],
+      phoneNumber: ['', [Validators.required, phoneNumberValidator]],
+      password: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(100)]]
     });
-  }
-
-  private passwordMatchValidator(group: AbstractControl): ValidationErrors | null {
-    const password = group.get('password')?.value;
-    const confirmPassword = group.get('confirmPassword')?.value;
-
-    if (password && confirmPassword && password !== confirmPassword) {
-      group.get('confirmPassword')?.setErrors({ passwordMismatch: true });
-      return { passwordMismatch: true };
-    }
-
-    // Clear the error if passwords match
-    const confirmControl = group.get('confirmPassword');
-    if (confirmControl?.errors?.['passwordMismatch']) {
-      delete confirmControl.errors['passwordMismatch'];
-      if (Object.keys(confirmControl.errors).length === 0) {
-        confirmControl.setErrors(null);
-      }
-    }
-    return null;
   }
 
   isFieldInvalid(fieldName: string): boolean {
@@ -259,12 +163,8 @@ export class RegisterComponent {
     return !!field && field.invalid && field.touched;
   }
 
-  togglePassword(field: 'password' | 'confirm'): void {
-    if (field === 'password') {
-      this.showPassword = !this.showPassword;
-    } else {
-      this.showConfirmPassword = !this.showConfirmPassword;
-    }
+  togglePassword(): void {
+    this.showPassword = !this.showPassword;
   }
 
   getPasswordStrength(): string {
@@ -302,11 +202,9 @@ export class RegisterComponent {
     const formValue = this.registerForm.value;
 
     const registerRequest: RegisterRequest = {
+      phoneNumber: parsePhoneNumber(formValue.phoneNumber) ?? formValue.phoneNumber,
       username: formValue.username,
-      email: formValue.email,
-      password: formValue.password,
-      firstName: formValue.firstName,
-      lastName: formValue.lastName
+      password: formValue.password
     };
 
     this.authService.register(registerRequest).subscribe({

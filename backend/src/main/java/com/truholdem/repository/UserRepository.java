@@ -1,6 +1,5 @@
 package com.truholdem.repository;
 
-import com.truholdem.model.OAuthProvider;
 import com.truholdem.model.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -17,13 +16,12 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     Optional<User> findByUsername(String username);
 
-    Optional<User> findByEmail(String email);
-
-    Optional<User> findByOauthProviderAndOauthId(OAuthProvider oauthProvider, String oauthId);
+    /** @param phoneNumber in the E.164 form accounts are stored with */
+    Optional<User> findByPhoneNumber(String phoneNumber);
 
     Boolean existsByUsername(String username);
 
-    Boolean existsByEmail(String email);
+    Boolean existsByPhoneNumber(String phoneNumber);
 
     @Query("SELECT u FROM User u WHERE u.isActive = true")
     List<User> findAllActiveUsers();
@@ -36,7 +34,4 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     @Query("SELECT COUNT(u) FROM User u WHERE u.createdAt >= :since")
     Long countNewUsersInPeriod(@Param("since") Instant since);
-
-    @Query("SELECT u FROM User u WHERE u.isEmailVerified = false AND u.createdAt < :before")
-    List<User> findUnverifiedUsersCreatedBefore(@Param("before") Instant before);
 }

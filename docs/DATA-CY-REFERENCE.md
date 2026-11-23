@@ -273,14 +273,12 @@ table, so the badge sits next to the cards and the stack it is talking about.
 | `data-cy=login-page` | Container | Main container |
 | `data-cy=login-card` | div | Login card |
 | `data-cy=login-form` | form | Login form |
-| `data-cy=username-input` | input | Username input |
+| `data-cy=phone-input` | input | Phone number |
 | `data-cy=password-input` | input | Password input |
 | `data-cy=toggle-password-btn` | button | Toggle password |
 | `data-cy=remember-me-checkbox` | input | Remember me |
 | `data-cy=login-submit-btn` | button | Submit |
 | `data-cy=switch-to-register-btn` | button | Switch to register |
-| `data-cy=google-login-btn` | button | Google login |
-| `data-cy=github-login-btn` | button | GitHub login |
 
 ### Register
 | Selector | Element | Description |
@@ -288,13 +286,10 @@ table, so the badge sits next to the cards and the stack it is talking about.
 | `data-cy=register-page` | Container | Main container |
 | `data-cy=register-card` | div | Register card |
 | `data-cy=register-form` | form | Register form |
-| `data-cy=first-name-input` | input | First name |
-| `data-cy=last-name-input` | input | Last name |
 | `data-cy=username-input` | input | Username |
-| `data-cy=email-input` | input | Email |
+| `data-cy=phone-input` | input | Phone number |
 | `data-cy=password-input` | input | Password |
-| `data-cy=confirm-password-input` | input | Confirm password |
-| `data-cy=terms-checkbox` | input | Terms checkbox |
+| `data-cy=terms-note` | p | Terms and privacy note |
 | `data-cy=register-submit-btn` | button | Submit |
 | `data-cy=switch-to-login-btn` | a | Switch to login |
 

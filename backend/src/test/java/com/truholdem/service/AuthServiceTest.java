@@ -61,7 +61,7 @@ class AuthServiceTest {
         testUser = new User();
         testUser.setId(UUID.randomUUID());
         testUser.setUsername("testuser");
-        testUser.setEmail("test@example.com");
+        testUser.setPhoneNumber("+251911234567");
         testUser.setPasswordHash("hashedPassword");
         testUser.setRoles(Set.of(userRole));
 
@@ -75,12 +75,13 @@ class AuthServiceTest {
     void login_ValidCredentials_ReturnsJwtResponse() {
         // Given
         LoginRequestDto loginRequest = new LoginRequestDto();
-        loginRequest.setUsername("testuser");
+        loginRequest.setPhoneNumber("0911 234 567");
         loginRequest.setPassword("password");
 
         Authentication authentication = mock(Authentication.class);
         when(authentication.getPrincipal()).thenReturn(testUser);
 
+        when(userService.findByPhoneNumber("0911 234 567")).thenReturn(Optional.of(testUser));
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(authentication);
         when(jwtUtil.generateToken(testUser)).thenReturn("jwt-token-123");
@@ -96,10 +97,11 @@ class AuthServiceTest {
         assertEquals("refresh-token-123", result.getRefreshToken());
         assertEquals("Bearer", result.getTokenType());
         assertEquals("testuser", result.getUsername());
-        assertEquals("test@example.com", result.getEmail());
 
         verify(userService).updateLastLogin(testUser);
-        verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
+        // The account the number belongs to is the one the password is checked against.
+        verify(authenticationManager).authenticate(
+                new UsernamePasswordAuthenticationToken("testuser", "password"));
         verify(jwtUtil).generateToken(testUser);
         verify(refreshTokenService).createRefreshToken(testUser);
     }
@@ -108,9 +110,10 @@ class AuthServiceTest {
     void login_InvalidCredentials_ThrowsInvalidCredentialsException() {
         // Given
         LoginRequestDto loginRequest = new LoginRequestDto();
-        loginRequest.setUsername("testuser");
+        loginRequest.setPhoneNumber("0911234567");
         loginRequest.setPassword("wrongpassword");
 
+        when(userService.findByPhoneNumber("0911234567")).thenReturn(Optional.of(testUser));
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenThrow(new BadCredentialsException("Bad credentials"));
 
@@ -122,14 +125,44 @@ class AuthServiceTest {
     }
 
     @Test
+    void login_NumberWithNoAccount_IsRefusedLikeAWrongPassword() {
+        // Given
+        when(userService.findByPhoneNumber("0911000000")).thenReturn(Optional.empty());
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenThrow(new BadCredentialsException("Bad credentials"));
+
+        // When
+        InvalidCredentialsException refused = assertThrows(InvalidCredentialsException.class,
+                () -> authService.login(new LoginRequestDto("0911000000", "password")));
+
+        // Then: the password check still runs, against a name nobody has, so that neither
+        // the answer nor the time it takes says whether the number has an account.
+        assertEquals("Invalid phone number or password", refused.getMessage());
+        verify(authenticationManager).authenticate(new UsernamePasswordAuthenticationToken("", "password"));
+    }
+
+    @Test
+    void login_WithAUsername_IsRefused() {
+        // Given: an account by that name there may be, but names are not what signs in.
+        when(userService.findByPhoneNumber("testuser")).thenReturn(Optional.empty());
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenThrow(new BadCredentialsException("Bad credentials"));
+
+        // When & Then
+        assertThrows(InvalidCredentialsException.class,
+                () -> authService.login(new LoginRequestDto("testuser", "password")));
+        verify(authenticationManager, never()).authenticate(
+                new UsernamePasswordAuthenticationToken("testuser", "password"));
+        verify(jwtUtil, never()).generateToken(any());
+    }
+
+    @Test
     void register_ValidRequest_ReturnsSuccessMessage() {
         // Given
         UserRegistrationDto registrationRequest = new UserRegistrationDto();
+        registrationRequest.setPhoneNumber("0911234567");
         registrationRequest.setUsername("newuser");
-        registrationRequest.setEmail("new@example.com");
         registrationRequest.setPassword("password");
-        registrationRequest.setFirstName("John");
-        registrationRequest.setLastName("Doe");
 
         when(userService.createUser(registrationRequest)).thenReturn(testUser);
 

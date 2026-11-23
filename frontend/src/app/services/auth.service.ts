@@ -8,7 +8,8 @@ import { environment } from '../../environments/environment';
 export interface User {
   id: string;
   username: string;
-  email: string;
+  /** Only ever your own: no other player is shown it. */
+  phoneNumber?: string;
   firstName: string;
   lastName: string;
   roles: string[];
@@ -17,16 +18,14 @@ export interface User {
 }
 
 export interface LoginRequest {
-  username: string;
+  phoneNumber: string;
   password: string;
 }
 
 export interface RegisterRequest {
+  phoneNumber: string;
   username: string;
-  email: string;
   password: string;
-  firstName: string;
-  lastName: string;
 }
 
 export interface AuthResponse {
@@ -35,7 +34,6 @@ export interface AuthResponse {
   tokenType: string;
   expiresIn: number;
   username: string;
-  email: string;
   roles: string[];
 }
 
@@ -148,7 +146,6 @@ export class AuthService {
     const user: User = {
       id: '', 
       username: response.username,
-      email: response.email,
       firstName: '',
       lastName: '',
       roles: response.roles,
@@ -249,17 +246,5 @@ export class AuthService {
 
   isAdmin(): boolean {
     return this.hasRole('ADMIN');
-  }
-
-  /**
-   * Handle OAuth callback by storing tokens and fetching user profile
-   */
-  handleOAuthCallback(token: string, refreshToken: string): Observable<User> {
-    this.storeToken(token);
-    this.storeRefreshToken(refreshToken);
-    this.isAuthenticatedSubject.next(true);
-
-    // Fetch and store user profile
-    return this.getCurrentUser();
   }
 }

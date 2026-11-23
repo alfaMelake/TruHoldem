@@ -16,7 +16,7 @@ describe('AppComponent', () => {
   const signedInAs = (username: string): User => ({
     id: 'user-1',
     username,
-    email: `${username}@example.com`,
+    phoneNumber: '+251911234567',
     firstName: 'Test',
     lastName: 'Player',
     roles: ['USER'],

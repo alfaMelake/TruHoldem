@@ -1,8 +1,6 @@
 package com.truholdem.config;
 
-import com.truholdem.security.CustomOAuth2UserService;
 import com.truholdem.security.JwtAuthenticationFilter;
-import com.truholdem.security.OAuth2AuthenticationSuccessHandler;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,9 +39,6 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final CustomOAuth2UserService customOAuth2UserService;
-    private final OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler;
-    private final OAuth2Config oAuth2Config;
     private final AppProperties appProperties;
 
     /**
@@ -55,14 +50,8 @@ public class SecurityConfig {
     private boolean prometheusPublic;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
-                         CustomOAuth2UserService customOAuth2UserService,
-                         OAuth2AuthenticationSuccessHandler oAuth2AuthenticationSuccessHandler,
-                         OAuth2Config oAuth2Config,
                          AppProperties appProperties) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
-        this.customOAuth2UserService = customOAuth2UserService;
-        this.oAuth2AuthenticationSuccessHandler = oAuth2AuthenticationSuccessHandler;
-        this.oAuth2Config = oAuth2Config;
         this.appProperties = appProperties;
     }
 
@@ -119,25 +108,6 @@ public class SecurityConfig {
             )
             // Add JWT filter before UsernamePasswordAuthenticationFilter
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
-
-        // Only configure OAuth2 login if at least one provider is configured
-        if (oAuth2Config.isAnyOAuthConfigured()) {
-            http.oauth2Login(oauth2 -> oauth2
-                .authorizationEndpoint(authorization -> authorization
-                    .baseUri("/auth/oauth2/authorize")
-                )
-                .redirectionEndpoint(redirection -> redirection
-                    .baseUri("/auth/oauth2/callback/*")
-                )
-                .userInfoEndpoint(userInfo -> userInfo
-                    .userService(customOAuth2UserService)
-                )
-                .successHandler(oAuth2AuthenticationSuccessHandler)
-                .failureHandler((request, response, exception) -> {
-                    response.sendRedirect("http://localhost:4200/auth/login?error=oauth_failed");
-                })
-            );
-        }
 
         return http.build();
     }

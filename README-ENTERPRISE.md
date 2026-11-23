@@ -203,8 +203,8 @@ The API is fully documented using **OpenAPI 3.0** specification. Access the inte
 
 #### Authentication
 ```
-POST /api/auth/register    - User registration
-POST /api/auth/login       - User login
+POST /api/auth/register    - User registration (phone number, username, password)
+POST /api/auth/login       - User login (phone number, password)
 POST /api/auth/refresh     - Refresh JWT token
 POST /api/auth/logout      - User logout
 ```

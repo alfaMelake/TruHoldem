@@ -24,5 +24,6 @@
     <include file="db/changelog/17-table-chat.xml"/>
     <include file="db/changelog/18-pending-top-up.xml"/>
     <include file="db/changelog/19-lobby-tables.xml"/>
+    <include file="db/changelog/20-phone-sign-in.xml"/>
 
 </databaseChangeLog>

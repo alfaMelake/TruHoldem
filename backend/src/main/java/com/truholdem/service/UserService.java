@@ -6,6 +6,7 @@ import com.truholdem.dto.UserUpdateDto;
 import com.truholdem.exception.ResourceNotFoundException;
 import com.truholdem.exception.UserAlreadyExistsException;
 import com.truholdem.mapper.UserMapper;
+import com.truholdem.model.PhoneNumber;
 import com.truholdem.model.Role;
 import com.truholdem.model.User;
 import com.truholdem.repository.RoleRepository;
@@ -14,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -49,62 +51,39 @@ public class UserService implements UserDetailsService {
 
     @Override
     @Transactional(readOnly = true)
-    public UserDetails loadUserByUsername(String usernameOrEmail) throws UsernameNotFoundException {
-        logger.debug("Loading user by username or email: {}", usernameOrEmail);
-        // Try to find by username first, then by email
-        User user = userRepository.findByUsername(usernameOrEmail)
-                .or(() -> userRepository.findByEmail(usernameOrEmail))
-                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + usernameOrEmail));
-
-        logger.debug("Found user: {}, password hash length: {}, starts with $2a$: {}, hash prefix: {}",
-            user.getUsername(),
-            user.getPassword().length(),
-            user.getPassword().startsWith("$2a$"),
-            user.getPassword().substring(0, Math.min(29, user.getPassword().length()))); // Log BCrypt prefix (version + cost + salt prefix)
-        return user;
+    public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
+        logger.debug("Loading user by username: {}", username);
+        return userRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
     }
 
     @Transactional
     public User createUser(UserRegistrationDto registrationDto) {
         logger.info("Creating new user with username: {}", registrationDto.getUsername());
 
-        validateUserRegistration(registrationDto);
+        String phoneNumber = PhoneNumber.parse(registrationDto.getPhoneNumber())
+                .map(PhoneNumber::e164)
+                .orElseThrow(() -> new IllegalArgumentException("Please provide a valid phone number"));
+        validateUserRegistration(registrationDto.getUsername(), phoneNumber);
 
         User user = new User();
         user.setUsername(registrationDto.getUsername());
-        user.setEmail(registrationDto.getEmail());
-
-        String rawPassword = registrationDto.getPassword();
-        String encodedPassword = passwordEncoder.encode(rawPassword);
-
-        // Verify the encoding works correctly
-        boolean verifyMatch = passwordEncoder.matches(rawPassword, encodedPassword);
-        logger.debug("Password encoding - raw length: {}, first char code: {}, last char code: {}, encoded length: {}, starts with $2a$: {}, verify match: {}",
-            rawPassword.length(),
-            (int) rawPassword.charAt(0),
-            (int) rawPassword.charAt(rawPassword.length() - 1),
-            encodedPassword.length(),
-            encodedPassword.startsWith("$2a$"),
-            verifyMatch);
-
-        if (!verifyMatch) {
-            logger.error("CRITICAL: Password encoding verification failed! The encoder cannot verify its own output.");
-        }
-
-        user.setPasswordHash(encodedPassword);
-
-        user.setFirstName(registrationDto.getFirstName());
-        user.setLastName(registrationDto.getLastName());
+        user.setPhoneNumber(phoneNumber);
+        user.setPasswordHash(passwordEncoder.encode(registrationDto.getPassword()));
 
         // Assign default USER role
         Role userRole = roleRepository.findByName("USER")
                 .orElseThrow(() -> new IllegalStateException("Default USER role not found"));
         user.addRole(userRole);
 
-        User savedUser = userRepository.save(user);
-        logger.info("User created successfully with ID: {}", savedUser.getId());
-        
-        return savedUser;
+        try {
+            User savedUser = userRepository.saveAndFlush(user);
+            logger.info("User created successfully with ID: {}", savedUser.getId());
+            return savedUser;
+        } catch (DataIntegrityViolationException e) {
+            // Somebody took the name or the number between the check above and now.
+            throw new UserAlreadyExistsException("That phone number or username is already taken");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -118,9 +97,11 @@ public class UserService implements UserDetailsService {
         return userRepository.findByUsername(username);
     }
 
+    /** The account a number signs in to, however the number was typed. */
     @Transactional(readOnly = true)
-    public Optional<User> findByEmail(String email) {
-        return userRepository.findByEmail(email);
+    public Optional<User> findByPhoneNumber(String typed) {
+        return PhoneNumber.parse(typed)
+                .flatMap(number -> userRepository.findByPhoneNumber(number.e164()));
     }
 
     @Transactional
@@ -133,13 +114,6 @@ public class UserService implements UserDetailsService {
         }
         if (updateDto.getLastName() != null) {
             user.setLastName(updateDto.getLastName());
-        }
-        if (updateDto.getEmail() != null && !updateDto.getEmail().equals(user.getEmail())) {
-            if (userRepository.existsByEmail(updateDto.getEmail())) {
-                throw new UserAlreadyExistsException("Email already exists: " + updateDto.getEmail());
-            }
-            user.setEmail(updateDto.getEmail());
-            user.setEmailVerified(false); // Reset email verification
         }
         if (updateDto.getAvatarUrl() != null) {
             user.setAvatarUrl(updateDto.getAvatarUrl());
@@ -174,14 +148,6 @@ public class UserService implements UserDetailsService {
     public void updateLastLogin(User user) {
         user.setLastLogin(Instant.now());
         userRepository.save(user);
-    }
-
-    @Transactional
-    @CacheEvict(value = "users", key = "#user.id")
-    public void verifyEmail(User user) {
-        user.setEmailVerified(true);
-        userRepository.save(user);
-        logger.info("Email verified for user: {}", user.getUsername());
     }
 
     @Transactional(readOnly = true)
@@ -238,13 +204,13 @@ public class UserService implements UserDetailsService {
         logger.info("Password changed for user: {}", user.getUsername());
     }
 
-    private void validateUserRegistration(UserRegistrationDto registrationDto) {
-        if (userRepository.existsByUsername(registrationDto.getUsername())) {
-            throw new UserAlreadyExistsException("Username already exists: " + registrationDto.getUsername());
+    private void validateUserRegistration(String username, String phoneNumber) {
+        if (userRepository.existsByUsername(username)) {
+            throw new UserAlreadyExistsException("Username already exists: " + username);
         }
-        
-        if (userRepository.existsByEmail(registrationDto.getEmail())) {
-            throw new UserAlreadyExistsException("Email already exists: " + registrationDto.getEmail());
+
+        if (userRepository.existsByPhoneNumber(phoneNumber)) {
+            throw new UserAlreadyExistsException("This phone number is already registered");
         }
     }
 }

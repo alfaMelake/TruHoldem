@@ -85,12 +85,6 @@
             <artifactId>spring-boot-starter-mail</artifactId>
         </dependency>
 
-        <!-- OAuth2 Client for Google/GitHub login -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-oauth2-client</artifactId>
-        </dependency>
-
 
         <dependency>
             <groupId>io.jsonwebtoken</groupId>

@@ -428,10 +428,11 @@ describe('TruHoldem Poker E2E Test Suite', () => {
       cy.get('[data-cy=login-form]').should('exist');
     });
 
-    it('AUTH-02: should have username and password inputs', () => {
+    it('AUTH-02: should sign in with a phone number and password only', () => {
       cy.visit('/auth/login');
-      cy.get('[data-cy=username-input]').should('exist');
+      cy.get('[data-cy=phone-input]').should('exist');
       cy.get('[data-cy=password-input]').should('exist');
+      cy.get('[data-cy=username-input]').should('not.exist');
     });
 
     it('AUTH-03: should display register page', () => {
@@ -440,9 +441,12 @@ describe('TruHoldem Poker E2E Test Suite', () => {
       cy.get('[data-cy=register-form]').should('exist');
     });
 
-    it('AUTH-04: should have terms checkbox on register', () => {
+    it('AUTH-04: should sign up with a phone number, username and password only', () => {
       cy.visit('/auth/register');
-      cy.get('[data-cy=terms-checkbox]').should('exist');
+      cy.get('[data-cy=register-form] input').should('have.length', 3);
+      cy.get('[data-cy=phone-input]').should('exist');
+      cy.get('[data-cy=username-input]').should('exist');
+      cy.get('[data-cy=password-input]').should('exist');
     });
   });
 

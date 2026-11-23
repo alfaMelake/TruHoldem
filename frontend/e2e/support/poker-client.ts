@@ -17,6 +17,7 @@ export interface PokerClient {
 /** An account that exists on the server, before any browser is attached to it. */
 export interface PokerAccount {
   username: string;
+  phoneNumber: string;
   token: string;
   refreshToken: string;
 }
@@ -28,6 +29,12 @@ export function uniqueUsername(prefix: string): string {
   const stamp = Date.now().toString(36);
   const noise = Math.random().toString(36).slice(2, 7);
   return `${prefix}_${stamp}${noise}`.slice(0, 40);
+}
+
+/** An Ethiopian mobile number, as unlikely to have been used by an earlier run as the name. */
+export function uniquePhoneNumber(): string {
+  const digits = Math.floor(Math.random() * 1e8).toString().padStart(8, '0');
+  return `+2519${digits}`;
 }
 
 /**
@@ -73,13 +80,12 @@ export async function registerAccount(
   prefix: string
 ): Promise<PokerAccount> {
   const username = uniqueUsername(prefix);
+  const phoneNumber = uniquePhoneNumber();
 
   const register = await postWithBackoff(request, '/api/auth/register', {
+    phoneNumber,
     username,
-    email: `${username}@example.test`,
     password: PASSWORD,
-    firstName: 'E2E',
-    lastName: 'Player',
   });
 
   if (!register.ok() && register.status() !== 409) {
@@ -89,7 +95,7 @@ export async function registerAccount(
   }
 
   const login = await postWithBackoff(request, '/api/auth/login', {
-    username,
+    phoneNumber,
     password: PASSWORD,
   });
 
@@ -100,6 +106,7 @@ export async function registerAccount(
   const body = await login.json();
   return {
     username,
+    phoneNumber,
     token: body.accessToken as string,
     refreshToken: body.refreshToken as string,
   };

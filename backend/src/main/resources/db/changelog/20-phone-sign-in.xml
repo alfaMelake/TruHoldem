@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Accounts sign in with a phone number, and everybody starts again.
+
+        THIS REMOVES EVERY ACCOUNT, admins included, and everything that belongs to one:
+        seats and the hands in progress at them, statistics and the achievements earned,
+        hand histories, table chat, tournaments and sessions. It cannot be undone from here,
+        so back the database up before deploying it.
+
+        What is the room's rather than a player's stays: the roles, and the list of
+        achievements there are to earn. Tables are not kept, as each holds the seats and
+        cards of players who are gone; the lobby makes its own again when the server starts
+        (app.lobby.tables).
+
+        An account from before this has no phone number, so it could not be signed in to
+        anyway. Email and the Google and GitHub sign-in columns go with the accounts they
+        described.
+
+        One changeset, and so one transaction: either all of it happens or none does. If
+        something this does not know about still refers to an account, or somebody signs up
+        through the old version while this runs, it fails and leaves the database as it was.
+
+        No rollback: accounts cannot be brought back, so Liquibase is left to refuse.
+    -->
+    <changeSet id="20-remove-accounts-and-sign-in-by-phone" author="truholdem">
+        <comment>Removes every account, and has new ones sign in with a phone number</comment>
+
+        <!-- The tables: the cards, pots and seats first, as those do not go with the game. -->
+        <delete tableName="player_hand"/>
+        <delete tableName="players"/>
+        <delete tableName="game_community_cards"/>
+        <delete tableName="game_deck"/>
+        <delete tableName="sidepot_eligible_players"/>
+        <delete tableName="side_pots"/>
+        <delete tableName="side_pot_eligible_player_ids"/>
+        <delete tableName="table_chat_messages"/>
+
+        <!-- Their registrations, tables, blind levels and payouts go with them. -->
+        <delete tableName="tournaments"/>
+
+        <!-- Winners, missed blinds and the old side pots go with these. -->
+        <delete tableName="poker_games"/>
+
+        <!-- The players, actions and board of each go with it. -->
+        <delete tableName="hand_histories"/>
+
+        <!-- The achievements earned go with these. -->
+        <delete tableName="player_statistics"/>
+
+        <delete tableName="refresh_tokens"/>
+        <delete tableName="user_roles"/>
+        <delete tableName="users"/>
+
+        <addColumn tableName="users">
+            <column name="phone_number" type="VARCHAR(16)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uk_users_phone_number"/>
+            </column>
+        </addColumn>
+
+        <dropIndex tableName="users" indexName="idx_users_email"/>
+        <dropIndex tableName="users" indexName="idx_users_oauth_provider_id"/>
+        <dropColumn tableName="users" columnName="email"/>
+        <dropColumn tableName="users" columnName="is_email_verified"/>
+        <dropColumn tableName="users" columnName="oauth_provider"/>
+        <dropColumn tableName="users" columnName="oauth_id"/>
+
+        <!-- Optional only for accounts that signed in with Google or GitHub. -->
+        <addNotNullConstraint tableName="users" columnName="password_hash" columnDataType="VARCHAR(255)"/>
+    </changeSet>
+
+</databaseChangeLog>

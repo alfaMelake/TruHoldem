@@ -115,11 +115,6 @@ public class UserController {
             responseCode = "400",
             description = "Invalid input data",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
-        ),
-        @ApiResponse(
-            responseCode = "409",
-            description = "Email already exists",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
         )
     })
     public ResponseEntity<UserProfileDto> updateProfile(
