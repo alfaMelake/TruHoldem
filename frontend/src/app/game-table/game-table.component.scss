@@ -662,9 +662,8 @@
   border-radius: 50%;
   box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
   color: rgb(255 255 255 / 88%);
-  font-family: var(--font-condensed);
   font-size: calc(var(--avatar-size) * 0.32);
-  font-weight: 400;
+  font-weight: var(--weight-medium);
   line-height: 1;
 
   // Whose turn it is shows on the nameplate alone (.pod-clock): a ring round the picture
@@ -765,9 +764,9 @@
   border-radius: 1px;
   box-shadow: 0 1px 2px rgb(0 0 0 / 40%);
   color: #101113;
-  font-family: var(--font-condensed);
-  font-size: max(10.5px, calc(var(--seat-w) * 0.15));
-  line-height: 1.02;
+  font-size: max(9.5px, calc(var(--seat-w) * 0.136));
+  font-weight: var(--weight-medium);
+  line-height: 1.13;
   white-space: nowrap;
 }
 
@@ -916,8 +915,7 @@
     inset 0 1px 0 rgb(255 255 255 / 17%),
     0 0 0 1px rgb(0 0 0 / 30%),
     0 2px 6px rgb(0 0 0 / 45%);
-  font-family: var(--font-condensed);
-  font-weight: 400;
+  font-weight: var(--weight-medium);
   transition: background var(--duration-base) var(--ease-out);
 
   .seat.winner & {
@@ -929,13 +927,18 @@
 }
 
 .pod-name {
+  position: relative;
+  // Its letters' tails keep off the stars.
+  top: calc(var(--seat-w) * -0.01);
   flex: none;
   box-sizing: border-box;
   max-width: 100%;
-  padding: 0 calc(var(--seat-w) * 0.04);
+  padding: 0 calc(var(--seat-w) * 0.02);
   overflow: hidden;
+  // Cut off at its sides only: the line is no taller than its letters.
+  overflow: clip visible;
   color: #fff;
-  font-size: max(10.5px, calc(var(--seat-w) * 0.15));
+  font-size: max(10px, calc(var(--seat-w) * 0.142));
   line-height: calc(var(--seat-w) * 0.1675);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -989,7 +992,8 @@
   gap: 4px;
   max-width: 100%;
   color: #f5f0c0;
-  font-size: max(11px, calc(var(--seat-w) * 0.1625));
+  font-size: max(10.5px, calc(var(--seat-w) * 0.15));
+  font-weight: var(--weight-semibold);
   line-height: calc(var(--seat-w) * 0.182);
   white-space: nowrap;
 }
@@ -1120,10 +1124,9 @@
   border-radius: 2px;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 35%), 0 2px 4px rgb(0 0 0 / 50%);
   color: #242528;
-  font-family: var(--font-condensed);
-  font-size: max(9.5px, calc(var(--seat-w) * 0.131));
+  font-size: max(9px, calc(var(--seat-w) * 0.121));
   font-weight: 400;
-  line-height: 1.17;
+  line-height: 1.26;
   text-align: center;
   pointer-events: none;
   animation: fade-in var(--duration-base) var(--ease-out) 0.4s both;
@@ -2614,8 +2617,7 @@ app-table-fx {
       padding: 0;
       background: none;
       border: 0;
-      font-family: var(--font-condensed);
-      font-size: 12px;
+      font-size: 11px;
       line-height: 15px;
       pointer-events: none;
     }

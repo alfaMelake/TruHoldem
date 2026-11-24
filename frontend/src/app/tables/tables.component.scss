@@ -332,10 +332,10 @@
   align-items: center;
   padding: calc(8 * var(--u)) calc(8 * var(--u)) calc(8 * var(--u)) calc(12 * var(--u));
   color: var(--table-card-ink);
-  font-family: var(--font-condensed);
   font-size: calc(12 * var(--u));
   font-weight: var(--weight-normal);
-  line-height: calc(14 * var(--u));
+  font-variant-numeric: tabular-nums;
+  line-height: calc(16 * var(--u));
   white-space: nowrap;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-out);
@@ -352,46 +352,45 @@
   }
 }
 
-.card-game {
-  grid-column: 1;
-  grid-row: 1;
-  box-sizing: border-box;
-  height: calc(16 * var(--u));
-  padding: 0 calc(2.4 * var(--u)) 0 calc(3 * var(--u));
-  background: var(--game-tag);
-  border-radius: calc(2 * var(--u));
-  color: var(--game-ink);
-  font-size: calc(10 * var(--u));
-  line-height: calc(14.4 * var(--u));
-  text-transform: uppercase;
-}
-
+.card-game,
 .card-seats,
 .card-mark {
   display: grid;
   place-items: center;
   box-sizing: border-box;
   flex: none;
-  height: calc(16 * var(--u));
-  border-radius: calc(2 * var(--u));
-  font-size: calc(10 * var(--u));
+  height: calc(17 * var(--u));
+  border-radius: calc(3 * var(--u));
+  font-size: calc(9.5 * var(--u));
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+}
+
+.card-game {
+  grid-column: 1;
+  grid-row: 1;
+  padding: 0 calc(5 * var(--u));
+  background: var(--game-tag);
+  color: var(--game-ink);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .card-seats {
   grid-column: 2;
   grid-row: 1;
   justify-self: start;
-  min-width: calc(16.3 * var(--u));
+  min-width: calc(17 * var(--u));
   // Closer to the game than the other figures are to one another.
   margin-left: calc(5.3 * var(--u) - var(--gap));
-  padding: 0 calc(2 * var(--u)) calc(1.8 * var(--u));
+  padding: 0 calc(4 * var(--u));
   background: var(--table-card-tag);
   color: var(--table-card-tag-ink);
 }
 
 // Yours, or already open in a tab.
 .card-mark {
-  padding: 0 calc(3 * var(--u)) calc(1.4 * var(--u));
+  padding: 0 calc(4 * var(--u));
   border: 1px solid var(--border-accent);
   color: var(--game-ink);
   text-transform: uppercase;
@@ -418,6 +417,7 @@
   color: var(--text-primary);
   font: inherit;
   font-size: calc(14 * var(--u));
+  font-weight: var(--weight-semibold);
   line-height: calc(20 * var(--u));
   text-align: left;
   text-overflow: ellipsis;
@@ -497,13 +497,14 @@
   width: 100%;
   min-width: 0;
   min-height: calc(34 * var(--u));
-  padding: 0 calc(4 * var(--u)) calc(3.8 * var(--u));
+  padding: 0 calc(6 * var(--u));
   border: 0;
-  border-radius: calc(3 * var(--u));
+  border-radius: calc(4 * var(--u));
   box-shadow: none;
   color: var(--accent-ink);
   font: inherit;
-  line-height: calc(14.1 * var(--u));
+  font-weight: var(--weight-semibold);
+  line-height: calc(14.5 * var(--u));
 
   // The same hovered as not: a finger leaves a button hovered.
   &,
@@ -560,7 +561,7 @@
     grid-template-columns:
       max-content max-content minmax(0, 1fr)
       minmax(max-content, calc(109 * var(--u))) minmax(calc(82 * var(--u)), max-content);
-    grid-template-rows: calc(16 * var(--u)) 1fr calc(14 * var(--u));
+    grid-template-rows: calc(17 * var(--u)) 1fr calc(16 * var(--u));
     column-gap: 0;
     padding: calc(8.8 * var(--u)) calc(7 * var(--u)) calc(8 * var(--u)) calc(8 * var(--u));
   }
@@ -588,26 +589,22 @@
     max-width: calc(100% - 8 * var(--u));
   }
 
-  // The three figures stand a hair apart, each on a line of its own.
+  // The figures, on one line.
   .card-pot {
-    top: calc(0.7 * var(--u));
     grid-column: 1 / 4;
     grid-row: 3;
   }
 
   .card-players {
-    top: calc(-0.75 * var(--u));
     grid-column: 4;
     grid-row: 3;
     justify-self: center;
   }
 
   .card-stakes {
-    top: calc(-1.6 * var(--u));
     grid-column: 5;
     grid-row: 3;
     justify-self: center;
-    margin-right: calc(2.8 * var(--u));
   }
 
   .join-btn {
@@ -680,9 +677,9 @@
   height: calc(39.8 * var(--u));
   margin: 0 calc(-8 * var(--u));
   color: var(--table-card-mark);
-  font-family: var(--font-condensed);
-  font-size: calc(12 * var(--u));
-  font-weight: var(--weight-normal);
+  font-size: calc(11.5 * var(--u));
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.05em;
 }
 
 .list-btn {

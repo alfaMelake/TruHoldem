@@ -114,8 +114,6 @@
     Roboto, 'Helvetica Neue', Arial, sans-serif;
   // Chip counts, pots and bets are read as columns of digits and compared
   // against each other, so they need fixed-width figures.
-  // A nameplate's: as much of a name, and as big a stack, as a thumbnail's width allows.
-  --font-condensed: 'Roboto Condensed', 'Arial Narrow', 'Avenir Next Condensed', var(--font-sans);
   --font-numeric: ui-monospace, 'SF Mono', 'Segoe UI Mono', 'Roboto Mono',
     menlo, consolas, monospace;
 

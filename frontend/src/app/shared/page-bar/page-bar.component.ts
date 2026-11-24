@@ -50,8 +50,6 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
         ),
         linear-gradient(var(--bar-top), var(--bar-foot));
       color: #fff;
-      font-family: var(--font-condensed);
-      font-weight: var(--weight-normal);
     }
 
     .bar-side {
@@ -99,10 +97,10 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
       padding-left: calc(3 * var(--u));
       overflow: hidden;
       color: inherit;
-      font: inherit;
       font-size: calc(16 * var(--u));
+      font-weight: var(--weight-semibold);
       line-height: calc(20 * var(--u));
-      letter-spacing: 0;
+      letter-spacing: -0.01em;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
