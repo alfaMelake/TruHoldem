@@ -598,6 +598,53 @@ describe('GameTableComponent', () => {
         fixture.detectChanges();
       };
 
+      describe("when it is somebody else's turn", () => {
+        const theirTurn = (overrides: Partial<Game> = {}) => myTurnOnAPhone({ currentPlayerIndex: 1, ...overrides });
+        const queued = () => Array.from(at('pre-actions')!.querySelectorAll('button'), e => e.textContent!.trim());
+        const preCheck = () => at('pre-check') as HTMLButtonElement;
+
+        it('has Check / Fold, Check and Call any, and no Raise', fakeAsync(() => {
+          theirTurn();
+
+          expect(queued()).toEqual(['Check / Fold', 'Check', 'Call any']);
+          expect(preCheck().disabled).toBe(false);
+          expect(at('raise-btn')).toBeNull();
+        }));
+
+        it('has the same three facing a bet, where there is no checking', fakeAsync(() => {
+          theirTurn({ currentBet: 40 });
+
+          expect(queued()).toEqual(['Check / Fold', 'Check', 'Call any']);
+          expect(preCheck().disabled).toBe(true);
+          expect(at('raise-btn')).toBeNull();
+        }));
+
+        it('lets a queued check go when somebody bets', fakeAsync(() => {
+          theirTurn();
+          preCheck().click();
+          fixture.detectChanges();
+          expect(preCheck().getAttribute('aria-pressed')).toBe('true');
+
+          theirTurn({ currentBet: 40 });
+          expect(component.preAction()).toBeNull();
+          expect(preCheck().getAttribute('aria-pressed')).toBe('false');
+        }));
+
+        it('has no Raise beside the note that a hand is folded', fakeAsync(() => {
+          theirTurn({
+            players: [
+              createMockPlayer({ id: 'p1', name: 'You', chips: 1000, folded: true }),
+              createMockPlayer({ id: 'p2', name: 'Rival', chips: 800 }),
+              createMockPlayer({ id: 'p3', name: 'Third', chips: 800 }),
+            ],
+          });
+
+          expect(at('folded-message')).not.toBeNull();
+          expect(at('pre-actions')).toBeNull();
+          expect(at('raise-btn')).toBeNull();
+        }));
+      });
+
       it('has Fold, Check and Raise, and no amounts until one is asked for', fakeAsync(() => {
         myTurnOnAPhone();
 
@@ -690,6 +737,17 @@ describe('GameTableComponent', () => {
         expect(component.raising()).toBe(false);
       }));
     });
+
+    it('queues a call of what is owed, beside the bet, on a screen with room for it', fakeAsync(() => {
+      seatPlayersWithChips(myTurn('FLOP', { currentPlayerIndex: 1, currentBet: 40 }));
+      fixture.detectChanges();
+      const at = (cy: string) => fixture.nativeElement.querySelector(`[data-cy="${cy}"]`) as HTMLButtonElement | null;
+
+      expect(at('pre-check-fold')!.textContent!.trim()).toBe('Fold');
+      expect(at('pre-call')).not.toBeNull();
+      expect(at('pre-check')).toBeNull();
+      expect(at('raise-btn')!.disabled).toBe(true);
+    }));
 
     it('keeps the amounts beside the actions on a screen with room for them', fakeAsync(() => {
       seatPlayersWithChips(myTurn('FLOP', { minRaiseAmount: 40 }));

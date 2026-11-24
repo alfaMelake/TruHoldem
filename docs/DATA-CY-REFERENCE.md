@@ -147,7 +147,7 @@ take the place of Fold and Call, and Raise becomes the bet itself.
 
 | Selector | Element | Description |
 |----------|---------|-------------|
-| `data-cy=raise-btn` | button | Makes the bet; on a phone, opens the sizing first |
+| `data-cy=raise-btn` | button | Makes the bet; on a phone, opens the sizing first, and is there only on the player's turn |
 | `data-cy=bet-sizing` | div | Quick amounts and the slider (not on a phone) |
 | `data-cy=raise-slider` | input | The slider in it |
 | `data-cy=raise-input` | button | The amount, which opens the keypad (not on a phone) |

@@ -500,23 +500,24 @@
 
 				<ng-template #notYourTurn>
 					<!-- Somebody else is on the clock: the same buttons, as actions queued
-					     for when the turn comes round. -->
+					     for when the turn comes round. A phone's are always the same three. -->
 					<div class="pre-actions" *ngIf="canPreAct(); else dockStatus" data-cy="pre-actions">
 						<button type="button" class="act act-pre" [class.is-armed]="preAction() === 'CHECK_FOLD'"
 							[attr.aria-pressed]="preAction() === 'CHECK_FOLD'"
 							(click)="togglePreAction('CHECK_FOLD')" data-cy="pre-check-fold">
 							<span class="pre-box" aria-hidden="true"></span>
-							{{ callAmount() > 0 ? 'Fold' : 'Check / Fold' }}
+							{{ callAmount() > 0 && !phone() ? 'Fold' : 'Check / Fold' }}
 						</button>
 
-						<button type="button" class="act act-pre" *ngIf="callAmount() === 0"
+						<button type="button" class="act act-pre" *ngIf="phone() || callAmount() === 0"
 							[class.is-armed]="preAction() === 'CHECK'" [attr.aria-pressed]="preAction() === 'CHECK'"
+							[disabled]="callAmount() > 0"
 							(click)="togglePreAction('CHECK')" data-cy="pre-check">
 							<span class="pre-box" aria-hidden="true"></span>
 							Check
 						</button>
 
-						<button type="button" class="act act-pre" *ngIf="callAmount() > 0"
+						<button type="button" class="act act-pre" *ngIf="!phone() && callAmount() > 0"
 							[class.is-armed]="preAction() === 'CALL'" [attr.aria-pressed]="preAction() === 'CALL'"
 							(click)="togglePreAction('CALL')" data-cy="pre-call">
 							<span class="pre-box" aria-hidden="true"></span>
@@ -579,8 +580,9 @@
 				All-In <span class="act-sub numeric">{{ humanChips() | chips: chipUnit() }}</span>
 			</button>
 			<ng-template #betButton>
-				<!-- A phone's says Raise until there is an amount to say. -->
-				<button class="act act-raise bet-btn" *ngIf="humanPlayer()" (click)="phone() ? pressRaise() : confirmBet()"
+				<!-- A phone's is there only on the player's turn, and says Raise until there is an
+				     amount to say. -->
+				<button class="act act-raise bet-btn" *ngIf="humanPlayer() && (!phone() || canPlayerAct())"  (click)="phone() ? pressRaise() : confirmBet()"
 					[disabled]="!canRaise()" [attr.aria-expanded]="phone() ? raising() : null" data-cy="raise-btn" type="button">
 					<ng-container *ngIf="!phone() || raising(); else raiseLabel">
 						<ng-container *ngIf="canRaise() && betIsAllIn(); else betLabel">All-In</ng-container>

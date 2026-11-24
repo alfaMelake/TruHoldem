@@ -2403,15 +2403,16 @@ app-table-fx {
   // line, read off the table's picture, which is the same line however it is stretched.
   //
   // So the table is as tall as leaves room for the highest picture, its top a little way up
-  // into the foot of the bar, and for the bottom seat's nameplate, right over the buttons;
-  // and as wide as leaves the nameplates down its sides on the screen.
+  // into the foot of the bar, and for the bottom seat's nameplate, clear of the buttons; and
+  // as wide as leaves the nameplates down its sides on the screen.
   .felt {
     // Down the table, as shares of its height: the highest seat, and the bottom one.
     --top-seat: 0.023;
     --foot-seat: 0.966;
     --head: calc(var(--avatar-size) / 2 - 4px);
-    // From the middle of a seat's picture to the foot of its nameplate.
-    --drop: calc(var(--avatar-size) * 1.041);
+    // From the middle of a seat's picture to the foot of its nameplate, and what is kept
+    // between that and the buttons.
+    --drop: calc(var(--avatar-size) * 1.041 + 10px);
     // Where the highest seat is well down the sides, it is the table itself that keeps clear
     // of the bar.
     --felt-h: min(
@@ -2609,7 +2610,7 @@ app-table-fx {
 
     > .hand-strength {
       position: absolute;
-      bottom: -2px;
+      bottom: 8px;
       left: calc(50% + 5px);
       justify-content: flex-start;
       max-width: calc(50% - var(--tool-size) - 5px);
@@ -2689,18 +2690,15 @@ app-table-fx {
     font-size: var(--text-sm);
   }
 
-  // Three queued actions share two-thirds of a phone, so their labels may wrap.
   .act-pre {
-    gap: 4px;
+    gap: 6px;
     padding: 0 4px;
-    font-size: var(--text-xs);
-    line-height: 1.1;
-    white-space: normal;
+    font-size: min(var(--text-sm), 3.5vw);
   }
 
   .pre-box {
-    width: 12px;
-    height: 12px;
+    width: 13px;
+    height: 13px;
   }
 
   // The show-cards row has to fit one line of a phone, since the slot cannot grow.
@@ -2727,6 +2725,24 @@ app-table-fx {
     position: relative;
     grid-template-areas: 'slot bet';
     grid-template-rows: var(--slot-height);
+
+    // Not the player's turn: there is nothing to raise, and what there is has all the row.
+    &:not(:has(.bet-btn)) {
+      grid-template-areas: 'slot slot';
+    }
+  }
+
+  // Where Fold, Check and Raise will be.
+  .pre-actions {
+    gap: var(--space-2);
+  }
+
+  .act-pre:disabled {
+    opacity: 0.4;
+  }
+
+  .pod-stars {
+    filter: none;
   }
 
   // The bottom seat's nameplate is right over the foot of the screen, or the buttons there.
@@ -2964,15 +2980,6 @@ app-table-fx {
     min-width: 0;
   }
 
-  // The column is narrow, and there is nothing to raise while it is somebody else's turn:
-  // the queued actions have the row to themselves.
-  .action-bar:has(.act-pre) {
-    grid-template-areas: 'slot slot';
-
-    .bet-btn {
-      display: none;
-    }
-  }
 }
 
 // The smallest phones: the upright oval is too narrow for full-size seats, which
@@ -3080,7 +3087,12 @@ app-table-fx {
 
 // Phones on their side.
 @media (orientation: landscape) and (height <= 500px) {
-  // The board, the pot and your own bet, one over another with nothing to spare.
+  // The board, the pot and your own bet, one over another with nothing to spare; and the
+  // table's name and stakes as far down, so the pot is over neither.
+  .felt-print {
+    top: 54%;
+  }
+
   .table-centre {
     top: 51%;
     gap: 0;
