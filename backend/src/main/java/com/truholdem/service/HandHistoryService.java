@@ -1,18 +1,23 @@
 package com.truholdem.service;
 
+import com.truholdem.dto.HandHistoryDto;
+import com.truholdem.dto.HandSummaryDto;
 import com.truholdem.model.*;
+import com.truholdem.model.HandHistory.HandHistoryPlayer;
 import com.truholdem.repository.HandHistoryRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 
@@ -28,6 +33,9 @@ public class HandHistoryService {
      */
     static final Duration AVERAGE_POT_WINDOW = Duration.ofHours(1);
 
+    /** How many of a player's own hands their history lists. */
+    static final int OWN_HANDS = 50;
+
     private final HandHistoryRepository handHistoryRepository;
 
 
@@ -42,12 +50,20 @@ public class HandHistoryService {
     
     public HandHistory startRecording(Game game) {
         HandHistory history = new HandHistory(game);
-        activeHandHistories.put(game.getId(), history);
-        logger.debug("Started recording hand #{} for game {}", game.getHandNumber(), game.getId());
+        history.recordPosts(game);
+        return startRecording(history);
+    }
+
+    /** Starts recording a hand that has been dealt. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public HandHistory startRecording(HandHistory history) {
+        activeHandHistories.put(history.getGameId(), history);
+        logger.debug("Started recording hand #{} for game {}", history.getHandNumber(), history.getGameId());
         return history;
     }
 
-    
+
+    @Transactional(propagation = Propagation.SUPPORTS)
     public void recordAction(UUID gameId, Player player, PlayerAction action, int amount, GamePhase phase) {
         HandHistory history = activeHandHistories.get(gameId);
         if (history != null) {
@@ -58,6 +74,54 @@ public class HandHistoryService {
     }
 
     
+    /** See {@link HandHistory#recordUncalledBet}. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void recordUncalledBet(UUID gameId, Player player, int amount, GamePhase phase) {
+        HandHistory history = activeHandHistories.get(gameId);
+        if (history != null) {
+            history.recordUncalledBet(player, amount, phase);
+        }
+    }
+
+    /** See {@link HandHistory#recordPlayerResult}. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void recordPlayerResult(UUID gameId, Player player, int chipsBet, int chipsWon, boolean shown) {
+        HandHistory history = activeHandHistories.get(gameId);
+        if (history != null) {
+            history.recordPlayerResult(player, chipsBet, chipsWon, shown);
+        }
+    }
+
+    /** See {@link HandHistory#wasDealtIn}; false when the hand is not being recorded. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public boolean wasDealtIn(UUID gameId, UUID playerId) {
+        HandHistory history = activeHandHistories.get(gameId);
+        return history != null && history.wasDealtIn(playerId);
+    }
+
+    /** See {@link HandHistory#deadMoney}; none when the hand is not being recorded. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public int deadMoney(UUID gameId, UUID playerId) {
+        HandHistory history = activeHandHistories.get(gameId);
+        return history == null ? 0 : history.deadMoney(playerId);
+    }
+
+    /** See {@link HandHistory#putInVoluntarily}; false when the hand is not being recorded. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public boolean putInVoluntarily(UUID gameId, UUID playerId) {
+        HandHistory history = activeHandHistories.get(gameId);
+        return history != null && history.putInVoluntarily(playerId);
+    }
+
+    /** See {@link HandHistory#raisedPreFlop}; false when the hand is not being recorded. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public boolean raisedPreFlop(UUID gameId, UUID playerId) {
+        HandHistory history = activeHandHistories.get(gameId);
+        return history != null && history.raisedPreFlop(playerId);
+    }
+
+
+    @Transactional(propagation = Propagation.SUPPORTS)
     public void recordCommunityCards(UUID gameId, List<Card> cards) {
         HandHistory history = activeHandHistories.get(gameId);
         if (history != null) {
@@ -91,6 +155,28 @@ public class HandHistoryService {
     @Transactional(readOnly = true)
     public Optional<HandHistory> getHandHistory(UUID historyId) {
         return handHistoryRepository.findById(historyId);
+    }
+
+    /** A hand the viewer was in, as they may see it; empty for any other. */
+    @Transactional(readOnly = true)
+    public Optional<HandHistoryDto> viewHand(UUID historyId, HandViewer viewer) {
+        return handHistoryRepository.findById(historyId)
+                .filter(hand -> hand.getPlayers().stream().anyMatch(viewer::played))
+                .map(hand -> HandHistoryDto.of(hand, viewer));
+    }
+
+    /** These hands, each as the viewer may see it. */
+    @Transactional(readOnly = true)
+    public List<HandHistoryDto> viewHands(Collection<HandHistory> hands, HandViewer viewer) {
+        return hands.stream().map(hand -> HandHistoryDto.of(hand, viewer)).toList();
+    }
+
+    /** The hands a player was dealt lately, newest first. */
+    @Transactional(readOnly = true)
+    public List<HandSummaryDto> getOwnHands(HandViewer viewer) {
+        return handHistoryRepository.findDealtTo(viewer.userId(), viewer.username(), PageRequest.of(0, OWN_HANDS)).stream()
+                .map(hand -> HandSummaryDto.of(hand, viewer))
+                .toList();
     }
 
     
@@ -163,6 +249,15 @@ public class HandHistoryService {
         return new ReplayData(history);
     }
 
+    /** A hand the viewer was in, to play over again; null for any other. */
+    @Transactional(readOnly = true)
+    public ReplayData generateReplayData(UUID historyId, HandViewer viewer) {
+        return handHistoryRepository.findById(historyId)
+                .filter(hand -> hand.getPlayers().stream().anyMatch(viewer::played))
+                .map(hand -> new ReplayData(hand, seat -> seat.isShown() || viewer.played(seat)))
+                .orElse(null);
+    }
+
     
     public record ReplayData(
         UUID id,
@@ -178,30 +273,30 @@ public class HandHistoryService {
         int finalPot
     ) {
         public ReplayData(HandHistory history) {
+            this(history, seat -> true);
+        }
+
+        /** @param visible the seats whose cards may be shown; the others' are null */
+        public ReplayData(HandHistory history, Predicate<HandHistoryPlayer> visible) {
             this(
                 history.getId(),
                 history.getHandNumber(),
                 history.getSmallBlind(),
                 history.getBigBlind(),
                 history.getDealerPosition(),
-                history.getPlayers().stream()
+                HandHistoryDto.seats(history).stream()
                     .map(p -> new PlayerSnapshot(
                         p.getPlayerId(),
                         p.getPlayerName(),
                         p.getStartingChips(),
                         p.getSeatPosition(),
-                        p.getHoleCard1Value() + " of " + p.getHoleCard1Suit(),
-                        p.getHoleCard2Value() + " of " + p.getHoleCard2Suit()
+                        visible.test(p) ? cardName(p.getHoleCard1Value(), p.getHoleCard1Suit()) : null,
+                        visible.test(p) ? cardName(p.getHoleCard2Value(), p.getHoleCard2Suit()) : null,
+                        p.getHoleCard1Value() != null,
+                        p.getChipsWon()
                     ))
                     .toList(),
-                history.getActions().stream()
-                    .map(a -> new ReplayAction(
-                        a.playerName(),
-                        a.action(),
-                        a.amount(),
-                        a.phase()
-                    ))
-                    .toList(),
+                replayActions(history),
                 history.getBoard().stream()
                     .map(c -> c.value() + " of " + c.suit())
                     .toList(),
@@ -212,21 +307,68 @@ public class HandHistoryService {
         }
     }
 
+    private static String cardName(String value, String suit) {
+        return value == null ? null : value + " of " + suit;
+    }
+
+    /** The actions, each with what it brought the player's bet on that street to. */
+    private static List<ReplayAction> replayActions(HandHistory history) {
+        Map<String, Integer> bets = new HashMap<>();
+        String street = null;
+        List<ReplayAction> actions = new ArrayList<>();
+        for (HandHistory.ActionRecord a : history.getActions()) {
+            if (!a.phase().equals(street)) {
+                street = a.phase();
+                bets.clear();
+            }
+            boolean bet = !a.action().equals(HandHistory.DEAD_MONEY) && !a.action().equals(HandHistory.UNCALLED);
+            int total = bet
+                    ? bets.merge(a.playerName(), a.amount(), Integer::sum)
+                    : bets.getOrDefault(a.playerName(), 0);
+            actions.add(new ReplayAction(a.playerName(), a.action(), a.amount(), a.phase(), total));
+        }
+        return actions;
+    }
+
+    /**
+     * A seat as the hand began.
+     *
+     * @param holeCard1 null when the viewer may not see it
+     * @param dealtIn   whether the seat was dealt cards, seen or not
+     */
     public record PlayerSnapshot(
         UUID id,
         String name,
         int startingChips,
         int seatPosition,
         String holeCard1,
-        String holeCard2
-    ) {}
+        String holeCard2,
+        boolean dealtIn,
+        int chipsWon
+    ) {
+        public PlayerSnapshot(UUID id, String name, int startingChips, int seatPosition,
+                              String holeCard1, String holeCard2) {
+            this(id, name, startingChips, seatPosition, holeCard1, holeCard2, true, 0);
+        }
+    }
 
+    /**
+     * One thing that happened.
+     *
+     * @param amount the chips it moved
+     * @param total  the player's whole bet on that street after it
+     */
     public record ReplayAction(
         String playerName,
         String action,
         int amount,
-        String phase
-    ) {}
+        String phase,
+        int total
+    ) {
+        public ReplayAction(String playerName, String action, int amount, String phase) {
+            this(playerName, action, amount, phase, amount);
+        }
+    }
 
     
 

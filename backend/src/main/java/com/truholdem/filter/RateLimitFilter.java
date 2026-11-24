@@ -54,7 +54,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             response.addHeader("X-Rate-Limit-Remaining", String.valueOf(probe.getRemainingTokens()));
             filterChain.doFilter(request, response);
         } else {
-            long waitTimeSeconds = probe.getNanosToWaitForRefill() / 1_000_000_000;
+            long waitTimeSeconds = Math.max(1, Math.ceilDiv(probe.getNanosToWaitForRefill(), 1_000_000_000L));
             
             logger.warn("Rate limit exceeded for client: {} on path: {}", clientKey, path);
             
@@ -62,7 +62,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
             response.addHeader("X-Rate-Limit-Retry-After-Seconds", String.valueOf(waitTimeSeconds));
             response.setContentType("application/json");
             response.getWriter().write(
-                "{\"error\":\"Rate limit exceeded\",\"retryAfterSeconds\":" + waitTimeSeconds + "}"
+                "{\"status\":429,\"error\":\"Too Many Requests\",\"message\":\"Too many attempts. Try again in "
+                        + waitTimeSeconds + (waitTimeSeconds == 1 ? " second" : " seconds")
+                        + ".\",\"retryAfterSeconds\":" + waitTimeSeconds + "}"
             );
         }
     }
@@ -86,7 +88,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String bucketKey = clientKey + ":" + getBucketType(path);
         
         return buckets.computeIfAbsent(bucketKey, key -> {
-            if (path.contains("/auth")) {
+            if (isSignInAttempt(path)) {
                 return RateLimitConfig.createAuthBucket();
             } else if (path.contains("/start") || path.contains("/new")) {
                 return RateLimitConfig.createGameCreationBucket();
@@ -98,8 +100,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
         });
     }
 
+    /**
+     * Whether a request is one to be strict about: a password tried, or an account made.
+     *
+     * <p>Renewing a sign-in and signing out are not. Every page load renews the sign-in, so
+     * counted with the attempts a few reloads -- or a few people behind one address, as on
+     * a phone network -- used the allowance up, and the page signed the player out.
+     */
+    private static boolean isSignInAttempt(String path) {
+        return path.contains("/auth/login") || path.contains("/auth/register") || path.contains("/auth/change-password");
+    }
+
     private String getBucketType(String path) {
-        if (path.contains("/auth")) return "auth";
+        if (path.contains("/auth/register")) return "register";
+        if (isSignInAttempt(path)) return "auth";
         if (path.contains("/start") || path.contains("/new")) return "creation";
         if (path.contains("/action")) return "action";
         return "standard";

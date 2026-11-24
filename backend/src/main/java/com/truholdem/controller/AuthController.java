@@ -124,7 +124,7 @@ public class AuthController {
     @PostMapping("/logout")
     @Operation(
         summary = "User logout",
-        description = "Logout current session and invalidate refresh token"
+        description = "Ends this device's session, named by its refresh token. Without one, every session of the account is ended"
     )
     @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
@@ -139,12 +139,16 @@ public class AuthController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
         )
     })
-    public ResponseEntity<MessageResponseDto> logout(@AuthenticationPrincipal UserDetails userDetails) {
+    public ResponseEntity<MessageResponseDto> logout(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @RequestBody(required = false) TokenRefreshRequestDto session) {
         if (userDetails == null) {
             return ResponseEntity.status(401).body(new MessageResponseDto("User not authenticated"));
         }
         logger.info("Logout request for user: {}", userDetails.getUsername());
-        MessageResponseDto response = authService.logout(userDetails.getUsername());
+        MessageResponseDto response = session == null || session.getRefreshToken() == null
+                ? authService.logout(userDetails.getUsername())
+                : authService.logout(userDetails.getUsername(), session.getRefreshToken());
         return ResponseEntity.ok(response);
     }
 
@@ -167,6 +171,9 @@ public class AuthController {
         )
     })
     public ResponseEntity<MessageResponseDto> logoutAllDevices(@AuthenticationPrincipal UserDetails userDetails) {
+        if (userDetails == null) {
+            return ResponseEntity.status(401).body(new MessageResponseDto("User not authenticated"));
+        }
         logger.info("Logout all devices request for user: {}", userDetails.getUsername());
         MessageResponseDto response = authService.logoutAllDevices(userDetails.getUsername());
         return ResponseEntity.ok(response);
@@ -198,6 +205,9 @@ public class AuthController {
     public ResponseEntity<MessageResponseDto> changePassword(
             @AuthenticationPrincipal UserDetails userDetails,
             @Valid @RequestBody ChangePasswordRequestDto request) {
+        if (userDetails == null) {
+            return ResponseEntity.status(401).body(new MessageResponseDto("User not authenticated"));
+        }
         logger.info("Password change request for user: {}", userDetails.getUsername());
         MessageResponseDto response = authService.changePassword(userDetails.getUsername(), request);
         return ResponseEntity.ok(response);

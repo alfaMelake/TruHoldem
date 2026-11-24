@@ -1,6 +1,7 @@
 package com.truholdem.config;
 
 import com.truholdem.security.JwtAuthenticationFilter;
+import com.truholdem.security.RestAuthenticationEntryPoint;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -39,6 +40,7 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final RestAuthenticationEntryPoint authenticationEntryPoint;
     private final AppProperties appProperties;
 
     /**
@@ -50,8 +52,10 @@ public class SecurityConfig {
     private boolean prometheusPublic;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
+                         RestAuthenticationEntryPoint authenticationEntryPoint,
                          AppProperties appProperties) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.authenticationEntryPoint = authenticationEntryPoint;
         this.appProperties = appProperties;
     }
 
@@ -66,6 +70,9 @@ public class SecurityConfig {
             .sessionManagement(session -> session
                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
+            // Nobody signed in is 401, so a page knows to renew its sign-in; 403 is for
+            // somebody who is signed in and may not.
+            .exceptionHandling(handling -> handling.authenticationEntryPoint(authenticationEntryPoint))
             .authorizeHttpRequests(authz -> authz
                 // Allow preflight OPTIONS requests
                 .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()

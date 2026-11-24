@@ -14,7 +14,16 @@ public interface PlayerStatisticsRepository extends JpaRepository<PlayerStatisti
 
     Optional<PlayerStatistics> findByUserId(UUID userId);
 
-    Optional<PlayerStatistics> findByPlayerName(String playerName);
+    /**
+     * A player's record, by name. Nothing stops two being made at once, as when somebody
+     * new sits down at two tables together; asking for the only one would then fail every
+     * action that player took from then on.
+     */
+    default Optional<PlayerStatistics> findByPlayerName(String playerName) {
+        return findFirstByPlayerNameOrderByHandsPlayedDescIdAsc(playerName);
+    }
+
+    Optional<PlayerStatistics> findFirstByPlayerNameOrderByHandsPlayedDescIdAsc(String playerName);
 
     
     List<PlayerStatistics> findTop10ByOrderByHandsWonDesc();

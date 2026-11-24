@@ -222,7 +222,12 @@ public class TableClockService {
     /** Acts for a seat whose time has run out. */
     private void enforceTurnClock(Game table) {
         Player current = table.getCurrentPlayer();
-        if (current == null || table.isFinished() || current.isFolded() || current.isAllIn()) {
+        if (table.isFinished()) {
+            return;
+        }
+        if (current == null || !current.canAct()) {
+            // Nobody who can act is being asked to, and no board is being run out.
+            pokerGameService.passTurnOn(table.getId());
             return;
         }
 

@@ -276,6 +276,42 @@ public class Game {
         player.setGame(this);
     }
 
+    /**
+     * Adds a seat in its place round the table, with the turn and the button left on the
+     * players they are on.
+     *
+     * <p>Both are kept as positions in the list, and the list is read back from the
+     * database in seat order. A seat added at the end of it moved up the next time it was
+     * read, so somebody sitting down mid-hand in a lower seat than the player to act was
+     * handed the turn -- in a hand they were not in. Nobody could act, and the table froze.
+     */
+    public void seatPlayer(Player player) {
+        Player toAct = getCurrentPlayer();
+        Player dealer = getDealer();
+        addPlayer(player);
+        players.sort(java.util.Comparator.comparingInt(Player::getSeatPosition));
+        if (toAct != null) {
+            currentPlayerIndex = players.indexOf(toAct);
+        }
+        if (dealer != null) {
+            dealerPosition = players.indexOf(dealer);
+        }
+    }
+
+    /** Takes a seat away, with the button left on the player it is on. Between hands only. */
+    public void unseatPlayer(Player player) {
+        Player dealer = getDealer();
+        players.remove(player);
+        player.setGame(null);
+        dealerPosition = dealer != null && dealer != player
+                ? players.indexOf(dealer)
+                : Math.max(0, Math.min(dealerPosition, players.size() - 1));
+    }
+
+    private Player getDealer() {
+        return dealerPosition >= 0 && dealerPosition < players.size() ? players.get(dealerPosition) : null;
+    }
+
     public String getName() {
         return name;
     }

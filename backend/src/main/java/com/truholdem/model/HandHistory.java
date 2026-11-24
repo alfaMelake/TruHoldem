@@ -1,9 +1,12 @@
 package com.truholdem.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 
@@ -13,6 +16,15 @@ import java.util.UUID;
     @Index(name = "idx_hand_history_played_at", columnList = "playedAt")
 })
 public class HandHistory {
+
+    /** A blind posted: the chips count towards the poster's bet. */
+    public static final String BLIND = "BLIND";
+
+    /** An ante or a missed blind: the chips go into the pot and are nobody's bet. */
+    public static final String DEAD_MONEY = "ANTE";
+
+    /** The part of a bet nobody could call, given back. */
+    public static final String UNCALLED = "UNCALLED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -73,15 +85,98 @@ public class HandHistory {
 
     
     public void recordAction(Player player, PlayerAction action, int amount, GamePhase phase) {
-        ActionRecord record = new ActionRecord(
+        record(player, action.name(), amount, phase);
+    }
+
+    /** What went into the pot before anybody acted. */
+    public void recordPosts(Game game) {
+        for (Player player : game.getPlayers()) {
+            if (player.getHand().isEmpty()) {
+                continue;
+            }
+            int dead = player.getHandStartChips() - player.getChips() - player.getBetAmount();
+            if (player.getHandStartChips() > 0 && dead > 0) {
+                record(player, DEAD_MONEY, dead, GamePhase.PRE_FLOP);
+            }
+            if (player.getBetAmount() > 0) {
+                record(player, BLIND, player.getBetAmount(), GamePhase.PRE_FLOP);
+            }
+        }
+    }
+
+    public void recordUncalledBet(Player player, int amount, GamePhase phase) {
+        record(player, UNCALLED, amount, phase);
+    }
+
+    private void record(Player player, String action, int amount, GamePhase phase) {
+        this.actions.add(new ActionRecord(
             player.getId(),
             player.getName(),
-            action.name(),
+            action,
             amount,
             phase.name(),
             LocalDateTime.now()
-        );
-        this.actions.add(record);
+        ));
+    }
+
+    /** How the hand came out for one player. */
+    public void recordPlayerResult(Player player, int chipsBet, int chipsWon, boolean shown) {
+        players.stream()
+            .filter(p -> player.getId().equals(p.getPlayerId()))
+            .findFirst()
+            .ifPresent(p -> {
+                p.setChipsBet(chipsBet);
+                p.setChipsWon(chipsWon);
+                p.setShown(shown);
+            });
+    }
+
+    /** Whether a player was dealt cards in this hand, whatever has become of their seat since. */
+    public boolean wasDealtIn(UUID playerId) {
+        return players.stream()
+            .anyMatch(p -> playerId.equals(p.getPlayerId()) && p.getHoleCard1Value() != null);
+    }
+
+    /** Chips a player put in that were nobody's bet: antes and missed blinds. */
+    public int deadMoney(UUID playerId) {
+        return actions.stream()
+            .filter(a -> a.playerId().equals(playerId) && a.action().equals(DEAD_MONEY))
+            .mapToInt(ActionRecord::amount)
+            .sum();
+    }
+
+    /** Whether a player put chips in before the flop by choice: a blind is not one. */
+    public boolean putInVoluntarily(UUID playerId) {
+        return preFlop().stream().anyMatch(a -> a.playerId().equals(playerId) && switch (a.action()) {
+            case "CALL" -> a.amount() > 0;
+            case "BET", "RAISE", "ALL_IN" -> true;
+            default -> false;
+        });
+    }
+
+    /** Whether a player raised before the flop -- an all-in only where it was one. */
+    public boolean raisedPreFlop(UUID playerId) {
+        Map<UUID, Integer> bets = new HashMap<>();
+        int highest = bigBlind;
+        for (ActionRecord a : preFlop()) {
+            if (a.action().equals(DEAD_MONEY) || a.action().equals(UNCALLED)) {
+                continue;
+            }
+            int bet = bets.merge(a.playerId(), a.amount(), Integer::sum);
+            boolean raise = switch (a.action()) {
+                case "BET", "RAISE", "ALL_IN" -> bet > highest;
+                default -> false;
+            };
+            if (raise && a.playerId().equals(playerId)) {
+                return true;
+            }
+            highest = Math.max(highest, bet);
+        }
+        return false;
+    }
+
+    private List<ActionRecord> preFlop() {
+        return actions.stream().filter(a -> GamePhase.PRE_FLOP.name().equals(a.phase())).toList();
     }
 
     public void recordCommunityCards(List<Card> cards) {
@@ -153,13 +248,31 @@ public class HandHistory {
         private String holeCard2Suit;
         private String holeCard2Value;
 
+        /** The account that played the seat; null for hands from before it was kept. */
+        private UUID userId;
+
+        /** Whether the table was shown these cards as the hand ended. */
+        @Column(name = "shown", columnDefinition = "boolean not null default false")
+        private boolean shown;
+
+        /** What the player put into the pot, and what they took out of it. */
+        @Column(name = "chips_bet", columnDefinition = "integer not null default 0")
+        private int chipsBet;
+
+        @Column(name = "chips_won", columnDefinition = "integer not null default 0")
+        private int chipsWon;
+
         public HandHistoryPlayer() {}
 
         public HandHistoryPlayer(Player player) {
             this.playerId = player.getId();
             this.playerName = player.getName();
-            this.startingChips = player.getChips() + player.getBetAmount(); 
+            // What they sat down to the hand with, before the blinds and any ante came out.
+            this.startingChips = player.getHandStartChips() > 0
+                    ? player.getHandStartChips()
+                    : player.getChips() + player.getBetAmount();
             this.seatPosition = player.getSeatPosition();
+            this.userId = player.getUserId();
             
             if (player.getHand() != null && player.getHand().size() >= 2) {
                 Card c1 = player.getHand().get(0);
@@ -190,6 +303,16 @@ public class HandHistory {
         public void setHoleCard1Value(String holeCard1Value) { this.holeCard1Value = holeCard1Value; }
         public void setHoleCard2Suit(String holeCard2Suit) { this.holeCard2Suit = holeCard2Suit; }
         public void setHoleCard2Value(String holeCard2Value) { this.holeCard2Value = holeCard2Value; }
+
+        @JsonIgnore
+        public UUID getUserId() { return userId; }
+        public void setUserId(UUID userId) { this.userId = userId; }
+        public boolean isShown() { return shown; }
+        public void setShown(boolean shown) { this.shown = shown; }
+        public int getChipsBet() { return chipsBet; }
+        public void setChipsBet(int chipsBet) { this.chipsBet = chipsBet; }
+        public int getChipsWon() { return chipsWon; }
+        public void setChipsWon(int chipsWon) { this.chipsWon = chipsWon; }
     }
 
     @Embeddable

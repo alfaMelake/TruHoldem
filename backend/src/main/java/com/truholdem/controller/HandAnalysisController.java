@@ -4,6 +4,7 @@ import com.truholdem.config.api.ApiV1Config;
 import com.truholdem.domain.value.Position;
 import com.truholdem.dto.*;
 import com.truholdem.model.*;
+import com.truholdem.service.GameAuthorizationService;
 import com.truholdem.service.HandAnalysisService;
 import com.truholdem.service.HandHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,6 +22,7 @@ import jakarta.validation.constraints.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
@@ -37,11 +39,14 @@ public class HandAnalysisController {
 
     private final HandAnalysisService handAnalysisService;
     private final HandHistoryService handHistoryService;
+    private final GameAuthorizationService authorizationService;
 
     public HandAnalysisController(HandAnalysisService handAnalysisService,
-                                  HandHistoryService handHistoryService) {
+                                  HandHistoryService handHistoryService,
+                                  GameAuthorizationService authorizationService) {
         this.handAnalysisService = handAnalysisService;
         this.handHistoryService = handHistoryService;
+        this.authorizationService = authorizationService;
     }
 
 
@@ -179,6 +184,11 @@ public class HandAnalysisController {
     public ResponseEntity<HandAnalysisDto> analyzeHand(
             @PathVariable UUID handHistoryId,
             @RequestParam String playerName) {
+
+        // It is worked out from the cards held, so it is for whoever held them.
+        if (!playerName.equals(authorizationService.getCurrentUsername().orElse(null))) {
+            throw new AccessDeniedException("You can only analyse your own hands");
+        }
 
         logger.info("Analyzing hand {} for player {}", handHistoryId, playerName);
 

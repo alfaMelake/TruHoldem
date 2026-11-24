@@ -2,7 +2,11 @@ package com.truholdem.controller;
 
 import com.truholdem.config.api.ApiV1Config;
 import com.truholdem.dto.ErrorResponse;
+import com.truholdem.dto.HandHistoryDto;
+import com.truholdem.dto.HandSummaryDto;
 import com.truholdem.model.HandHistory;
+import com.truholdem.model.HandViewer;
+import com.truholdem.service.GameAuthorizationService;
 import com.truholdem.service.HandHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -14,12 +18,18 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
 
 
+/**
+ * Hands that have been played. Whoever asks is shown their own cards and those the table
+ * was shown, and nobody else's.
+ */
 @RestController
 @ApiV1Config
 @RequestMapping("/history")
@@ -28,21 +38,34 @@ import java.util.UUID;
 public class HandHistoryController {
 
     private final HandHistoryService handHistoryService;
+    private final GameAuthorizationService authorizationService;
 
-    public HandHistoryController(HandHistoryService handHistoryService) {
+    public HandHistoryController(HandHistoryService handHistoryService,
+                                 GameAuthorizationService authorizationService) {
         this.handHistoryService = handHistoryService;
+        this.authorizationService = authorizationService;
+    }
+
+    @GetMapping("/mine")
+    @Operation(
+        summary = "Your own hands",
+        description = "The hands you were dealt lately, newest first, and how each came out for you"
+    )
+    @ApiResponse(responseCode = "200", description = "Your hands retrieved successfully")
+    public ResponseEntity<List<HandSummaryDto>> getOwnHands() {
+        return ResponseEntity.ok(handHistoryService.getOwnHands(viewer()));
     }
 
     @GetMapping("/{historyId}")
     @Operation(
         summary = "Get a specific hand history",
-        description = "Retrieve detailed history for a specific hand by its UUID"
+        description = "Retrieve detailed history for a hand you were in, by its UUID"
     )
     @ApiResponses({
         @ApiResponse(
             responseCode = "200",
             description = "Hand history retrieved successfully",
-            content = @Content(schema = @Schema(implementation = HandHistory.class))
+            content = @Content(schema = @Schema(implementation = HandHistoryDto.class))
         ),
         @ApiResponse(
             responseCode = "404",
@@ -50,9 +73,9 @@ public class HandHistoryController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
         )
     })
-    public ResponseEntity<HandHistory> getHandHistory(
+    public ResponseEntity<HandHistoryDto> getHandHistory(
             @Parameter(description = "UUID of the hand history") @PathVariable UUID historyId) {
-        return handHistoryService.getHandHistory(historyId)
+        return handHistoryService.viewHand(historyId, viewer())
             .map(ResponseEntity::ok)
             .orElse(ResponseEntity.notFound().build());
     }
@@ -63,10 +86,9 @@ public class HandHistoryController {
         description = "Retrieve all hand histories for a specific game"
     )
     @ApiResponse(responseCode = "200", description = "Hand histories retrieved successfully")
-    public ResponseEntity<List<HandHistory>> getGameHistory(
+    public ResponseEntity<List<HandHistoryDto>> getGameHistory(
             @Parameter(description = "UUID of the game") @PathVariable UUID gameId) {
-        List<HandHistory> history = handHistoryService.getGameHistory(gameId);
-        return ResponseEntity.ok(history);
+        return ResponseEntity.ok(handHistoryService.viewHands(handHistoryService.getGameHistory(gameId), viewer()));
     }
 
     @GetMapping("/game/{gameId}/paged")
@@ -75,14 +97,15 @@ public class HandHistoryController {
         description = "Retrieve paginated hand histories for a specific game"
     )
     @ApiResponse(responseCode = "200", description = "Paginated hand histories retrieved successfully")
-    public ResponseEntity<Page<HandHistory>> getGameHistoryPaged(
+    public ResponseEntity<Page<HandHistoryDto>> getGameHistoryPaged(
             @Parameter(description = "UUID of the game") @PathVariable UUID gameId,
             @Parameter(description = "Page number (0-based)", example = "0")
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Page size", example = "20")
             @RequestParam(defaultValue = "20") int size) {
+        HandViewer viewer = viewer();
         Page<HandHistory> history = handHistoryService.getGameHistory(gameId, page, size);
-        return ResponseEntity.ok(history);
+        return ResponseEntity.ok(history.map(hand -> HandHistoryDto.of(hand, viewer)));
     }
 
     @GetMapping("/player/{playerId}")
@@ -91,10 +114,9 @@ public class HandHistoryController {
         description = "Retrieve all hand histories where the specified player was involved"
     )
     @ApiResponse(responseCode = "200", description = "Hand histories retrieved successfully")
-    public ResponseEntity<List<HandHistory>> getPlayerHistory(
+    public ResponseEntity<List<HandHistoryDto>> getPlayerHistory(
             @Parameter(description = "UUID of the player") @PathVariable UUID playerId) {
-        List<HandHistory> history = handHistoryService.getPlayerHistory(playerId);
-        return ResponseEntity.ok(history);
+        return ResponseEntity.ok(handHistoryService.viewHands(handHistoryService.getPlayerHistory(playerId), viewer()));
     }
 
     @GetMapping("/wins/{playerName}")
@@ -103,10 +125,9 @@ public class HandHistoryController {
         description = "Retrieve all hand histories where the specified player won the pot"
     )
     @ApiResponse(responseCode = "200", description = "Winning hand histories retrieved successfully")
-    public ResponseEntity<List<HandHistory>> getPlayerWins(
+    public ResponseEntity<List<HandHistoryDto>> getPlayerWins(
             @Parameter(description = "Player username") @PathVariable String playerName) {
-        List<HandHistory> history = handHistoryService.getPlayerWins(playerName);
-        return ResponseEntity.ok(history);
+        return ResponseEntity.ok(handHistoryService.viewHands(handHistoryService.getPlayerWins(playerName), viewer()));
     }
 
     @GetMapping("/recent")
@@ -115,9 +136,8 @@ public class HandHistoryController {
         description = "Retrieve the most recently played hands across all games"
     )
     @ApiResponse(responseCode = "200", description = "Recent hand histories retrieved successfully")
-    public ResponseEntity<List<HandHistory>> getRecentHands() {
-        List<HandHistory> history = handHistoryService.getRecentHands();
-        return ResponseEntity.ok(history);
+    public ResponseEntity<List<HandHistoryDto>> getRecentHands() {
+        return ResponseEntity.ok(handHistoryService.viewHands(handHistoryService.getRecentHands(), viewer()));
     }
 
     @GetMapping("/biggest-pots")
@@ -126,16 +146,15 @@ public class HandHistoryController {
         description = "Retrieve hand histories ranked by pot size"
     )
     @ApiResponse(responseCode = "200", description = "Biggest pot hand histories retrieved successfully")
-    public ResponseEntity<List<HandHistory>> getBiggestPots() {
-        List<HandHistory> history = handHistoryService.getBiggestPots();
-        return ResponseEntity.ok(history);
+    public ResponseEntity<List<HandHistoryDto>> getBiggestPots() {
+        return ResponseEntity.ok(handHistoryService.viewHands(handHistoryService.getBiggestPots(), viewer()));
     }
 
     @GetMapping("/{historyId}/replay")
     @Operation(
         summary = "Get replay data for a hand",
         description = """
-            Generate replay data for hand analysis and visualization.
+            Generate replay data for a hand you were in.
             
             **Includes:**
             - Action-by-action sequence
@@ -154,7 +173,7 @@ public class HandHistoryController {
     })
     public ResponseEntity<HandHistoryService.ReplayData> getReplayData(
             @Parameter(description = "UUID of the hand history") @PathVariable UUID historyId) {
-        HandHistoryService.ReplayData replayData = handHistoryService.generateReplayData(historyId);
+        HandHistoryService.ReplayData replayData = handHistoryService.generateReplayData(historyId, viewer());
         if (replayData == null) {
             return ResponseEntity.notFound().build();
         }
@@ -176,7 +195,7 @@ public class HandHistoryController {
     @DeleteMapping("/game/{gameId}")
     @Operation(
         summary = "Delete all history for a game",
-        description = "Permanently delete all hand histories for a specific game. **This action cannot be undone.**"
+        description = "Permanently delete all hand histories for a specific game. **This action cannot be undone.** **Requires ADMIN role.**"
     )
     @ApiResponses({
         @ApiResponse(responseCode = "204", description = "History deleted successfully"),
@@ -186,9 +205,17 @@ public class HandHistoryController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class))
         )
     })
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> deleteGameHistory(
             @Parameter(description = "UUID of the game") @PathVariable UUID gameId) {
         handHistoryService.deleteGameHistory(gameId);
         return ResponseEntity.noContent().build();
+    }
+
+    private HandViewer viewer() {
+        return new HandViewer(
+                authorizationService.getCurrentUserId()
+                        .orElseThrow(() -> new AccessDeniedException("You must be signed in to see hands played")),
+                authorizationService.getCurrentUsername().orElse(null));
     }
 }

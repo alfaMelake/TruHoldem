@@ -237,8 +237,10 @@ public class TableController {
     }
 
     @PostMapping("/{tableId}/start")
-    @Operation(summary = "Start the first hand", description = "Deals in every seated player. Needs at least 2.")
+    @Operation(summary = "Start the first hand",
+            description = "Deals in every seated player. Needs at least 2, and you must be one of them.")
     public ResponseEntity<GameViewDto> startHand(@PathVariable UUID tableId) {
+        authorizationService.validateNewHandAction(tableId);
         return ResponseEntity.ok(viewFor(pokerGameService.startTableHand(tableId)));
     }
 

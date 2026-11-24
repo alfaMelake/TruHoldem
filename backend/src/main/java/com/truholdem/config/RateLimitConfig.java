@@ -23,8 +23,13 @@ public class RateLimitConfig {
     }
 
     
+    /**
+     * Everything that is not limited more closely. A player may have six tables open, and a
+     * table waiting for players is asked after some twenty times a minute: at a hundred in
+     * all, a player waiting at five was refused a seat at the next.
+     */
     public static Bucket createStandardBucket() {
-        Bandwidth limit = Bandwidth.classic(100, Refill.greedy(100, Duration.ofMinutes(1)));
+        Bandwidth limit = Bandwidth.classic(300, Refill.greedy(300, Duration.ofMinutes(1)));
         return Bucket.builder()
                 .addLimit(limit)
                 .build();

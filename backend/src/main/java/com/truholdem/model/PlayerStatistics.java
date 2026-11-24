@@ -205,6 +205,11 @@ public class PlayerStatistics {
         }
     }
 
+    /** What a hand that was won cost: net profit is all that was won less all that was put in. */
+    public void recordCost(int amountPutIn) {
+        totalLosses = totalLosses.add(BigDecimal.valueOf(amountPutIn));
+    }
+
     public void recordLoss(int amountLost) {
         totalLosses = totalLosses.add(BigDecimal.valueOf(amountLost));
 

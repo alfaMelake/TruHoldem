@@ -83,19 +83,16 @@ public class StatisticsController {
     @GetMapping("/player/{playerName}/summary")
     @Operation(
         summary = "Get formatted statistics summary",
-        description = "Get a human-readable summary of player statistics with calculated metrics"
+        description = "Get a human-readable summary of player statistics with calculated metrics. "
+                + "A player with no record yet has one of zeros"
     )
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Summary retrieved successfully"),
-        @ApiResponse(responseCode = "404", description = "Player not found")
+        @ApiResponse(responseCode = "200", description = "Summary retrieved successfully")
     })
     public ResponseEntity<PlayerStatisticsService.PlayerStatsSummary> getPlayerStatsSummary(
             @Parameter(description = "Player username") @PathVariable String playerName) {
         PlayerStatisticsService.PlayerStatsSummary summary = statsService.getStatsSummary(playerName);
-        if (summary == null) {
-            return ResponseEntity.notFound().build();
-        }
-        return ResponseEntity.ok(summary);
+        return ResponseEntity.ok(summary != null ? summary : PlayerStatisticsService.PlayerStatsSummary.none(playerName));
     }
 
     @GetMapping("/search")

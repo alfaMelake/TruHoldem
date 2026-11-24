@@ -110,6 +110,8 @@ public class AuthService {
         return refreshTokenService.findByToken(requestRefreshToken)
                 .map(refreshTokenService::verifyExpiration)
                 .map(RefreshToken::getUser)
+                // A deactivated account cannot sign in, and cannot stay signed in either.
+                .filter(User::isEnabled)
                 .map(user -> {
                     String newAccessToken = jwtUtil.generateToken(user);
                     logger.debug("Token refreshed successfully for user: {}", user.getUsername());
@@ -140,6 +142,20 @@ public class AuthService {
 
         refreshTokenService.deleteByUser(user);
         
+        logger.info("User logged out successfully: {}", username);
+        return new MessageResponseDto("User logged out successfully!");
+    }
+
+    /**
+     * Signs out one device: the session it holds is ended, and the account's others are
+     * left alone.
+     */
+    @Transactional
+    public MessageResponseDto logout(String username, String refreshToken) {
+        refreshTokenService.findByToken(refreshToken)
+                .filter(token -> token.getUser().getUsername().equals(username))
+                .ifPresent(token -> refreshTokenService.deleteByToken(token.getToken()));
+
         logger.info("User logged out successfully: {}", username);
         return new MessageResponseDto("User logged out successfully!");
     }

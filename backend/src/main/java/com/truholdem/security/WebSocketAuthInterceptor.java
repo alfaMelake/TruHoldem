@@ -15,6 +15,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -73,7 +74,7 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
                         String username = jwtUtil.getUsernameFromToken(token);
                         UserDetails userDetails = userDetailsService.loadUserByUsername(username);
 
-                        if (jwtUtil.validateToken(token, userDetails)) {
+                        if (userDetails.isEnabled() && jwtUtil.validateToken(token, userDetails)) {
                             UsernamePasswordAuthenticationToken authentication =
                                     new UsernamePasswordAuthenticationToken(
                                             userDetails,
@@ -87,6 +88,8 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
                     } else {
                         logger.warn("Invalid JWT token in WebSocket connection");
                     }
+                } catch (UsernameNotFoundException e) {
+                    logger.debug("WebSocket token for an account that is gone: {}", e.getMessage());
                 } catch (Exception e) {
                     logger.error("WebSocket authentication failed: {}", e.getMessage());
                 }

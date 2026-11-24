@@ -89,7 +89,7 @@ class TableExtrasTest {
                 playerStatisticsService, notificationService, metricsService, new TablePresenceService(), 30);
         paced = new PokerGameService(gameRepository, new HandEvaluator(), handHistoryService,
                 playerStatisticsService, notificationService, metricsService, new TablePresenceService(), 30,
-                60_000, 300, userRepository);
+                60_000, 300, userRepository, new PlayRecorder());
     }
 
     private Game table(PokerGameService service) {

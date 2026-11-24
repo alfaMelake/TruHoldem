@@ -4,12 +4,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import com.truholdem.domain.exception.GameDomainException;
@@ -326,9 +329,37 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(ex.getStatus()).body(error);
     }
 
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadableBody(
+            HttpMessageNotReadableException ex, WebRequest request) {
+        logger.warn("Unreadable request body: {}", ex.getMessage());
+
+        ErrorResponse error = new ErrorResponse(
+            HttpStatus.BAD_REQUEST.value(),
+            "Bad Request",
+            "The request body could not be read",
+            getPath(request),
+            getCorrelationId()
+        );
+
+        return ResponseEntity.badRequest().body(error);
+    }
+
+    /** The caller has gone: there is nobody to answer, and nothing went wrong here. */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void handleCallerGone(AsyncRequestNotUsableException ex) {
+        logger.debug("Caller gone before it was answered: {}", ex.getMessage());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGenericException(
             Exception ex, WebRequest request) {
+        // An address, method, media type or parameter the API does not have. Spring says
+        // what is wrong with the request; it is not a fault of the server's.
+        if (ex instanceof org.springframework.web.ErrorResponse refused && refused.getStatusCode().is4xxClientError()) {
+            return refuse(refused.getStatusCode(), ex, request);
+        }
+
         logger.error("Unexpected error [correlationId={}]", getCorrelationId(), ex);
         
         ErrorResponse error = new ErrorResponse(
@@ -342,7 +373,21 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
     }
 
-    
+        private ResponseEntity<ErrorResponse> refuse(HttpStatusCode status, Exception ex, WebRequest request) {
+        logger.warn("Refused ({}): {}", status.value(), ex.getMessage());
+
+        HttpStatus named = HttpStatus.resolve(status.value());
+        ErrorResponse error = new ErrorResponse(
+            status.value(),
+            named != null ? named.getReasonPhrase() : "Error",
+            ex.getMessage(),
+            getPath(request),
+            getCorrelationId()
+        );
+
+        return ResponseEntity.status(status).body(error);
+    }
+
     private String getPath(WebRequest request) {
         return request.getDescription(false).replace("uri=", "");
     }

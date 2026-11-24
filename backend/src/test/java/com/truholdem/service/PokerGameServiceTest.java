@@ -31,6 +31,7 @@ import com.truholdem.model.HandType;
 import com.truholdem.model.Player;
 import com.truholdem.model.PlayerAction;
 import com.truholdem.model.Suit;
+import com.truholdem.model.TableStatus;
 import com.truholdem.model.Value;
 import com.truholdem.repository.GameRepository;
 
@@ -124,6 +125,7 @@ class PokerGameServiceTest {
     private Game createGameWithPlayers(int playerCount, int startingChips) {
         Game game = new Game();
         game.setId(UUID.randomUUID());
+        game.setTableStatus(TableStatus.RUNNING);
         game.setPhase(GamePhase.PRE_FLOP);
         game.setCurrentBet(game.getBigBlind());
         game.setCurrentPot(game.getSmallBlind() + game.getBigBlind());
@@ -137,6 +139,14 @@ class PokerGameServiceTest {
             game.addPlayer(player);
         }
 
+        return game;
+    }
+
+    /** A table that has played a hand and is ready for another. */
+    private Game createGameBetweenHands(int playerCount, int startingChips) {
+        Game game = createGameWithPlayers(playerCount, startingChips);
+        game.setTableStatus(TableStatus.WAITING);
+        game.setHandNumber(1);
         return game;
     }
 
@@ -386,7 +396,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should reset game state for new hand")
             void shouldResetGameStateForNewHand() {
-                Game game = createGameWithPlayers(3, 1000);
+                Game game = createGameBetweenHands(3, 1000);
                 game.setPhase(GamePhase.SHOWDOWN);
                 game.setFinished(true);
                 game.setCurrentPot(500);
@@ -410,7 +420,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should remove busted players (0 chips)")
             void shouldRemoveBustedPlayers() {
-                Game game = createGameWithPlayers(4, 1000);
+                Game game = createGameBetweenHands(4, 1000);
                 game.getPlayers().get(1).setChips(0); 
                 game.getPlayers().get(3).setChips(0); 
 
@@ -426,7 +436,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should rotate dealer position")
             void shouldRotateDealerPosition() {
-                Game game = createGameWithPlayers(4, 1000);
+                Game game = createGameBetweenHands(4, 1000);
                 game.setDealerPosition(0);
                 game.setHandNumber(1);
 
@@ -441,7 +451,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should wrap dealer position at end of table")
             void shouldWrapDealerPositionAtEndOfTable() {
-                Game game = createGameWithPlayers(3, 1000);
+                Game game = createGameBetweenHands(3, 1000);
                 game.setDealerPosition(2);
                 game.setButtonSeatPosition(2); // Set button seat to match dealer for proper dead button logic
 
@@ -456,7 +466,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should increment hand number")
             void shouldIncrementHandNumber() {
-                Game game = createGameWithPlayers(3, 1000);
+                Game game = createGameBetweenHands(3, 1000);
                 game.setHandNumber(5);
 
                 when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
@@ -470,7 +480,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should reset player states")
             void shouldResetPlayerStates() {
-                Game game = createGameWithPlayers(3, 1000);
+                Game game = createGameBetweenHands(3, 1000);
                 for (Player p : game.getPlayers()) {
                     p.setFolded(true);
                     p.setBetAmount(100);
@@ -496,7 +506,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should throw exception when not enough players with chips")
             void shouldThrowExceptionWhenNotEnoughPlayersWithChips() {
-                Game game = createGameWithPlayers(3, 1000);
+                Game game = createGameBetweenHands(3, 1000);
                 game.getPlayers().get(0).setChips(0);
                 game.getPlayers().get(1).setChips(0);
                 
@@ -505,6 +515,20 @@ class PokerGameServiceTest {
 
                 assertThrows(IllegalStateException.class,
                         () -> pokerGameService.startNewHand(game.getId()));
+            }
+
+            @Test
+            @DisplayName("Should not deal over a hand being played")
+            void shouldNotDealOverAHandBeingPlayed() {
+                Game game = createGameBetweenHands(3, 1000);
+                game.setTableStatus(TableStatus.RUNNING);
+                game.setCurrentPot(600);
+
+                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+
+                assertThrows(IllegalStateException.class,
+                        () -> pokerGameService.startNewHand(game.getId()));
+                assertEquals(600, game.getCurrentPot());
             }
 
             @Test
@@ -520,7 +544,7 @@ class PokerGameServiceTest {
             @Test
             @DisplayName("Should deal new hole cards after reset")
             void shouldDealNewHoleCardsAfterReset() {
-                Game game = createGameWithPlayers(2, 1000);
+                Game game = createGameBetweenHands(2, 1000);
                 
                 List<Card> oldCards = new ArrayList<>(game.getPlayers().get(0).getHand());
                 game.getPlayers().forEach(p -> p.getHand().clear());

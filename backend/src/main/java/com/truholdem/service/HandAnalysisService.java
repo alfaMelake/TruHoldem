@@ -375,6 +375,8 @@ public class HandAnalysisService {
 
         Map<String, List<HandHistory.ActionRecord>> actionsByPhase =
             handHistory.getActions().stream()
+                // Blinds, antes and uncalled bets are in the record, but nobody chose them.
+                .filter(a -> Arrays.stream(PlayerAction.values()).anyMatch(choice -> choice.name().equals(a.action())))
                 .collect(Collectors.groupingBy(HandHistory.ActionRecord::phase));
 
 

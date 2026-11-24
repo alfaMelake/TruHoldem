@@ -34,6 +34,17 @@ public interface HandHistoryRepository extends JpaRepository<HandHistory, UUID> 
     
     List<HandHistory> findTop50ByOrderByPlayedAtDesc();
 
+    /**
+     * The hands an account was dealt, newest first. A seat that was sitting out is in the
+     * hand's list of seats, but holds no cards. Hands from before the account was kept are
+     * found by its name.
+     */
+    @Query("SELECT h FROM HandHistory h JOIN h.players p "
+            + "WHERE p.holeCard1Value IS NOT NULL "
+            + "AND (p.userId = :userId OR (p.userId IS NULL AND p.playerName = :username)) "
+            + "ORDER BY h.playedAt DESC")
+    List<HandHistory> findDealtTo(@Param("userId") UUID userId, @Param("username") String username, Pageable page);
+
     
     List<HandHistory> findByPlayedAtBetween(LocalDateTime start, LocalDateTime end);
 

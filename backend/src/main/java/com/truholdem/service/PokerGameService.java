@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -26,6 +27,7 @@ import com.truholdem.dto.ShowdownResult.WinnerInfo;
 import com.truholdem.model.Card;
 import com.truholdem.model.Deck;
 import com.truholdem.model.Game;
+import com.truholdem.model.HandHistory;
 import com.truholdem.model.HandRanking;
 import com.truholdem.model.GamePhase;
 import com.truholdem.model.Player;
@@ -84,6 +86,8 @@ public class PokerGameService {
     /** Where a seat's picture comes from. Null when not wired (unit tests). */
     private final UserRepository userRepository;
 
+    private final PlayRecorder recorder;
+
     /** Plays every all-in runout at once and looks up no pictures; for tests. */
     public PokerGameService(
             GameRepository gameRepository,
@@ -95,7 +99,7 @@ public class PokerGameService {
             TablePresenceService presenceService,
             int turnSeconds) {
         this(gameRepository, handEvaluator, handHistoryService, playerStatisticsService, notificationService,
-                metricsService, presenceService, turnSeconds, 0, 300, null);
+                metricsService, presenceService, turnSeconds, 0, 300, null, new PlayRecorder());
     }
 
     @Autowired
@@ -110,7 +114,8 @@ public class PokerGameService {
             @Value("${app.table.turn-seconds:30}") int turnSeconds,
             @Value("${app.table.runout-step-millis:1800}") long runoutStepMillis,
             @Value("${app.table.refill-seconds:300}") int refillSeconds,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            PlayRecorder recorder) {
         this.gameRepository = gameRepository;
         this.handEvaluator = handEvaluator;
         this.handHistoryService = handHistoryService;
@@ -122,6 +127,7 @@ public class PokerGameService {
         this.runoutStepMillis = runoutStepMillis;
         this.refillSeconds = refillSeconds;
         this.userRepository = userRepository;
+        this.recorder = recorder;
     }
 
     @CacheEvict(value = "games", key = "#gameId")
@@ -146,6 +152,11 @@ public class PokerGameService {
             Game game = findGameById(gameId);
             Player player = findPlayerInGame(game, playerId);
 
+            // Before the first deal and between hands the table still has a "current
+            // player" left over, and everybody's cards are either none or the last hand's.
+            if (game.getTableStatus() != TableStatus.RUNNING || game.isFinished()) {
+                throw new IllegalStateException("No hand is being played at this table");
+            }
             if (game.getRunoutNextAt() != null) {
                 throw new IllegalStateException("The board is being run out; there is nothing to act on");
             }
@@ -173,12 +184,16 @@ public class PokerGameService {
 
             player.setHasActed(true);
 
-            handHistoryService.recordAction(gameId, player, action, actualAmount, game.getPhase());
-            playerStatisticsService.recordAction(player.getName(), action.name());
-
-            if (player.isAllIn()) {
-                playerStatisticsService.recordAllIn(player.getName());
-            }
+            int moved = actualAmount;
+            GamePhase street = game.getPhase();
+            boolean allIn = player.isAllIn();
+            recorder.record(() -> {
+                handHistoryService.recordAction(gameId, player, action, moved, street);
+                playerStatisticsService.recordAction(player.getName(), action.name());
+                if (allIn) {
+                    playerStatisticsService.recordAllIn(player.getName());
+                }
+            });
 
             advanceGame(game);
 
@@ -221,29 +236,15 @@ public class PokerGameService {
         return gameRepository.findById(gameId);
     }
 
+    /**
+     * Deals the next hand at a cash table.
+     *
+     * <p>It once dealt without asking whether a hand was being played, so any player could
+     * wipe out one they were losing, with everybody's bets in it.
+     */
     @CacheEvict(value = "games", key = "#gameId")
     public Game startNewHand(UUID gameId) {
-        Game game = findGameById(gameId);
-
-        game.getPlayers().removeIf(p -> p.getChips() <= 0);
-
-        if (game.getPlayers().size() < 2) {
-            throw new IllegalStateException("Not enough players with chips to continue");
-        }
-
-        game.resetForNewHand();
-
-        Deck deck = new Deck();
-        deck.shuffle();
-
-        snapshotHandStartChips(game);
-        dealHoleCards(game, deck);
-        game.setDeck(deck.getCards());
-        postBlinds(game);
-        game.setPhase(GamePhase.PRE_FLOP);
-
-        logger.info("Started new hand {} in game {}", game.getHandNumber(), gameId);
-        return gameRepository.save(game);
+        return startTableHand(gameId);
     }
 
     // ------------------------------------------------------------------
@@ -290,6 +291,33 @@ public class PokerGameService {
      */
     private void clearTurnClock(Game game) {
         game.setTurnEndsAt(null);
+    }
+
+    /**
+     * Moves the turn on from a seat that has none to take: one that has folded or is all
+     * in, or no seat at all.
+     *
+     * <p>A repair, not part of normal play. The clock does not act for such a seat and
+     * nobody else may act out of turn, so a table left like this -- by an older version,
+     * say -- would never move again.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game passTurnOn(UUID gameId) {
+        Game game = findGameById(gameId);
+        Player current = game.getCurrentPlayer();
+        boolean stuck = game.getTableStatus() == TableStatus.RUNNING && !game.isFinished()
+                && game.getRunoutNextAt() == null && (current == null || !current.canAct());
+        if (!stuck) {
+            return game;
+        }
+
+        logger.warn("Table {} was waiting on {}, who has no turn to take; moving it on",
+                gameId, current == null ? "nobody" : current.getName());
+        advanceGame(game);
+
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
     }
 
     /**
@@ -569,7 +597,7 @@ public class PokerGameService {
         player.setSeatPosition(seat);
         player.setUserId(userId);
         player.setAvatarUrl(avatarFor(userId));
-        game.addPlayer(player);
+        game.seatPlayer(player);
         // The seat list lives on the player rows, so taking a seat would not otherwise
         // touch the table row or its version. Touching it is what makes two players
         // seated in the same seat at the same moment a conflict rather than a double booking.
@@ -587,7 +615,7 @@ public class PokerGameService {
         // Counts as present from the moment they sit down, so a seat is never swept for
         // silence before its page has had a chance to check in for the first time.
         presenceService.touch(gameId, player.getId());
-        playerStatisticsService.startSession(trimmedName);
+        recorder.record(() -> playerStatisticsService.startSession(trimmedName));
         notificationService.broadcastGameUpdate(saved);
 
         logger.info("{} joined table {} in seat {} ({} of {} seats taken)",
@@ -704,7 +732,7 @@ public class PokerGameService {
 
         Game saved = gameRepository.save(game);
         presenceService.touch(game.getId(), seat.getId());
-        playerStatisticsService.startSession(seat.getName());
+        recorder.record(() -> playerStatisticsService.startSession(seat.getName()));
         notificationService.broadcastGameUpdate(saved);
 
         logger.info("{} rejoined table {} in seat {}", seat.getName(), game.getId(), seat.getSeatPosition());
@@ -714,8 +742,7 @@ public class PokerGameService {
     /** Takes a seat out of the list for good. Only safe between hands. */
     private void releaseSeat(Game game, Player player) {
         presenceService.forget(game.getId(), player.getId());
-        game.getPlayers().remove(player);
-        player.setGame(null);
+        game.unseatPlayer(player);
     }
 
     /**
@@ -734,6 +761,8 @@ public class PokerGameService {
         boolean wasTheirTurn = player.equals(game.getCurrentPlayer());
         player.setFolded(true);
         player.setHasActed(true);
+        GamePhase street = game.getPhase();
+        recorder.record(() -> handHistoryService.recordAction(game.getId(), player, PlayerAction.FOLD, 0, street));
 
         if (wasTheirTurn || game.getPlayersStillInHand().size() <= 1) {
             advanceGame(game);
@@ -797,7 +826,9 @@ public class PokerGameService {
      */
     @CacheEvict(value = "games", key = "#gameId")
     public Game startTableHand(UUID gameId) {
-        return dealNextHand(findGameById(gameId));
+        Game game = findGameById(gameId);
+        rejectTournamentTable(game, "A tournament deals its own tables");
+        return dealNextHand(game);
     }
 
     /** Deals a hand at a table that is between hands. Shared by cash and tournament tables. */
@@ -855,7 +886,10 @@ public class PokerGameService {
         game.setTableStatus(TableStatus.RUNNING);
 
         Game saved = gameRepository.save(game);
-        handHistoryService.startRecording(saved);
+        // Taken now, as the hand was dealt: a hand the blinds decide is over before it is recorded.
+        HandHistory dealt = new HandHistory(saved);
+        dealt.recordPosts(saved);
+        recorder.record(() -> handHistoryService.startRecording(dealt));
 
         // The blinds can leave nobody with a decision to make -- everyone all in, or the
         // one player who is not already matching the bet. Waiting for an action that
@@ -1385,6 +1419,7 @@ public class PokerGameService {
      * Nobody is on the clock meanwhile.
      */
     private void startRunout(Game game) {
+        returnUncalledBet(game);
         game.setCardsExposed(true);
         clearTurnClock(game);
         game.setCurrentPlayerIndex(-1);
@@ -1455,8 +1490,12 @@ public class PokerGameService {
     public ShowdownResult resolveShowdown(Game game) {
         logger.info("Resolving showdown for game {}", game.getId());
 
+        returnUncalledBet(game);
+
         List<Player> playersInHand = game.getPlayersStillInHand();
-        List<WinnerInfo> allWinners = new ArrayList<>();
+        // What each winner takes from all the pots together, the main pot's winners first.
+        Map<Player, Integer> won = new LinkedHashMap<>();
+        Map<Player, HandRanking> winningHands = new HashMap<>();
 
         // Order players for showdown according to official rules:
         // 1. Last aggressor shows first
@@ -1492,45 +1531,44 @@ public class PokerGameService {
                 Player winner = potWinners.get(i);
                 int amount = winAmount + (i < remainder ? 1 : 0);
                 winner.addWinnings(amount);
+                won.merge(winner, amount, Integer::sum);
 
                 HandRanking ranking = rankings.get(winner);
-                allWinners.add(new WinnerInfo(
-                        winner.getId(),
-                        winner.getName(),
-                        amount,
-                        ranking.getDescription(),
-                        new ArrayList<>(winner.getHand())));
-
-                playerStatisticsService.recordShowdown(winner.getName(), true);
-                playerStatisticsService.recordWin(winner.getName(), amount);
-                if (winner.isAllIn()) {
-                    playerStatisticsService.recordAllInResult(winner.getName(), true);
-                }
-
+                winningHands.put(winner, ranking);
                 logger.info("Player {} wins {} with {}",
                         winner.getName(), amount, ranking.getDescription());
             }
-
-            for (Player loser : eligiblePlayers) {
-                if (!potWinners.contains(loser)) {
-                    playerStatisticsService.recordShowdown(loser.getName(), false);
-                    if (loser.isAllIn()) {
-                        playerStatisticsService.recordAllInResult(loser.getName(), false);
-                    }
-                }
-            }
         }
+
+        List<WinnerInfo> allWinners = new ArrayList<>();
+        won.forEach((winner, amount) -> allWinners.add(new WinnerInfo(
+                winner.getId(),
+                winner.getName(),
+                amount,
+                winningHands.get(winner).getDescription(),
+                new ArrayList<>(winner.getHand()))));
+
+        // Once a hand for each player, however many pots it was split into.
+        for (Player player : playersInHand) {
+            boolean isWinner = won.containsKey(player);
+            boolean allIn = player.isAllIn();
+            recorder.record(() -> {
+                playerStatisticsService.recordShowdown(player.getName(), isWinner);
+                if (allIn) {
+                    playerStatisticsService.recordAllInResult(player.getName(), isWinner);
+                }
+            });
+        }
+        recordHandResult(game, won);
 
         game.setFinished(true);
         game.setCurrentPot(0);
         releaseTableForNextHand(game);
 
-        if (!allWinners.isEmpty()) {
-
-            WinnerInfo mainWinner = allWinners.stream()
-                    .max(Comparator.comparingInt(WinnerInfo::getAmountWon))
-                    .orElse(allWinners.get(0));
-
+        WinnerInfo mainWinner = allWinners.stream()
+                .max(Comparator.comparingInt(WinnerInfo::getAmountWon))
+                .orElse(null);
+        if (mainWinner != null) {
             game.setWinnerName(mainWinner.getPlayerName());
             game.setWinningHandDescription(mainWinner.getHandDescription());
             game.setWinningAmount(mainWinner.getAmountWon());
@@ -1543,18 +1581,91 @@ public class PokerGameService {
 
         ShowdownResult result = new ShowdownResult(allWinners, totalWon, message);
 
-        if (!allWinners.isEmpty()) {
-            WinnerInfo mainWinner = allWinners.get(0);
-            handHistoryService.recordCommunityCards(game.getId(), game.getCommunityCards());
-            handHistoryService.finishRecording(game.getId(),
-                    mainWinner.getPlayerName(),
-                    mainWinner.getHandDescription(),
-                    totalWon);
+        if (mainWinner != null) {
+            finishRecording(game, mainWinner.getPlayerName(), mainWinner.getHandDescription(), totalWon);
         }
 
         notificationService.broadcastShowdown(game, result);
 
         return result;
+    }
+
+    /**
+     * Gives back the part of a bet that nobody called.
+     *
+     * <p>A player who bets more than anybody else can match is only risking what was
+     * matched. Left in the pot, the rest made a side pot of its own that only they could
+     * take -- so the loser of an all-in against a shorter stack was announced as a winner,
+     * and, when that came to more than the pot they had lost, as the hand's only winner.
+     */
+    private void returnUncalledBet(Game game) {
+        Player top = null;
+        int second = 0;
+        for (Player player : game.getPlayers()) {
+            if (top == null || player.getTotalBetInRound() > top.getTotalBetInRound()) {
+                second = top == null ? 0 : top.getTotalBetInRound();
+                top = player;
+            } else {
+                second = Math.max(second, player.getTotalBetInRound());
+            }
+        }
+        int uncalled = top == null ? 0 : top.getTotalBetInRound() - second;
+        if (uncalled <= 0 || top.isFolded() || game.getCurrentPot() < uncalled) {
+            return;
+        }
+
+        top.setChips(top.getChips() + uncalled);
+        top.setTotalBetInRound(top.getTotalBetInRound() - uncalled);
+        top.setBetAmount(Math.max(0, top.getBetAmount() - uncalled));
+        top.setAllIn(false);
+        game.setCurrentPot(game.getCurrentPot() - uncalled);
+        Player returnedTo = top;
+        GamePhase street = game.getPhase();
+        recorder.record(() -> handHistoryService.recordUncalledBet(game.getId(), returnedTo, uncalled, street));
+        logger.info("Returned {} to {}: nobody called it", uncalled, top.getName());
+    }
+
+    /** Counts the hand just played for everybody who was dealt into it. */
+    private void recordHandResult(Game game, Map<Player, Integer> won) {
+        for (Player player : game.getPlayers()) {
+            boolean hasCards = !player.getHand().isEmpty();
+            int bets = player.getTotalBetInRound();
+            boolean shown = isShownAtShowdown(game, player, won);
+            recorder.record(() -> recordPlayerResult(game.getId(), player, hasCards, bets, won.get(player), shown));
+        }
+    }
+
+    private void recordPlayerResult(UUID gameId, Player player, boolean hasCards, int bets, Integer won, boolean shown) {
+        // A player who left the hand and has sat back down has no cards, but was in it.
+        if (!hasCards && !handHistoryService.wasDealtIn(gameId, player.getId())) {
+            return;
+        }
+        String name = player.getName();
+        int putIn = bets + handHistoryService.deadMoney(gameId, player.getId());
+        playerStatisticsService.recordHandPlayed(name,
+                handHistoryService.putInVoluntarily(gameId, player.getId()),
+                handHistoryService.raisedPreFlop(gameId, player.getId()));
+        if (won != null) {
+            playerStatisticsService.recordWin(name, won);
+            playerStatisticsService.recordCost(name, putIn);
+        } else {
+            playerStatisticsService.recordLoss(name, putIn);
+        }
+        handHistoryService.recordPlayerResult(gameId, player, putIn, won == null ? 0 : won, shown);
+    }
+
+    private void finishRecording(Game game, String winnerName, String handDescription, int pot) {
+        List<Card> board = List.copyOf(game.getCommunityCards());
+        recorder.record(() -> {
+            handHistoryService.recordCommunityCards(game.getId(), board);
+            handHistoryService.finishRecording(game.getId(), winnerName, handDescription, pot);
+        });
+    }
+
+    /** Whether the table was shown this player's cards as the hand ended, as {@code GameViewDto} shows it. */
+    private static boolean isShownAtShowdown(Game game, Player player, Map<Player, Integer> won) {
+        boolean contested = game.getPlayersStillInHand().size() >= 2;
+        return !player.isFolded() && (game.isCardsExposed() || (contested && won.containsKey(player)));
     }
 
     /**
@@ -1668,14 +1779,10 @@ public class PokerGameService {
         game.setCurrentPot(0);
         game.setFinished(true);
         game.setPhase(GamePhase.SHOWDOWN);
+        recordHandResult(game, Map.of(winner, potAmount));
         releaseTableForNextHand(game);
 
-        playerStatisticsService.recordWin(winner.getName(), potAmount);
-
-        handHistoryService.finishRecording(game.getId(),
-                winner.getName(),
-                "All opponents folded",
-                potAmount);
+        finishRecording(game, winner.getName(), "All opponents folded", potAmount);
 
         logger.info("Player {} wins {} - all opponents folded", winner.getName(), potAmount);
     }
@@ -2051,8 +2158,7 @@ public class PokerGameService {
      * Seats a tournament player with the stack they bring.
      *
      * <p>A player moved to a table that is mid-hand sits out the rest of it and is dealt in
-     * from the next one, as a player arriving at a cash table is. Their seat is appended
-     * rather than sorted in, so nothing the live hand points at by index moves.
+     * from the next one, as a player arriving at a cash table is.
      *
      * @param seat the seat to take, or a negative number (or a taken seat) for the lowest free one
      */
@@ -2074,15 +2180,11 @@ public class PokerGameService {
         player.setUserId(userId);
         player.setAvatarUrl(avatarFor(userId));
         player.setSeatPosition(seatToTake);
-        game.addPlayer(player);
+        game.seatPlayer(player);
 
         if (midHand) {
             player.setFolded(true);
             player.setSittingOut(true);
-        } else {
-            // Between hands the list can be put back in seat order, which is the order the
-            // blinds and the action go round in.
-            game.getPlayers().sort(Comparator.comparingInt(Player::getSeatPosition));
         }
 
         Game saved = gameRepository.save(game);

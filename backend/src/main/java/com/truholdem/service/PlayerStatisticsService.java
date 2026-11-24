@@ -175,7 +175,12 @@ public class PlayerStatisticsService {
         int biggestPotWon,
         int longestWinStreak,
         int totalSessions
-    ) {}
+    ) {
+        /** Somebody who has not played yet. */
+        public static PlayerStatsSummary none(String playerName) {
+            return new PlayerStatsSummary(playerName, 0, 0, 0, java.math.BigDecimal.ZERO, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+    }
 
     
 
@@ -231,6 +236,13 @@ public class PlayerStatisticsService {
     }
 
     
+    public void recordCost(String playerName, int amountPutIn) {
+        PlayerStatistics stats = getOrCreateStats(playerName);
+        stats.recordCost(amountPutIn);
+        statsRepository.save(stats);
+    }
+
+
     public void recordAllInResult(String playerName, boolean won) {
         PlayerStatistics stats = getOrCreateStats(playerName);
         stats.recordAllInResult(won);

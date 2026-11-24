@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Whose hand a seat's was, how it came out for them, and whether the table saw their
+        cards: what a player's own history is made of, and what keeps everybody else's
+        cards out of it.
+
+        Only adds columns, all of them optional or defaulted, so the hands already saved
+        keep and the version before this one still runs against it.
+    -->
+    <changeSet id="21-hand-history-results" author="truholdem">
+        <comment>Whose hand it was, what they put in and won, and whether their cards were shown</comment>
+        <addColumn tableName="hand_history_players">
+            <column name="user_id" type="UUID"/>
+            <column name="shown" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="chips_bet" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="chips_won" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <createIndex tableName="hand_history_players" indexName="idx_hand_history_players_user">
+            <column name="user_id"/>
+        </createIndex>
+        <rollback>
+            <dropIndex tableName="hand_history_players" indexName="idx_hand_history_players_user"/>
+            <dropColumn tableName="hand_history_players" columnName="chips_won"/>
+            <dropColumn tableName="hand_history_players" columnName="chips_bet"/>
+            <dropColumn tableName="hand_history_players" columnName="shown"/>
+            <dropColumn tableName="hand_history_players" columnName="user_id"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
