@@ -1,5 +1,6 @@
 package com.truholdem.repository;
 
+import com.truholdem.model.AveragePot;
 import com.truholdem.model.HandHistory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -9,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -43,4 +45,12 @@ public interface HandHistoryRepository extends JpaRepository<HandHistory, UUID> 
 
     
     void deleteByGameId(UUID gameId);
+
+    /**
+     * The average pot at each of these tables, over the hands dealt there since a time. A
+     * table with no hands since then has none.
+     */
+    @Query("SELECT new com.truholdem.model.AveragePot(h.gameId, AVG(h.finalPot)) FROM HandHistory h "
+            + "WHERE h.gameId IN :gameIds AND h.playedAt >= :since GROUP BY h.gameId")
+    List<AveragePot> findAveragePots(@Param("gameIds") Collection<UUID> gameIds, @Param("since") LocalDateTime since);
 }

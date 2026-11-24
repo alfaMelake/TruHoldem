@@ -8,6 +8,7 @@ import com.truholdem.dto.MyTableDto;
 import com.truholdem.dto.TableSummaryDto;
 import com.truholdem.model.Game;
 import com.truholdem.service.GameAuthorizationService;
+import com.truholdem.service.HandHistoryService;
 import com.truholdem.service.PokerGameService;
 import com.truholdem.service.TableSeatingService;
 
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -53,22 +55,22 @@ public class TableController {
     private final PokerGameService pokerGameService;
     private final GameAuthorizationService authorizationService;
     private final TableSeatingService seatingService;
+    private final HandHistoryService handHistoryService;
 
     public TableController(PokerGameService pokerGameService,
                            GameAuthorizationService authorizationService,
-                           TableSeatingService seatingService) {
+                           TableSeatingService seatingService,
+                           HandHistoryService handHistoryService) {
         this.pokerGameService = pokerGameService;
         this.authorizationService = authorizationService;
         this.seatingService = seatingService;
+        this.handHistoryService = handHistoryService;
     }
 
     @GetMapping
     @Operation(summary = "List tables", description = "Tables open for seating or currently running.")
     public ResponseEntity<List<TableSummaryDto>> listTables() {
-        List<TableSummaryDto> tables = pokerGameService.listTables().stream()
-                .map(TableSummaryDto::from)
-                .toList();
-        return ResponseEntity.ok(tables);
+        return ResponseEntity.ok(summaries(pokerGameService.listTables()));
     }
 
     @GetMapping("/mine")
@@ -93,7 +95,7 @@ public class TableController {
         UUID userId = authorizationService.getCurrentUserId()
                 .orElseThrow(() -> new AccessDeniedException("You must be signed in to join a table"));
         return pokerGameService.findQuickJoinTable(userId, near)
-                .map(table -> ResponseEntity.ok(TableSummaryDto.from(table)))
+                .map(table -> ResponseEntity.ok(summaries(List.of(table)).get(0)))
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
@@ -105,7 +107,15 @@ public class TableController {
                 request.getMaxSeats(),
                 request.getSmallBlind(),
                 request.getBigBlind());
-        return ResponseEntity.status(HttpStatus.CREATED).body(TableSummaryDto.from(table));
+        return ResponseEntity.status(HttpStatus.CREATED).body(summaries(List.of(table)).get(0));
+    }
+
+    /** Tables as the lobby shows them, their average pots looked up together. */
+    private List<TableSummaryDto> summaries(List<Game> tables) {
+        Map<UUID, Integer> averagePots = handHistoryService.getAveragePots(tables.stream().map(Game::getId).toList());
+        return tables.stream()
+                .map(table -> TableSummaryDto.from(table, averagePots.getOrDefault(table.getId(), 0)))
+                .toList();
     }
 
     @GetMapping("/{tableId}")

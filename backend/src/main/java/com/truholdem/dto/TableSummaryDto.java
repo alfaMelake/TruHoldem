@@ -27,10 +27,14 @@ public class TableSummaryDto {
     private int bigBlind;
     private int handNumber;
     private int currentPot;
+    private int averagePot;
     private Instant createdAt;
     private List<String> playerNames;
 
-    public static TableSummaryDto from(Game game) {
+    /**
+     * @param averagePot the average pot lately at the table; 0 when nothing has been played
+     */
+    public static TableSummaryDto from(Game game, int averagePot) {
         // Somebody who has left mid-hand still holds a row until the table is compacted
         // between hands. The lobby should not advertise them as sitting there.
         List<Player> seated = game.getPlayers().stream().filter(p -> !p.isLeaving()).toList();
@@ -47,6 +51,7 @@ public class TableSummaryDto {
         summary.bigBlind = game.getBigBlind();
         summary.handNumber = game.getHandNumber();
         summary.currentPot = game.getCurrentPot();
+        summary.averagePot = averagePot;
         summary.createdAt = game.getCreatedAt();
         summary.playerNames = seated.stream().map(Player::getName).toList();
         return summary;
@@ -94,6 +99,10 @@ public class TableSummaryDto {
 
     public int getCurrentPot() {
         return currentPot;
+    }
+
+    public int getAveragePot() {
+        return averagePot;
     }
 
     public Instant getCreatedAt() {

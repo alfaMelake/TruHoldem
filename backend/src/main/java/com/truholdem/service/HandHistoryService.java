@@ -9,8 +9,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 
 @Service
@@ -18,6 +21,12 @@ import java.util.concurrent.ConcurrentHashMap;
 public class HandHistoryService {
 
     private static final Logger logger = LoggerFactory.getLogger(HandHistoryService.class);
+
+    /**
+     * How far back a table's average pot looks. It is there to tell a player how big a
+     * table is playing now, so a table nobody has played at lately has none.
+     */
+    static final Duration AVERAGE_POT_WINDOW = Duration.ofHours(1);
 
     private final HandHistoryRepository handHistoryRepository;
 
@@ -124,6 +133,20 @@ public class HandHistoryService {
     @Transactional(readOnly = true)
     public long getHandCount(UUID gameId) {
         return handHistoryRepository.countByGameId(gameId);
+    }
+
+    /**
+     * The average pot lately at each of these tables, in whole chips. A table with no hands
+     * in the last hour is left out.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, Integer> getAveragePots(Collection<UUID> gameIds) {
+        if (gameIds.isEmpty()) {
+            return Map.of();
+        }
+        LocalDateTime since = LocalDateTime.now().minus(AVERAGE_POT_WINDOW);
+        return handHistoryRepository.findAveragePots(gameIds, since).stream()
+                .collect(Collectors.toMap(AveragePot::gameId, average -> (int) Math.round(average.averagePot())));
     }
 
     
