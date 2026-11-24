@@ -1,7 +1,11 @@
 import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy, signal } from '@angular/core';
+import { Location } from '@angular/common';
 import { Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 
+import { ScreenService } from '../../services/screen.service';
+import { goUp } from '../../shared/page-bar/go-up';
+import { PageBarComponent } from '../../shared/page-bar/page-bar.component';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { TournamentStore } from '../../store/tournament.store';
 import { TournamentCardComponent } from '../tournament-card/tournament-card.component';
@@ -15,14 +19,19 @@ import { TournamentDetail, TournamentSummary } from '../../model/tournament';
 @Component({
   selector: 'app-tournament-list',
   standalone: true,
-  imports: [TournamentCardComponent, TournamentCreateComponent, IconComponent],
+  imports: [TournamentCardComponent, TournamentCreateComponent, IconComponent, PageBarComponent],
   providers: [TournamentStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (phone()) {
+      <app-page-bar heading="Tournaments" backLabel="Back to the games" (back)="backToGames()" />
+    }
     <div class="tournament-list-container" data-cy="tournament-list">
       <header class="list-header">
         <div>
-          <h1 data-cy="list-title">Tournaments</h1>
+          @if (!phone()) {
+            <h1 data-cy="list-title">Tournaments</h1>
+          }
           <p class="subtitle">Sit &amp; Go's, freezeouts, rebuys and knockouts, played down to one winner.</p>
         </div>
         <button type="button" class="btn btn-primary" (click)="creating.set(true)" data-cy="create-tournament-btn">
@@ -276,6 +285,10 @@ import { TournamentDetail, TournamentSummary } from '../../model/tournament';
 export class TournamentListComponent implements OnInit, OnDestroy {
   protected readonly store = inject(TournamentStore);
   private readonly router = inject(Router);
+  private readonly location = inject(Location);
+
+  /** A phone comes here from a choice of games, and has the way back to them. */
+  readonly phone = inject(ScreenService).phone;
 
   readonly tournaments = toSignal(this.store.tournaments$, { initialValue: [] as TournamentSummary[] });
   readonly open = toSignal(this.store.openTournaments$, { initialValue: [] as TournamentSummary[] });
@@ -293,6 +306,10 @@ export class TournamentListComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.store.stopFollowing();
+  }
+
+  backToGames(): void {
+    goUp(this.router, this.location, '/lobby');
   }
 
   refresh(): void {

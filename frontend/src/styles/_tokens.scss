@@ -27,6 +27,26 @@
   --fill-muted: rgb(255 255 255 / 7%);
   --fill-strong: rgb(255 255 255 / 11%);
 
+  // ------------------------------------------------------------- lobby cards --
+  // A table in the lobby, with the game dealt there in colour down its leading edge and
+  // behind the game's name.
+  --game-nlh: #7450d0;
+  --game-tournament: #d9a52c;
+  --game-ink: #e8e3fc;
+  --table-card: #25364a;
+  --table-card-active: #2e425a;
+  --table-card-ink: #d7dae0;
+  --table-card-mark: #c0c2c5;
+  --table-card-mark-ink: #15171b;
+  // Lit from above, as a raised key is.
+  --buyin-top: #1972d2;
+  --buyin-foot: #0e4177;
+  --buyin-shine: rgb(255 255 255 / 34%);
+  // The bar across the top of a phone's page, lit from above its heading.
+  --bar-top: #0d3763;
+  --bar-foot: #08192b;
+  --bar-shine: 28 112 202;
+
   // -------------------------------------------------------------- table felt --
   --table-felt: #0a5038;
   --table-felt-dark: #073d2b;

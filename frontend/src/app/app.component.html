@@ -105,7 +105,8 @@
           class="mobile-nav-item" (click)="closeMobileNav()">
           <app-icon name="play" [size]="18" /> Play
         </a>
-        <a routerLink="/tables" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
+        <a routerLink="/lobby" [class.is-active]="inPokerRoom()" class="mobile-nav-item" (click)="closeMobileNav()"
+          data-cy="mobile-nav-poker">
           <app-icon name="cards" [size]="18" /> Poker
         </a>
         <a routerLink="/tournaments" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">

@@ -1,235 +1,293 @@
-<div class="lobby" data-cy="lobby-page">
+<div class="lobby" [class.is-phone]="phone()" data-cy="lobby-page">
 
-  <!-- Room strip: what the room holds right now, all summed from the polled list. -->
-  <div class="room-strip">
-    <span class="room-stat">
-      <app-icon name="history" [size]="14" />
-      <span class="numeric">{{ clock() }}</span>
-    </span>
-    <span class="room-stat" [title]="totalPlayers() + ' players seated'">
-      <app-icon name="user" [size]="14" />
-      <span class="numeric">{{ totalPlayers() }}</span>
-    </span>
-    <span class="room-stat" [title]="totalTables() + ' tables open'">
-      <app-icon name="cards" [size]="14" />
-      <span class="numeric">{{ totalTables() }}</span>
-    </span>
+  @if (phone() && filtersOpen()) {
+    <!-- Every way of narrowing the list, on a page of its own. -->
+    <app-page-bar heading="Filters" backLabel="Back to the tables" (back)="closeFilters()">
+      <button barEnd type="button" class="bar-word" (click)="resetFilters()" [disabled]="!filtersActive()"
+        data-cy="filters-reset-btn">Reset</button>
+    </app-page-bar>
 
-    <!-- Reserved for a promotion or jackpot. Nothing backs one, so it stays empty. -->
-    <div class="promo-slot" aria-hidden="true"></div>
-  </div>
+    <div class="filter-page" data-cy="filters-page">
+      <fieldset class="filter-group">
+        <legend class="filter-legend">Stakes, by big blind</legend>
+        <div class="filter-panel">
+          @for (stakes of stakeOptions; track stakes.value) {
+            <label class="filter-row">
+              <input type="radio" name="filter-stakes" [checked]="stakesFilter() === stakes.value"
+                (change)="stakesFilter.set(stakes.value)" [attr.data-cy]="'filter-stakes-' + stakes.value" />
+              <span class="filter-name">{{ stakes.label }}</span>
+              <span class="filter-note">{{ stakes.note }}</span>
+              <span class="filter-dot" aria-hidden="true"></span>
+            </label>
+          }
+        </div>
+      </fieldset>
 
-  <!-- Game type tabs -->
-  <nav class="game-tabs" role="tablist" aria-label="Game type">
-    @for (tab of gameTabs; track tab.id) {
-      @if (tab.route) {
-        <a [routerLink]="tab.route" role="tab" class="game-tab" [attr.aria-selected]="false">
-          <app-icon [name]="tab.icon" [size]="17" />
-          {{ tab.label }}
-        </a>
-      } @else if (tab.available) {
-        <button type="button" role="tab" class="game-tab is-active" aria-selected="true">
-          <app-icon [name]="tab.icon" [size]="17" />
-          {{ tab.label }}
-        </button>
-      } @else {
-        <button type="button" role="tab" class="game-tab is-disabled" disabled
-          aria-selected="false" [title]="tab.label + ' is not available yet'">
-          <app-icon [name]="tab.icon" [size]="17" />
-          {{ tab.label }}
-        </button>
-      }
-    }
-  </nav>
+      <fieldset class="filter-group">
+        <legend class="filter-legend">Table size</legend>
+        <div class="filter-chips">
+          <label class="filter-chip">
+            <input type="radio" name="filter-seats" [checked]="seatsFilter() === 'any'"
+              (change)="seatsFilter.set('any')" data-cy="filter-seats-any" />
+            <span>Any</span>
+          </label>
+          @for (seats of seatOptions; track seats) {
+            <label class="filter-chip">
+              <input type="radio" name="filter-seats" [checked]="seatsFilter() === '' + seats"
+                (change)="seatsFilter.set('' + seats)" [attr.data-cy]="'filter-seats-' + seats" />
+              <span>{{ seats }} seats</span>
+            </label>
+          }
+        </div>
+      </fieldset>
 
-  @if (error()) {
-    <div class="alert" role="alert" data-cy="table-error">
-      <app-icon name="warning" [size]="17" />
-      <span class="alert-text">{{ error() }}</span>
-      @if (needsSignIn()) {
-        <button class="btn-primary btn-sm" (click)="goToSignIn()" data-cy="signin-btn">Sign in</button>
-      }
-    </div>
-  }
+      <fieldset class="filter-group">
+        <legend class="filter-legend">Show</legend>
+        <div class="filter-panel">
+          <label class="filter-row">
+            <span class="filter-name">Full tables</span>
+            <span class="filter-note">No free seat</span>
+            <input type="checkbox" [checked]="showFull()" (change)="showFull.set(!showFull())"
+              data-cy="filter-full" />
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+          <label class="filter-row">
+            <span class="filter-name">Empty tables</span>
+            <span class="filter-note">Nobody seated yet</span>
+            <input type="checkbox" [checked]="showEmpty()" (change)="showEmpty.set(!showEmpty())"
+              data-cy="filter-empty" />
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+        </div>
+      </fieldset>
 
-  @if (notice(); as message) {
-    <div class="alert is-info" role="status" data-cy="table-notice">
-      <app-icon name="info" [size]="17" />
-      <span class="alert-text">{{ message }}</span>
-      <button type="button" class="btn-icon alert-close" (click)="notice.set(null)" aria-label="Dismiss">
-        <app-icon name="close" [size]="14" />
+      <button type="button" class="filter-done" (click)="closeFilters()" data-cy="filters-done-btn">
+        {{ filteredTables().length === 0 ? 'No tables match' : 'Show ' + tableCount() }}
       </button>
     </div>
-  }
-
-  <!-- Filter bar -->
-  <div class="filter-bar">
-    <div class="search-field">
-      <app-icon name="search" [size]="15" />
-      <input type="search" [ngModel]="search()" (ngModelChange)="search.set($event)"
-        placeholder="Search" aria-label="Search tables" data-cy="table-search" />
-    </div>
-
-    <select class="filter-select" [ngModel]="stakesFilter()" (ngModelChange)="stakesFilter.set($event)"
-      aria-label="Stakes">
-      <option value="any">Stakes: All</option>
-      <option value="micro">Micro · up to 25</option>
-      <option value="low">Low · 26-100</option>
-      <option value="mid">Mid · 101-500</option>
-      <option value="high">High · 500+</option>
-    </select>
-
-    <select class="filter-select" [ngModel]="seatsFilter()" (ngModelChange)="seatsFilter.set($event)"
-      aria-label="Table size">
-      <option value="any">Players: All</option>
-      @for (seats of seatOptions; track seats) {
-        <option [value]="seats">{{ seats }}-handed</option>
-      }
-    </select>
-
-    <label class="switch-field">
-      <span>Full</span>
-      <input type="checkbox" [checked]="showFull()" (change)="showFull.set(!showFull())"
-        aria-label="Show full tables" />
-      <span class="switch"></span>
-    </label>
-
-    <label class="switch-field">
-      <span>Empty</span>
-      <input type="checkbox" [checked]="showEmpty()" (change)="showEmpty.set(!showEmpty())"
-        aria-label="Show empty tables" />
-      <span class="switch"></span>
-    </label>
-
-    @if (hasActiveFilters()) {
-      <button class="btn-quiet btn-sm" (click)="clearFilters()" data-cy="clear-filters-btn">Clear</button>
-    }
-  </div>
-
-  <!-- Table list -->
-  @if (loading()) {
-    <div class="table-wrap" aria-busy="true" aria-label="Loading tables">
-      <div class="skeleton-row" *ngFor="let n of [1,2,3,4,5,6,7,8]">
-        <div class="skeleton" style="height: 13px; width: 100%"></div>
-      </div>
-    </div>
-  } @else if (tables().length === 0) {
-    <div class="empty-state" data-cy="no-tables">
-      <div class="empty-state-art">
-        <app-icon name="cards" [size]="64" [strokeWidth]="1" />
-      </div>
-      <p class="empty-state-title">The room is empty</p>
-      <p class="empty-state-body">
-        No tables are open right now. Check back in a moment.
-      </p>
-    </div>
-  } @else if (filteredEmpty()) {
-    <div class="empty-state">
-      <div class="empty-state-art">
-        <app-icon name="filter" [size]="64" [strokeWidth]="1" />
-      </div>
-      <p class="empty-state-title">No tables match</p>
-      <p class="empty-state-body">
-        {{ totalTables() }} {{ totalTables() === 1 ? 'table is' : 'tables are' }} running,
-        but none fit the current filters.
-      </p>
-      <div class="empty-state-actions">
-        <button class="btn-secondary" (click)="clearFilters()">Clear filters</button>
-      </div>
-    </div>
   } @else {
-    <div class="table-wrap">
-      <table class="lobby-table" data-cy="lobby-table">
-        <thead>
-          <tr>
-            <th class="col-name">
-              <button type="button" (click)="sortBy('name')" [class.is-sorted]="sortKey() === 'name'">
-                Table Name
-                @if (sortKey() === 'name') { <span class="sort-arrow">{{ sortDir() === 'asc' ? '↑' : '↓' }}</span> }
-              </button>
-            </th>
-            <th class="col-game">Game</th>
-            <th class="col-stakes">
-              <button type="button" (click)="sortBy('stakes')" [class.is-sorted]="sortKey() === 'stakes'">
-                Stakes
-                @if (sortKey() === 'stakes') { <span class="sort-arrow">{{ sortDir() === 'asc' ? '↑' : '↓' }}</span> }
-              </button>
-            </th>
-            <th class="col-type">
-              <button type="button" (click)="sortBy('seats')" [class.is-sorted]="sortKey() === 'seats'">
-                Type
-                @if (sortKey() === 'seats') { <span class="sort-arrow">{{ sortDir() === 'asc' ? '↑' : '↓' }}</span> }
-              </button>
-            </th>
-            <th class="col-buyin">
-              <button type="button" (click)="sortBy('buyIn')" [class.is-sorted]="sortKey() === 'buyIn'">
-                Min/Max Buy-In
-                @if (sortKey() === 'buyIn') { <span class="sort-arrow">{{ sortDir() === 'asc' ? '↑' : '↓' }}</span> }
-              </button>
-            </th>
-            <th class="col-players">
-              <button type="button" (click)="sortBy('players')" [class.is-sorted]="sortKey() === 'players'">
-                Players
-                @if (sortKey() === 'players') { <span class="sort-arrow">{{ sortDir() === 'asc' ? '↑' : '↓' }}</span> }
-              </button>
-            </th>
-            <th class="col-action"><span class="sr-only">Join</span></th>
-          </tr>
-        </thead>
+    @if (phone()) {
+      <app-page-bar [heading]="searching() ? '' : 'Cash Games'" [backLabel]="backLabel()" (back)="goBack()">
+        @if (searching()) {
+          <input barMiddle #searchBox type="search" class="bar-search" [ngModel]="search()"
+            (ngModelChange)="search.set($event)" (keydown.escape)="closeSearch()" placeholder="Search tables or players"
+            aria-label="Search tables" autocomplete="off" data-cy="table-search" />
+        }
+        <button barEnd type="button" class="bar-icon" (click)="searching() ? closeSearch() : openSearch()"
+          [attr.aria-label]="searching() ? 'Close search' : 'Search tables'" [attr.aria-expanded]="searching()"
+          data-cy="search-btn">
+          <app-icon [name]="searching() ? 'close' : 'search'" [size]="19" [strokeWidth]="1.4" />
+        </button>
+      </app-page-bar>
+    } @else {
+      <!-- Game type tabs -->
+      <nav class="game-tabs" role="tablist" aria-label="Game type">
+        @for (tab of gameTabs; track tab.id) {
+          @if (tab.route) {
+            <a [routerLink]="tab.route" role="tab" class="game-tab" [attr.aria-selected]="false">
+              <app-icon [name]="tab.icon" [size]="17" />
+              {{ tab.label }}
+            </a>
+          } @else if (tab.available) {
+            <button type="button" role="tab" class="game-tab is-active" aria-selected="true">
+              <app-icon [name]="tab.icon" [size]="17" />
+              {{ tab.label }}
+            </button>
+          } @else {
+            <button type="button" role="tab" class="game-tab is-disabled" disabled
+              aria-selected="false" [title]="tab.label + ' is not available yet'">
+              <app-icon [name]="tab.icon" [size]="17" />
+              {{ tab.label }}
+            </button>
+          }
+        }
+      </nav>
+    }
 
-        <tbody>
-          <!-- A click anywhere on a row opens that table to watch; Join Table, at its end,
-               is the way to a seat. The table's name is the row's keyboard way in. -->
+    <div class="lobby-body">
+      @if (phone()) {
+        <div class="list-bar" data-cy="list-bar">
+          <button type="button" class="list-btn" (click)="turnBuyInOrder()"
+            [attr.aria-label]="buyInDir() === 'asc' ? 'Lowest buy-in first' : 'Highest buy-in first'"
+            title="Turn the order of the buy-ins round" data-cy="buyin-order-btn">
+            <!-- The arrow lit is the way the buy-ins go down the list: up is rising. -->
+            <svg class="order-icon" viewBox="0 0 18 20" aria-hidden="true">
+              <path [class.is-off]="buyInDir() === 'asc'" d="M3.1 0h1.8v14.4H8L4 20 0 14.4h3.1Z" />
+              <path [class.is-off]="buyInDir() === 'desc'" d="M13.1 20h1.8V5.6H18L14 0l-4 5.6h3.1Z" />
+            </svg>
+          </button>
+          <span class="list-count" role="status" data-cy="table-count">{{ tableCount() }}</span>
+          <button type="button" class="list-btn is-end" (click)="openFilters()"
+            [attr.aria-label]="filtersActive() ? 'Filters, some in use' : 'Filters'" data-cy="filters-btn">
+            <svg class="sliders-icon" viewBox="0 0 22 20" aria-hidden="true">
+              <path d="M2.2 0h1.8v20H2.2zM10.1 0h1.8v20h-1.8zM18 0h1.8v20H18z" />
+              <circle cx="3.1" cy="14.8" r="3.1" />
+              <circle cx="11" cy="10" r="3.1" />
+              <circle cx="18.9" cy="5.2" r="3.1" />
+            </svg>
+            @if (filtersActive()) { <span class="list-dot" data-cy="filters-in-use"></span> }
+          </button>
+        </div>
+      }
+
+      @if (error()) {
+        <div class="alert" role="alert" data-cy="table-error">
+          <app-icon name="warning" [size]="17" />
+          <span class="alert-text">{{ error() }}</span>
+          @if (needsSignIn()) {
+            <button class="btn-primary btn-sm" (click)="goToSignIn()" data-cy="signin-btn">Sign in</button>
+          }
+        </div>
+      }
+
+      @if (notice(); as message) {
+        <div class="alert is-info" role="status" data-cy="table-notice">
+          <app-icon name="info" [size]="17" />
+          <span class="alert-text">{{ message }}</span>
+          <button type="button" class="btn-icon alert-close" (click)="notice.set(null)" aria-label="Dismiss">
+            <app-icon name="close" [size]="14" />
+          </button>
+        </div>
+      }
+
+      @if (!phone()) {
+        <!-- Filter bar -->
+        <div class="filter-bar">
+          <div class="search-field">
+            <app-icon name="search" [size]="15" />
+            <input type="search" [ngModel]="search()" (ngModelChange)="search.set($event)"
+              placeholder="Search" aria-label="Search tables" data-cy="table-search" />
+          </div>
+
+          <select class="filter-select" [ngModel]="stakesFilter()" (ngModelChange)="stakesFilter.set($event)"
+            aria-label="Stakes">
+            @for (stakes of stakeOptions; track stakes.value) {
+              <option [value]="stakes.value">
+                {{ stakes.value === 'any' ? 'Stakes: All' : stakes.label + ' · ' + stakes.note }}
+              </option>
+            }
+          </select>
+
+          <select class="filter-select" [ngModel]="seatsFilter()" (ngModelChange)="seatsFilter.set($event)"
+            aria-label="Table size">
+            <option value="any">Players: All</option>
+            @for (seats of seatOptions; track seats) {
+              <option [value]="seats">{{ seats }}-handed</option>
+            }
+          </select>
+
+          <label class="switch-field">
+            <span>Full</span>
+            <input type="checkbox" [checked]="showFull()" (change)="showFull.set(!showFull())"
+              aria-label="Show full tables" />
+            <span class="switch"></span>
+          </label>
+
+          <label class="switch-field">
+            <span>Empty</span>
+            <input type="checkbox" [checked]="showEmpty()" (change)="showEmpty.set(!showEmpty())"
+              aria-label="Show empty tables" />
+            <span class="switch"></span>
+          </label>
+
+          @if (hasActiveFilters()) {
+            <button class="btn-quiet btn-sm" (click)="clearFilters()" data-cy="clear-filters-btn">Clear</button>
+          }
+        </div>
+      }
+
+      <!-- Table list -->
+      @if (loading()) {
+        <div class="table-list" aria-busy="true" aria-label="Loading tables">
+          <div class="skeleton-card" *ngFor="let n of [1,2,3,4,5,6,7,8]">
+            <div class="skeleton" style="height: 13px; width: 100%"></div>
+          </div>
+        </div>
+      } @else if (tables().length === 0) {
+        <div class="empty-state" data-cy="no-tables">
+          <div class="empty-state-art">
+            <app-icon name="cards" [size]="64" [strokeWidth]="1" />
+          </div>
+          <p class="empty-state-title">The room is empty</p>
+          <p class="empty-state-body">
+            No tables are open right now. Check back in a moment.
+          </p>
+        </div>
+      } @else if (filteredEmpty()) {
+        <div class="empty-state">
+          <div class="empty-state-art">
+            <app-icon name="filter" [size]="64" [strokeWidth]="1" />
+          </div>
+          <p class="empty-state-title">No tables match</p>
+          <p class="empty-state-body">
+            {{ totalTables() }} {{ totalTables() === 1 ? 'table is' : 'tables are' }} running,
+            but none fit the current filters.
+          </p>
+          <div class="empty-state-actions">
+            <button class="btn-secondary" (click)="clearFilters()">Clear filters</button>
+          </div>
+        </div>
+      } @else {
+        @if (!phone()) {
+          <!-- The order of the cards. -->
+          <div class="sort-bar" role="group" aria-label="Sort tables" data-cy="table-sort">
+            <span class="sort-label" aria-hidden="true">Sort by</span>
+            @for (option of sortOptions; track option.key) {
+              <button type="button" class="sort-btn" [class.is-sorted]="sortKey() === option.key"
+                [attr.aria-pressed]="sortKey() === option.key" (click)="sortBy(option.key)"
+                [attr.data-cy]="'sort-' + option.key">
+                {{ option.label }}
+                @if (sortKey() === option.key) {
+                  <span class="sort-arrow" aria-hidden="true">{{ sortDir() === 'asc' ? '↑' : '↓' }}</span>
+                  <span class="sr-only">, {{ sortDir() === 'asc' ? 'ascending' : 'descending' }}</span>
+                }
+              </button>
+            }
+          </div>
+        }
+
+        <!-- A click anywhere on a card opens that table to watch -- its name is a button as big
+             as the card -- and the buy-in, on top of that, is the way to a seat. -->
+        <ul class="table-list" role="list" data-cy="lobby-table">
           @for (table of visibleTables(); track trackById($index, table)) {
-            <tr class="table-row" [class.is-live]="table.status === 'RUNNING'"
-              [class.is-seated]="isSeated(table)" (click)="openTable(table)" data-cy="table-card">
-
-              <td class="col-name">
-                <button type="button" class="row-name" (click)="$event.stopPropagation(); openTable(table)"
+            <li class="table-card" [class.is-seated]="isSeated(table)" data-cy="table-card">
+              <span class="card-title">
+                <button type="button" class="card-name" (click)="openTable(table)"
                   [title]="isSeated(table) ? 'Back to your seat at ' + table.name : 'Watch ' + table.name"
                   data-cy="table-row-open">{{ table.name }}</button>
-                @if (isSeated(table)) { <span class="you-badge">You</span> }
-                @if (isOpen(table) && !isSeated(table)) { <span class="you-badge is-open">Open</span> }
-              </td>
+                @if (isSeated(table)) { <span class="card-mark">You</span> }
+                @if (isOpen(table) && !isSeated(table)) { <span class="card-mark">Open</span> }
+              </span>
 
-              <td class="col-game">NL Hold'em</td>
+              <span class="card-game">NL Hold'em</span>
+              <span class="card-seats"><span class="sr-only">Seats: </span>{{ table.maxSeats }}</span>
 
-              <td class="col-stakes">
-                <span class="stakes numeric">${{ table.smallBlind }}/{{ table.bigBlind }}</span>
-              </td>
+              <span class="card-pot" data-cy="table-average-pot">Avg.Pot: {{ table.averagePot ?? 0 }}</span>
+              <span class="card-players">
+                <app-icon name="user-solid" [size]="10" />
+                <span class="sr-only">Players: </span>{{ table.seatedPlayers }}/{{ table.maxSeats }}
+              </span>
+              <span class="card-stakes">
+                <app-icon name="chip-solid" [size]="12" />
+                <span class="sr-only">Blinds: </span>{{ table.smallBlind }}/{{ table.bigBlind }}
+              </span>
 
-              <td class="col-type">
-                <span class="type-badge numeric">{{ table.maxSeats }}</span>
-                <span class="type-note">{{ table.status === 'RUNNING' ? 'In play' : 'Waiting' }}</span>
-              </td>
-
-              <td class="col-buyin numeric">
-                ${{ minBuyIn(table) | number }}/{{ maxBuyIn(table) | number }}
-              </td>
-
-              <td class="col-players">
-                <span class="players numeric">{{ table.seatedPlayers }}</span>
-                <span class="players-max numeric">/{{ table.maxSeats }}</span>
-              </td>
-
-              <td class="col-action">
-                @if (isSeated(table)) {
-                  <!-- Already seated here: back to the seat, never a second buy-in. -->
-                  <button type="button" class="btn-secondary btn-sm join-btn" (click)="joinTable(table, $event)"
-                    data-cy="return-table-btn">Return</button>
-                } @else {
-                  <button type="button" class="btn-primary btn-sm join-btn" [class.is-full]="!table.joinable"
-                    [attr.aria-disabled]="!table.joinable" (click)="joinTable(table, $event)"
-                    [attr.aria-label]="table.joinable ? 'Join ' + table.name : table.name + ' is full'"
-                    data-cy="join-table-btn">
-                    {{ table.joinable ? 'Join Table' : 'Full' }}
-                  </button>
-                }
-              </td>
-            </tr>
+              @if (isSeated(table)) {
+                <!-- Already seated here: back to the seat, never a second buy-in. -->
+                <button type="button" class="btn-secondary btn-sm join-btn" (click)="joinTable(table)"
+                  data-cy="return-table-btn">Return</button>
+              } @else {
+                <button type="button" class="btn-primary btn-sm join-btn" [class.is-full]="!table.joinable"
+                  [attr.aria-disabled]="!table.joinable" (click)="joinTable(table)"
+                  [attr.aria-label]="joinLabel(table)" data-cy="join-table-btn">
+                  <span class="join-word">{{ table.joinable ? 'Buy-in:' : 'Full' }}</span>
+                  <span class="join-range">{{ minBuyIn(table) }} / {{ maxBuyIn(table) }}</span>
+                </button>
+              }
+            </li>
           }
-        </tbody>
-      </table>
+        </ul>
+      }
     </div>
   }
 

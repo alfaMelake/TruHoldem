@@ -57,6 +57,9 @@ export class AppComponent implements OnInit, OnDestroy {
     IMMERSIVE_ROUTES.some((route) => route.test(this.url()))
   );
 
+  /** Choosing a game, or a cash table. */
+  readonly inPokerRoom = computed(() => /^\/(lobby|tables)(\/|\?|$)/.test(this.url()));
+
   /**
    * The phone footer: on the app's own pages for a signed-in player, and never at a
    * table -- the table needs every pixel of the screen -- nor on the sign-in pages. The

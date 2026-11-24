@@ -201,6 +201,24 @@ describe('AppComponent', () => {
     });
   });
 
+  describe('phone menu', () => {
+    it('leads to the choice of games, and marks it on the tables too', async () => {
+      const router = TestBed.inject(Router);
+      router.resetConfig([{ path: 'lobby', children: [] }, { path: 'tables', children: [] }, { path: 'tournaments', children: [] }]);
+      const poker = async (url: string) => {
+        await router.navigateByUrl(url);
+        component.mobileNavOpen.set(true);
+        fixture.detectChanges();
+        return fixture.nativeElement.querySelector('[data-cy="mobile-nav-poker"]') as HTMLAnchorElement;
+      };
+
+      expect((await poker('/lobby')).getAttribute('href')).toBe('/lobby');
+      expect((await poker('/lobby')).classList).toContain('is-active');
+      expect((await poker('/tables?filters=open')).classList).toContain('is-active');
+      expect((await poker('/tournaments')).classList).not.toContain('is-active');
+    });
+  });
+
   describe('phone footer', () => {
     const footer = () => fixture.nativeElement.querySelector('[data-cy="mobile-footer"]') as HTMLElement | null;
 

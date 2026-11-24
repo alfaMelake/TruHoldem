@@ -32,7 +32,7 @@ describe('Game Guards', () => {
       expect(result).toBe(true);
     });
 
-    it('should redirect to the poker room when no table is named', () => {
+    it('should redirect to the lobby when no table is named', () => {
       const route = createRouteSnapshot(null);
 
       const result = TestBed.runInInjectionContext(() =>
@@ -40,10 +40,10 @@ describe('Game Guards', () => {
       );
 
       expect(result instanceof UrlTree).toBe(true);
-      expect((result as UrlTree).toString()).toBe('/tables');
+      expect((result as UrlTree).toString()).toBe('/lobby');
     });
 
-    it('should redirect to the poker room for an empty tableId', () => {
+    it('should redirect to the lobby for an empty tableId', () => {
       const route = createRouteSnapshot('');
 
       const result = TestBed.runInInjectionContext(() =>
@@ -51,7 +51,7 @@ describe('Game Guards', () => {
       );
 
       expect(result instanceof UrlTree).toBe(true);
-      expect((result as UrlTree).toString()).toBe('/tables');
+      expect((result as UrlTree).toString()).toBe('/lobby');
     });
 
     it('should let a player with tables open from before back to them', () => {

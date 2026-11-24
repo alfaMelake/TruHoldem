@@ -30,27 +30,44 @@ All Angular components have been updated with comprehensive `data-cy` attributes
 
 ---
 
-## Lobby Page (`/lobby`)
+## Games (`/lobby`)
+A phone's choice of games. Anywhere wider, `/lobby` goes to `/tables`.
+
 | Selector | Element | Description |
 |----------|---------|-------------|
-| `data-cy=lobby-page` | Container | Main lobby container |
-| `data-cy=lobby-title` | h1 | Lobby title |
-| `data-cy=players-section` | Section | Players configuration |
-| `data-cy=player-list` | div | Player list container |
-| `data-cy=human-player` | div | Human player entry |
-| `data-cy=bot-player-{n}` | div | Bot player entry |
-| `data-cy=player-name-input-{n}` | input | Player name input |
-| `data-cy=player-chips-input-{n}` | input | Player chips input |
-| `data-cy=remove-player-{n}` | button | Remove player button |
-| `data-cy=add-bot-btn` | button | Add bot button |
-| `data-cy=settings-section` | Section | Game settings |
-| `data-cy=small-blind-input` | input | Small blind input |
-| `data-cy=big-blind-display` | span | Big blind display |
-| `data-cy=difficulty-select` | select | Bot difficulty |
-| `data-cy=action-section` | div | Action buttons |
-| `data-cy=start-game-btn` | button | Start game button |
-| `data-cy=error-message` | div | Error message |
-| `data-cy=back-btn` | button | Back to home |
+| `data-cy=game-types-page` | Container | The boxes, one a kind of game |
+| `data-cy=game-tournaments` | a | To the tournaments |
+| `data-cy=game-holdem` | a | To the cash tables |
+
+---
+
+## Cash Tables (`/tables`)
+| Selector | Element | Description |
+|----------|---------|-------------|
+| `data-cy=lobby-page` | Container | The whole page |
+| `data-cy=lobby-table` | ul | The tables listed |
+| `data-cy=table-card` | li | One table |
+| `data-cy=table-row-open` | button | A table's name; opens it to watch |
+| `data-cy=table-average-pot` | span | Its average pot over the last hour |
+| `data-cy=join-table-btn` | button | Its buy-in |
+| `data-cy=return-table-btn` | button | Back to your seat there |
+| `data-cy=table-search` | input | Search. On a phone, only while searching |
+| `data-cy=table-sort` | div | The orders to choose from. Not on a phone |
+| `data-cy=sort-{name,stakes,seats,buyIn,players}` | button | One of them |
+| `data-cy=clear-filters-btn` | button | Clear the filters. Not on a phone |
+| `data-cy=page-back-btn` | button | Phone: the arrow in the bar, here and on the tournaments |
+| `data-cy=search-btn` | button | Phone: opens and closes the search |
+| `data-cy=list-bar` | div | Phone: the strip over the tables |
+| `data-cy=buyin-order-btn` | button | Phone: lowest buy-in first, or highest |
+| `data-cy=table-count` | span | Phone: how many tables are listed |
+| `data-cy=filters-btn` | button | Phone: to the filters |
+| `data-cy=filters-in-use` | span | Phone: the dot that says some filter is on |
+| `data-cy=filters-page` | div | Phone: the filters (`/tables?filters=open`) |
+| `data-cy=filter-stakes-{any,micro,low,mid,high}` | input | Stakes |
+| `data-cy=filter-seats-{any,2,4,6,8,9}` | input | Table size |
+| `data-cy=filter-full`, `data-cy=filter-empty` | input | Whether full and empty tables are shown |
+| `data-cy=filters-reset-btn` | button | Puts the filters back |
+| `data-cy=filters-done-btn` | button | Back to the tables, saying how many there are |
 
 ---
 

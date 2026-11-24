@@ -96,10 +96,10 @@ test.describe('a table starting with a player already waiting', () => {
 
   test('deals the first hand when both players sit down from the lobby', async ({ browser }) => {
     const [first, second] = accounts;
-    // As a player does it: Join Table on a lobby row, then buy in.
+    // As a player does it: the buy-in on a lobby card, then buy in.
     const sit = async (client: PokerClient) => {
       await client.page.goto('/tables');
-      await client.page.locator('tr', { hasText: LOBBY_TABLE }).getByTestId('join-table-btn').click();
+      await client.page.getByTestId('table-card').filter({ hasText: LOBBY_TABLE }).getByTestId('join-table-btn').click();
       await client.page.getByTestId('buyin-join-btn').click();
       await expect(client.page.getByTestId('poker-table')).toBeVisible();
     };

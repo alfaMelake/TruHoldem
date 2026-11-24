@@ -1,9 +1,11 @@
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 
 import { TournamentListComponent } from './tournament-list.component';
+import { ScreenService } from '../../services/screen.service';
 import { TournamentStore } from '../../store/tournament.store';
 import { FakeTournamentStore } from '../testing/fake-tournament-store';
 import { detail, summary } from '../testing/tournament-fixtures';
@@ -13,15 +15,22 @@ describe('TournamentListComponent', () => {
   let component: TournamentListComponent;
   let store: FakeTournamentStore;
   let router: Router;
+  const phone = signal(false);
 
   const el = (cy: string): HTMLElement | null =>
     fixture.nativeElement.querySelector(`[data-cy="${cy}"]`);
 
   beforeEach(async () => {
+    phone.set(false);
     store = new FakeTournamentStore();
     await TestBed.configureTestingModule({
       imports: [TournamentListComponent],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ScreenService, useValue: { phone } },
+      ],
     })
       .overrideComponent(TournamentListComponent, {
         set: { providers: [{ provide: TournamentStore, useValue: store }] },
@@ -38,6 +47,20 @@ describe('TournamentListComponent', () => {
   it('loads the list and follows the lobby feed', () => {
     expect(store.loadTournaments).toHaveBeenCalled();
     expect(store.followLobby).toHaveBeenCalled();
+  });
+
+  it('has a bar with the way back to the games on a phone, in place of its heading', () => {
+    expect(el('page-back-btn')).toBeNull();
+    expect(el('list-title')?.textContent).toBe('Tournaments');
+
+    phone.set(true);
+    fixture.detectChanges();
+    expect(el('list-title')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.bar-heading').textContent).toBe('Tournaments');
+
+    const navigateByUrl = jest.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    el('page-back-btn')!.click();
+    expect(navigateByUrl).toHaveBeenCalledWith('/lobby', { replaceUrl: false });
   });
 
   it('shows open and running tournaments in their own sections', () => {

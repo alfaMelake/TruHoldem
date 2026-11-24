@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { gameGuard, replayGuard } from './guards/game.guard';
 import { authGuard } from './guards/auth.guard';
+import { lobbyGuard } from './guards/lobby.guard';
 import { environment } from '../environments/environment';
 
 export const routes: Routes = [
@@ -23,8 +24,16 @@ export const routes: Routes = [
   },
 
   {
-    // The poker room: every table real players are sitting at. This is the only
-    // way into a game, so it is where anything without a table lands.
+    // The way in: on a phone a choice of games, anywhere wider the tables themselves.
+    path: 'lobby',
+    loadComponent: () =>
+      import('./lobby/game-types.component').then((m) => m.GameTypesComponent),
+    canActivate: [lobbyGuard],
+    title: 'Games - TruHoldem',
+  },
+
+  {
+    // The poker room: every table real players are sitting at.
     path: 'tables',
     loadComponent: () =>
       import('./tables/tables.component').then((m) => m.TablesComponent),
@@ -92,12 +101,7 @@ export const routes: Routes = [
 
   {
     path: 'start',
-    redirectTo: 'tables',
-    pathMatch: 'full',
-  },
-  {
-    path: 'lobby',
-    redirectTo: 'tables',
+    redirectTo: 'lobby',
     pathMatch: 'full',
   },
   {

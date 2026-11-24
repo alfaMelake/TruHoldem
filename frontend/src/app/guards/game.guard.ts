@@ -7,7 +7,7 @@ import { OpenTablesService } from '../services/open-tables.service';
  *
  * <p>There is no local game to fall back on: seats, cards and turn order all live on the
  * server and belong to a signed-in account. Without a table to open, the only sensible
- * destination is the room where you pick one.
+ * destination is the lobby, where you pick one.
  */
 export const gameGuard: CanActivateFn = (route) => {
   const router = inject(Router);
@@ -17,7 +17,7 @@ export const gameGuard: CanActivateFn = (route) => {
     return true;
   }
 
-  return router.createUrlTree(['/tables']);
+  return router.createUrlTree(['/lobby']);
 };
 
 

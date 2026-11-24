@@ -1,5 +1,17 @@
-import { Component, OnDestroy, OnInit, computed, inject, input, output, signal } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import {
+  ChangeDetectorRef,
+  Component,
+  ElementRef,
+  OnDestroy,
+  OnInit,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { Subject, interval, switchMap, takeUntil, startWith, catchError, of } from 'rxjs';
@@ -7,8 +19,12 @@ import { Subject, interval, switchMap, takeUntil, startWith, catchError, of } fr
 import { Game } from '../model/game';
 import { TableService, TableSummary } from '../services/table.service';
 import { AuthService } from '../services/auth.service';
+import { ScreenService } from '../services/screen.service';
 import { WalletService } from '../services/wallet.service';
+import { count } from '../shared/count';
 import { IconComponent } from '../shared/icon/icon.component';
+import { goUp } from '../shared/page-bar/go-up';
+import { PageBarComponent } from '../shared/page-bar/page-bar.component';
 import {
   BuyInDialogComponent,
   MAX_BUY_IN_BIG_BLINDS,
@@ -18,7 +34,7 @@ import {
 /** Which tables the room is showing. Applied in the browser over the polled list. */
 export type TableFilter = 'all' | 'open' | 'live' | 'mine';
 
-/** Sortable columns in the table list. */
+/** What the tables can be ordered by. */
 export type SortKey = 'name' | 'stakes' | 'buyIn' | 'seats' | 'players';
 
 /**
@@ -39,26 +55,26 @@ export const GAME_TABS = [
   { id: 'allin', label: 'All-in or Fold', icon: 'allin', route: null, available: false },
 ] as const;
 
-function formatClock(d: Date): string {
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
-/** Stake bands offered in the filter bar, matched on big blind. */
-const STAKE_BANDS: Record<string, [number, number]> = {
-  micro: [0, 25],
-  low: [26, 100],
-  mid: [101, 500],
-  high: [501, Number.MAX_SAFE_INTEGER],
-};
+/** Stakes offered as filters, matched on the big blind. */
+export const STAKES: readonly { value: string; label: string; note: string; band: [number, number] | null }[] = [
+  { value: 'any', label: 'All stakes', note: '', band: null },
+  { value: 'micro', label: 'Micro', note: 'up to 25', band: [0, 25] },
+  { value: 'low', label: 'Low', note: '26-100', band: [26, 100] },
+  { value: 'mid', label: 'Mid', note: '101-500', band: [101, 500] },
+  { value: 'high', label: 'High', note: 'over 500', band: [501, Number.MAX_SAFE_INTEGER] },
+];
 
 /**
  * The poker room: every table that currently exists, who is sitting at it, and a way
  * to take a seat. This is the entry point for playing against other real people.
+ *
+ * <p>On a phone it is one of the lobby's games rather than the lobby itself: it has a bar
+ * with the way back to them, and its filters are a page of their own.
  */
 @Component({
   selector: 'app-tables',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, IconComponent, BuyInDialogComponent],
+  imports: [CommonModule, FormsModule, RouterModule, IconComponent, BuyInDialogComponent, PageBarComponent],
   templateUrl: './tables.component.html',
   styleUrls: ['./tables.component.scss'],
 })
@@ -66,9 +82,14 @@ export class TablesComponent implements OnInit, OnDestroy {
   private readonly tableService = inject(TableService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly location = inject(Location);
+  private readonly changes = inject(ChangeDetectorRef);
   private readonly destroy$ = new Subject<void>();
 
   protected readonly wallet = inject(WalletService);
+
+  /** A phone's page, or a wider screen's. */
+  readonly phone = inject(ScreenService).phone;
 
   /**
    * Shown over the open tables, to pick one more: choosing a table hands it to the
@@ -85,6 +106,14 @@ export class TablesComponent implements OnInit, OnDestroy {
   readonly openIds = input<readonly string[], readonly string[] | undefined>([], {
     transform: ids => ids ?? [],
   });
+
+  /**
+   * Phone: the filters are on screen. In the address, so that the phone's own back button
+   * leaves them -- except in the picker, which has none of its own.
+   */
+  readonly filters = input<string | undefined>(undefined);
+  private readonly pickerFilters = signal(false);
+  readonly filtersOpen = computed(() => (this.picker() ? this.pickerFilters() : this.filters() !== undefined));
 
   /** Picker: the table chosen, to watch. */
   readonly picked = output<TableSummary>();
@@ -127,23 +156,19 @@ export class TablesComponent implements OnInit, OnDestroy {
   readonly sortKey = signal<SortKey>('players');
   readonly sortDir = signal<'asc' | 'desc'>('desc');
 
-  /**
-   * Room totals, summed from the same polled list the table renders. Nothing
-   * else reports them, so a figure that is not derivable from this list -- a
-   * site-wide player count, for instance -- is not shown at all.
-   */
-  readonly totalTables = computed(() => this.tables().length);
-  readonly totalPlayers = computed(() =>
-    this.tables().reduce((sum, t) => sum + t.seatedPlayers, 0)
-  );
+  /** Phone: the cards go by buy-in, and only which way round is up to the player. */
+  readonly buyInDir = signal<'asc' | 'desc'>('asc');
 
-  /** Wall clock in the room header, ticked once a minute. */
-  readonly clock = signal(formatClock(new Date()));
+  /** Phone: the search box is in the bar, in place of its heading. */
+  readonly searching = signal(false);
+  private readonly searchBox = viewChild<ElementRef<HTMLInputElement>>('searchBox');
+
+  readonly totalTables = computed(() => this.tables().length);
 
   readonly filteredTables = computed(() => {
     const term = this.search().trim().toLowerCase();
     const status = this.statusFilter();
-    const band = STAKE_BANDS[this.stakesFilter()];
+    const band = STAKES.find((stakes) => stakes.value === this.stakesFilter())?.band;
 
     return this.tables().filter((table) => {
       if (term && !table.name.toLowerCase().includes(term)) {
@@ -171,10 +196,10 @@ export class TablesComponent implements OnInit, OnDestroy {
     });
   });
 
-  /** The rows as rendered: filtered, then ordered by the active column. */
+  /** The cards as rendered: filtered, then in the order chosen. */
   readonly visibleTables = computed(() => {
-    const key = this.sortKey();
-    const dir = this.sortDir() === 'asc' ? 1 : -1;
+    const key = this.phone() ? 'buyIn' : this.sortKey();
+    const dir = (this.phone() ? this.buyInDir() : this.sortDir()) === 'asc' ? 1 : -1;
 
     return [...this.filteredTables()].sort((a, b) => {
       let diff = 0;
@@ -195,12 +220,21 @@ export class TablesComponent implements OnInit, OnDestroy {
           diff = a.seatedPlayers - b.seatedPlayers;
           break;
       }
-      // Stable, predictable ordering when the sorted column ties.
+      // Stable, predictable ordering of the tables that tie.
       return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
     });
   });
 
-  /** Clicking the active column flips direction; a new column starts descending. */
+  /** The orders offered, as the sort bar names them. */
+  protected readonly sortOptions: readonly { key: SortKey; label: string }[] = [
+    { key: 'name', label: 'Table name' },
+    { key: 'stakes', label: 'Stakes' },
+    { key: 'seats', label: 'Seats' },
+    { key: 'buyIn', label: 'Buy-in' },
+    { key: 'players', label: 'Players' },
+  ];
+
+  /** Choosing the order in use flips its direction; a new one starts descending. */
   sortBy(key: SortKey): void {
     if (this.sortKey() === key) {
       this.sortDir.update((d) => (d === 'asc' ? 'desc' : 'asc'));
@@ -210,14 +244,24 @@ export class TablesComponent implements OnInit, OnDestroy {
     }
   }
 
+  turnBuyInOrder(): void {
+    this.buyInDir.update((dir) => (dir === 'asc' ? 'desc' : 'asc'));
+  }
+
+  /** How many tables there are -- and how many of them are listed, if not all. */
+  readonly tableCount = computed(() => {
+    const [listed, all] = [this.filteredTables().length, this.totalTables()];
+    return listed === all ? count(all, 'table', 'tables') : `${listed} of ${count(all, 'table', 'tables')}`;
+  });
+
   /** True when tables exist but the current filters hide all of them. */
   readonly filteredEmpty = computed(
     () => this.tables().length > 0 && this.filteredTables().length === 0
   );
 
-  readonly hasActiveFilters = computed(
+  /** Some filter is on, whatever is being searched for. */
+  readonly filtersActive = computed(
     () =>
-      this.search().trim() !== '' ||
       this.statusFilter() !== 'all' ||
       this.stakesFilter() !== 'any' ||
       this.seatsFilter() !== 'any' ||
@@ -225,8 +269,14 @@ export class TablesComponent implements OnInit, OnDestroy {
       !this.showEmpty()
   );
 
+  readonly hasActiveFilters = computed(() => this.search().trim() !== '' || this.filtersActive());
+
   clearFilters(): void {
     this.search.set('');
+    this.resetFilters();
+  }
+
+  resetFilters(): void {
     this.statusFilter.set('all');
     this.stakesFilter.set('any');
     this.seatsFilter.set('any');
@@ -238,6 +288,52 @@ export class TablesComponent implements OnInit, OnDestroy {
     this.statusFilter.set(value);
   }
 
+  protected readonly stakeOptions = STAKES;
+
+  // --------------------------------------------------------------- a phone's --
+
+  /** Where the bar's arrow goes. The picker has a way out of its own. */
+  readonly backLabel = computed(() =>
+    this.searching() ? 'Close search' : this.picker() ? '' : 'Back to the games'
+  );
+
+  /** Out of the search; otherwise up from the cash games to all the games. */
+  goBack(): void {
+    if (this.searching()) {
+      this.closeSearch();
+      return;
+    }
+    goUp(this.router, this.location, '/lobby');
+  }
+
+  openFilters(): void {
+    if (this.picker()) {
+      this.pickerFilters.set(true);
+      return;
+    }
+    this.router.navigate(['/tables'], { queryParams: { filters: 'open' } });
+  }
+
+  closeFilters(): void {
+    if (this.picker()) {
+      this.pickerFilters.set(false);
+      return;
+    }
+    goUp(this.router, this.location, '/tables', true);
+  }
+
+  openSearch(): void {
+    this.searching.set(true);
+    // Drawn and focused within the tap: a phone opens its keyboard for nothing later.
+    this.changes.detectChanges();
+    this.searchBox()?.nativeElement.focus();
+  }
+
+  closeSearch(): void {
+    this.search.set('');
+    this.searching.set(false);
+  }
+
   // --------------------------------------------------------------- buy-in --
 
   /** What this table accepts as a buy-in: 40 to 100 big blinds, which the server enforces. */
@@ -247,6 +343,13 @@ export class TablesComponent implements OnInit, OnDestroy {
 
   maxBuyIn(table: TableSummary): number {
     return this.wallet.maxBuyIn(table.bigBlind * MAX_BUY_IN_BIG_BLINDS);
+  }
+
+  /** What the buy-in button is called aloud: its face has no table's name on it. */
+  joinLabel(table: TableSummary): string {
+    return table.joinable
+      ? `Join ${table.name}, buy-in: ${this.minBuyIn(table)} / ${this.maxBuyIn(table)}`
+      : `${table.name} is full`;
   }
 
   protected readonly gameTabs = GAME_TABS;
@@ -284,12 +387,6 @@ export class TablesComponent implements OnInit, OnDestroy {
         this.tables.set(tables);
         this.loading.set(false);
       });
-
-    // The header clock only shows hours and minutes, so a half-minute tick is
-    // enough to keep it from sitting visibly behind the system clock.
-    interval(30_000)
-      .pipe(takeUntil(this.destroy$))
-      .subscribe(() => this.clock.set(formatClock(new Date())));
   }
 
   ngOnDestroy(): void {
@@ -306,7 +403,7 @@ export class TablesComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Opens a table: a click anywhere on its row. Nobody is seated by this and no buy-in
+   * Opens a table: a click anywhere on its card. Nobody is seated by this and no buy-in
    * opens -- a player who is not at the table watches it, and one who is goes back to
    * their seat.
    */
@@ -321,14 +418,12 @@ export class TablesComponent implements OnInit, OnDestroy {
 
   /**
    * Join Table: the buy-in for the first free seat, the same dialog an empty seat at the
-   * table opens. The row underneath does not also hear the click -- that would open the
-   * table to watch instead.
+   * table opens.
    *
    * <p>A player already seated there goes back to the seat; nobody buys in twice. A full
    * table says so.
    */
-  joinTable(table: TableSummary, event?: Event): void {
-    event?.stopPropagation();
+  joinTable(table: TableSummary): void {
     this.notice.set(null);
     if (this.isSeated(table)) {
       this.openTable(table);

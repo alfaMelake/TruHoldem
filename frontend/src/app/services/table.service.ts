@@ -17,6 +17,8 @@ export interface TableSummary {
   bigBlind: number;
   handNumber: number;
   currentPot: number;
+  /** The average pot over the last hour's hands; absent from a server older than the field. */
+  averagePot?: number;
   createdAt: string;
   playerNames: string[];
 }
