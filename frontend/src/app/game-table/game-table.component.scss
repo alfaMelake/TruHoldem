@@ -2391,48 +2391,48 @@ app-table-fx {
   .table-stage {
     --felt-ratio: 0.66;
     --avatar-size: 54px;
-    // Kept under the bottom seat's nameplate, for what the viewer is holding, on the rail.
-    --foot-room: 15px;
 
     align-items: start;
     padding: 0;
   }
 
-  // All the room there is. As tall as the space between the bar and the buttons, the
-  // pictures along the top just clear of the bar; and as wide as leaves the nameplates down
-  // its sides on the screen. The picture is stretched to it: the room comes before the
-  // picture's own proportions, up to a point.
+  // Every seat's picture is on the middle of the rail, all round: the numbers below are that
+  // line, read off the table's picture, which is the same line however it is stretched.
+  //
+  // So the table is as tall as leaves room for the highest picture, its top a little way up
+  // into the foot of the bar, and for the bottom seat's nameplate, right over the buttons;
+  // and as wide as leaves the nameplates down its sides on the screen.
   .felt {
-    // Where the highest seat is, as a share of the table's height. Its picture's top is 5px
-    // under the bar, however tall the table comes out.
-    --top-seat: 0.03;
-    --top-room: max(4px, (var(--avatar-size) / 2 + 5px - 100cqh * var(--top-seat)) / (1 - var(--top-seat)));
-    --felt-h: calc(100cqh - var(--top-room) - 1px);
+    // Down the table, as shares of its height: the highest seat, and the bottom one.
+    --top-seat: 0.023;
+    --foot-seat: 0.966;
+    --head: calc(var(--avatar-size) / 2 - 4px);
+    // From the middle of a seat's picture to the foot of its nameplate.
+    --drop: calc(var(--avatar-size) * 1.041);
+    // Where the highest seat is well down the sides, it is the table itself that keeps clear
+    // of the bar.
+    --felt-h: min(
+      (100cqh - var(--head) - var(--drop)) / (var(--foot-seat) - var(--top-seat)),
+      (100cqh - var(--drop) - 2px) / var(--foot-seat));
     // For what is inside the felt, where 100cqw is the felt itself.
     --table-w: 100cqw;
 
-    top: var(--top-room);
-    width: min((100cqw - var(--avatar-size) * 1.455 - 6px) / 0.88, var(--felt-h) * 0.8);
+    top: max(2px, var(--head) - var(--felt-h) * var(--top-seat));
+    width: min((100cqw - var(--avatar-size) * 1.455 - 8px) / 0.9, var(--felt-h) * 0.8);
     height: var(--felt-h);
     aspect-ratio: auto;
   }
 
   .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .felt {
-    --top-seat: 0.04;
+    --top-seat: 0.049;
   }
 
   .table-screen[data-seats='5'] .felt {
-    --top-seat: 0.09;
+    --top-seat: 0.08;
   }
 
   .table-screen[data-seats='3'] .felt {
     --top-seat: 0.26;
-  }
-
-  // The bottom seat stands on the rail at the foot of the table, all of it.
-  .seat-0,
-  .table-screen[data-seats] .seat-0 {
-    top: calc(100% - var(--avatar-size) / 2 - var(--pod-h) + var(--pod-lap) - var(--foot-room));
   }
 
   // The seats along the top of the upright table (all sit above 10% of its height) have
@@ -2514,15 +2514,18 @@ app-table-fx {
     visibility: hidden;
   }
 
-  .seat-0 { --x: 50; --y: 90; }
-  .seat-1 { --x: 8; --y: 76; }
-  .seat-2 { --x: 6; --y: 54; }
-  .seat-3 { --x: 6; --y: 27; }
-  .seat-4 { --x: 27; --y: 4; }
-  .seat-5 { --x: 73; --y: 4; }
-  .seat-6 { --x: 94; --y: 27; }
-  .seat-7 { --x: 94; --y: 54; }
-  .seat-8 { --x: 92; --y: 76; }
+  .seat-0,
+  .table-screen[data-seats] .seat-0 { --x: 50; --y: 96.6; }
+  // Yours is a little to one side, where the foot has begun to curve up.
+  .table-screen[data-seats] .seat-0.hero { --y: 96; }
+  .seat-1 { --x: 4.9; --y: 78; }
+  .seat-2 { --x: 5.4; --y: 54; }
+  .seat-3 { --x: 6.5; --y: 27; }
+  .seat-4 { --x: 27; --y: 4.9; }
+  .seat-5 { --x: 73; --y: 4.9; }
+  .seat-6 { --x: 92.4; --y: 27; }
+  .seat-7 { --x: 93.9; --y: 54; }
+  .seat-8 { --x: 94.9; --y: 78; }
 
   // Where the table is narrow, seats near one another bet up or down the table rather than
   // towards each other: the pair along the top, and those either side of your own bet.
@@ -2542,39 +2545,34 @@ app-table-fx {
   }
 
   .table-screen[data-seats='2'] {
-    .seat-0 { --x: 50; --y: 90; }
-    .seat-1 { --x: 50; --y: 3; }
+    .seat-1 { --x: 50; --y: 2.3; }
   }
 
   .table-screen[data-seats='3'] {
-    .seat-0 { --x: 50; --y: 90; }
-    .seat-1 { --x: 6; --y: 26; }
-    .seat-2 { --x: 94; --y: 26; }
+    .seat-1 { --x: 6.6; --y: 26; }
+    .seat-2 { --x: 92.3; --y: 26; }
   }
 
   .table-screen[data-seats='4'] {
-    .seat-0 { --x: 50; --y: 90; }
     // Above the board: level with it, their cards lay over the ends of it.
-    .seat-1 { --x: 6; --y: 23; }
-    .seat-2 { --x: 50; --y: 3; }
-    .seat-3 { --x: 94; --y: 23; }
+    .seat-1 { --x: 6.7; --y: 23; }
+    .seat-2 { --x: 50; --y: 2.3; }
+    .seat-3 { --x: 92.1; --y: 23; }
   }
 
   .table-screen[data-seats='5'] {
-    .seat-0 { --x: 50; --y: 90; }
-    .seat-1 { --x: 6; --y: 70; }
-    .seat-2 { --x: 18; --y: 9; --bet-squash: 1; }
-    .seat-3 { --x: 82; --y: 9; --bet-squash: 1; }
-    .seat-4 { --x: 94; --y: 70; }
+    .seat-1 { --x: 4.9; --y: 70; }
+    .seat-2 { --x: 18; --y: 8; --bet-squash: 1; }
+    .seat-3 { --x: 81.6; --y: 8; --bet-squash: 1; }
+    .seat-4 { --x: 94.8; --y: 70; }
   }
 
   .table-screen[data-seats='6'] {
-    .seat-0 { --x: 50; --y: 90; }
-    .seat-1 { --x: 6; --y: 70; }
-    .seat-2 { --x: 6; --y: 24; }
-    .seat-3 { --x: 50; --y: 3; }
-    .seat-4 { --x: 94; --y: 24; }
-    .seat-5 { --x: 94; --y: 70; }
+    .seat-1 { --x: 4.9; --y: 70; }
+    .seat-2 { --x: 6.6; --y: 24; }
+    .seat-3 { --x: 50; --y: 2.3; }
+    .seat-4 { --x: 92.2; --y: 24; }
+    .seat-5 { --x: 94.8; --y: 70; }
   }
 
   // One row of buttons, so the table gets the height. The Fold, Check, Call and Raise
@@ -2587,7 +2585,8 @@ app-table-fx {
   }
 
   // Over the foot of the table rather than under it: chat and emotes at one side, the
-  // options at the other, and between them, on the rail, what the viewer is holding.
+  // options at the other, and between them, under the viewer's cards and beside their
+  // nameplate, what they are holding.
   .dock-tools {
     --tool-lift: 0px;
 
@@ -2607,16 +2606,16 @@ app-table-fx {
 
     > .hand-strength {
       position: absolute;
-      bottom: -3px;
-      left: 50%;
-      justify-content: center;
-      max-width: calc(100% - 4 * var(--tool-size));
+      bottom: -2px;
+      left: calc(50% + 5px);
+      justify-content: flex-start;
+      max-width: calc(50% - var(--tool-size) - 5px);
       height: 15px;
       padding: 0;
-      transform: translateX(-50%);
       background: none;
       border: 0;
-      font-size: 11px;
+      font-family: var(--font-condensed);
+      font-size: 12px;
       line-height: 15px;
       pointer-events: none;
     }
@@ -2632,10 +2631,10 @@ app-table-fx {
     text-shadow: 0 1px 3px #000, 0 0 2px #000;
   }
 
-  // Beside your picture rather than your nameplate, whose end is by the emote button.
+  // Up beside your picture rather than your nameplate, whose end is by the emote button.
   .seat.hero .dealer-button {
-    top: calc(var(--avatar-size) * 0.5);
-    transform: translate(-50%, -50%) translateX(calc(-0.5 * var(--avatar-size) - 13px));
+    top: calc(var(--avatar-size) * 0.22);
+    transform: translate(-50%, -50%) translateX(calc(-0.5 * var(--avatar-size) - 8px));
   }
 
   // The same thing said of a hand that is face up, in the same place.
@@ -2726,6 +2725,20 @@ app-table-fx {
     position: relative;
     grid-template-areas: 'slot bet';
     grid-template-rows: var(--slot-height);
+  }
+
+  // The bottom seat's nameplate is right over the foot of the screen, or the buttons there.
+  // What its hand is called goes under your cards, beside the nameplate; somebody else's goes
+  // over their stack.
+  .seat.hero .hand-label {
+    bottom: 0;
+    left: calc(100% + 3px);
+    min-width: 0;
+    transform: none;
+  }
+
+  .seat-0:not(.hero) .hand-label {
+    bottom: calc(var(--seat-w) * -0.045);
   }
 
   .act:not(.act-pre) {
@@ -2820,28 +2833,73 @@ app-table-fx {
     padding: 0;
   }
 
-  // As on an upright phone, all the room there is: the pictures along the top just clear of
-  // the bar, the bottom seat's nameplate at the foot, and those down the sides on the screen.
+  // As on an upright phone: every picture on the middle of the rail, the highest just clear
+  // of the bar and the bottom seat's nameplate just clear of the foot of the screen.
   .felt {
-    --top-room: calc(var(--avatar-size) * 0.47);
-    --pod-room: calc(var(--avatar-size) * 1.07);
+    --top-seat: 0.041;
+    --foot-seat: 0.941;
+    --head: calc(var(--avatar-size) / 2 + 2px);
+    --drop: calc(var(--avatar-size) * 1.041 + 4px);
+    --felt-h: min(
+      (100cqh - var(--head) - var(--drop)) / (var(--foot-seat) - var(--top-seat)),
+      (100cqh - var(--drop) - 2px) / var(--foot-seat));
 
-    top: var(--top-room);
-    width: calc(100cqw - var(--avatar-size) * 1.455 + 4px);
-    height: calc(100cqh - var(--top-room) - var(--avatar-size) * 0.5);
+    top: max(2px, var(--head) - var(--felt-h) * var(--top-seat));
+    width: calc(100cqw - var(--avatar-size) * 1.455 - 4px);
+    height: var(--felt-h);
     aspect-ratio: auto;
+  }
+
+  .table-screen[data-seats='3'] .felt {
+    --top-seat: 0.18;
+  }
+
+  .seat-0,
+  .table-screen[data-seats] .seat-0 { --x: 50; --y: 94.1; }
+  .seat-1 { --x: 18.6; --y: 92.3; }
+  .seat-2 { --x: 2.6; --y: 57; }
+  .seat-3 { --x: 7.2; --y: 21; }
+  .seat-4 { --x: 34; --y: 4.1; }
+  .seat-5 { --x: 66; --y: 4.1; }
+  .seat-6 { --x: 92.8; --y: 21; }
+  .seat-7 { --x: 97.4; --y: 57; }
+  .seat-8 { --x: 81.4; --y: 92.3; }
+
+  .table-screen[data-seats='2'] {
+    .seat-1 { --x: 50; --y: 4.1; }
+  }
+
+  .table-screen[data-seats='3'] {
+    .seat-1 { --x: 8.6; --y: 18; }
+    .seat-2 { --x: 91.4; --y: 18; }
+  }
+
+  .table-screen[data-seats='4'] {
+    // Above the board, as on an upright phone, so that their bets are.
+    .seat-1 { --x: 6; --y: 24; }
+    .seat-2 { --x: 50; --y: 4.1; }
+    .seat-3 { --x: 94; --y: 24; }
+  }
+
+  .table-screen[data-seats='5'] {
+    .seat-1 { --x: 5.9; --y: 74; }
+    .seat-2 { --x: 22; --y: 4.8; }
+    .seat-3 { --x: 78; --y: 4.8; }
+    .seat-4 { --x: 94.1; --y: 74; }
+  }
+
+  .table-screen[data-seats='6'] {
+    .seat-1 { --x: 7.5; --y: 78; }
+    .seat-2 { --x: 8.6; --y: 18; }
+    .seat-3 { --x: 50; --y: 4.1; }
+    .seat-4 { --x: 91.4; --y: 18; }
+    .seat-5 { --x: 92.5; --y: 78; }
   }
 
   // The table's picture (felt-wide.webp, 882 x 411), drawn whole.
   .felt-art {
     background: url('../../assets/table/felt-wide.webp') center / 100% 100% no-repeat;
     border-image: none;
-  }
-
-  // Its nameplate just inside the foot of the screen.
-  .seat-0,
-  .table-screen[data-seats] .seat-0 {
-    top: calc(100% - var(--pod-h) + var(--pod-lap) - 14px);
   }
 
   .board app-playing-card {
@@ -3022,7 +3080,7 @@ app-table-fx {
 @media (orientation: landscape) and (height <= 500px) {
   // The board, the pot and your own bet, one over another with nothing to spare.
   .table-centre {
-    top: 47%;
+    top: 51%;
     gap: 0;
   }
 
