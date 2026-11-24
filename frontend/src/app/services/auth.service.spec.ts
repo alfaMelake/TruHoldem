@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideHttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { AuthService, User, AuthResponse, LoginRequest, RegisterRequest } from './auth.service';
+import { ErrorHandlerService } from './error-handler.service';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -163,7 +164,11 @@ describe('AuthService', () => {
 
       service.logout().subscribe();
 
+      // At once, not when the server gets round to it.
+      expect(localStorage.getItem('access_token')).toBeNull();
+
       const req = httpMock.expectOne('/api/auth/logout');
+      expect(req.request.body).toEqual({ refreshToken: 'refresh' });
       req.flush({ message: 'Logged out' });
 
       tick();
@@ -231,6 +236,96 @@ describe('AuthService', () => {
       tick();
       discardPeriodicTasks();
     }));
+  });
+
+  describe('a session', () => {
+    const signIn = () => {
+      localStorage.setItem('access_token', 'token');
+      localStorage.setItem('refresh_token', 'refresh');
+      localStorage.setItem('user', JSON.stringify(mockUser));
+    };
+    const messages = () => TestBed.inject(ErrorHandlerService).getCurrentErrors().map(m => m.message);
+
+    it.each([0, 429, 500, 502, 503])('outlives an answer of %i', status => {
+      signIn();
+      service.refreshToken().subscribe({ error: () => undefined });
+      httpMock.expectOne('/api/auth/refresh').flush(null, { status, statusText: 'x' });
+
+      expect(service.isAuthenticated()).toBe(true);
+      expect(routerMock.navigate).not.toHaveBeenCalled();
+      expect(messages()).toEqual([]);
+    });
+
+    it.each([400, 401, 403])('ends, and says so, when the server refuses to renew it with %i', status => {
+      signIn();
+      service.refreshToken().subscribe({ error: () => undefined });
+      httpMock.expectOne('/api/auth/refresh').flush(null, { status, statusText: 'x' });
+
+      expect(service.isAuthenticated()).toBe(false);
+      expect(routerMock.navigate).toHaveBeenCalledWith(['/login']);
+      expect(messages()).toEqual(['Your session has ended. Please sign in again.']);
+    });
+
+    it('is not ended by the refusal of one it has already been replaced by', () => {
+      signIn();
+      service.refreshToken().subscribe({ error: () => undefined });
+      localStorage.setItem('refresh_token', 'a-newer-one');
+      httpMock.expectOne('/api/auth/refresh').flush(null, { status: 403, statusText: 'x' });
+
+      expect(service.isAuthenticated()).toBe(true);
+    });
+
+    it('is renewed once, however many ask', () => {
+      signIn();
+      const renewed = jest.fn();
+      service.refreshToken().subscribe(renewed);
+      service.refreshToken().subscribe(renewed);
+      httpMock.expectOne('/api/auth/refresh').flush(mockAuthResponse);
+      httpMock.expectOne('/api/v1/users/profile').flush(mockUser);
+      expect(renewed).toHaveBeenCalledTimes(2);
+
+      // And again the next time it is wanted.
+      service.refreshToken().subscribe();
+      httpMock.expectOne('/api/auth/refresh').flush(mockAuthResponse);
+      httpMock.expectOne('/api/v1/users/profile').flush(mockUser);
+    });
+
+    it('keeps what is known of the player while it is renewed, and when their profile cannot be read', () => {
+      signIn();
+      service.refreshToken().subscribe();
+      httpMock.expectOne('/api/auth/refresh').flush(mockAuthResponse);
+      httpMock.expectOne('/api/v1/users/profile').flush(mockUser);
+
+      service.refreshToken().subscribe();
+      httpMock.expectOne('/api/auth/refresh').flush(mockAuthResponse);
+      expect(service.getCurrentUserValue()).toEqual(mockUser);
+      httpMock.expectOne('/api/v1/users/profile').flush(null, { status: 500, statusText: 'x' });
+      expect(service.getCurrentUserValue()).toEqual(mockUser);
+    });
+
+    it('ends here when it is ended in another tab', () => {
+      service.login({ phoneNumber: '+251911234567', password: 'test' }).subscribe();
+      httpMock.expectOne('/api/auth/login').flush(mockAuthResponse);
+      httpMock.expectOne('/api/v1/users/profile').flush(mockUser);
+
+      localStorage.removeItem('access_token');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'access_token', newValue: null }));
+
+      expect(service.getCurrentUserValue()).toBeNull();
+      expect(routerMock.navigate).toHaveBeenCalledWith(['/login']);
+    });
+
+    it('knows when its sign-in has run out', () => {
+      const token = (exp: number) => `h.${btoa(JSON.stringify({ sub: 'x', exp }))}.s`;
+      localStorage.setItem('access_token', token(Date.now() / 1000 - 5));
+      expect(service.tokenExpired()).toBe(true);
+      localStorage.setItem('access_token', token(Date.now() / 1000 + 500));
+      expect(service.tokenExpired()).toBe(false);
+      localStorage.setItem('access_token', 'not-one');
+      expect(service.tokenExpired()).toBe(false);
+      localStorage.removeItem('access_token');
+      expect(service.tokenExpired()).toBe(false);
+    });
   });
 
   describe('password change', () => {

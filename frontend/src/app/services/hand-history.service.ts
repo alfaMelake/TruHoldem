@@ -3,7 +3,26 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, BehaviorSubject, of } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
+import { ownErrors } from '../interceptors/own-errors';
 
+/** A hand the signed-in player was dealt, and how it came out for them. */
+export interface HandSummary {
+  id: string;
+  gameId: string;
+  handNumber: number;
+  playedAt: string;
+  smallBlind: number;
+  bigBlind: number;
+  winnerName: string;
+  winningHandDescription: string;
+  finalPot: number;
+  /** Whether the player took any of the pot. */
+  won: boolean;
+  /** What they came out ahead by, or behind; null for a hand from before that was kept. */
+  net: number | null;
+}
+
+/** Hole cards are the viewer's own, or those the table was shown; null otherwise. */
 export interface HandHistory {
   id: string;
   gameId: string;
@@ -25,10 +44,10 @@ export interface HandHistoryPlayer {
   playerName: string;
   startingChips: number;
   seatPosition: number;
-  holeCard1Suit: string;
-  holeCard1Value: string;
-  holeCard2Suit: string;
-  holeCard2Value: string;
+  holeCard1Suit: string | null;
+  holeCard1Value: string | null;
+  holeCard2Suit: string | null;
+  holeCard2Value: string | null;
 }
 
 export interface ActionRecord {
@@ -64,15 +83,27 @@ export interface PlayerSnapshot {
   name: string;
   startingChips: number;
   seatPosition: number;
-  holeCard1: string;
-  holeCard2: string;
+  /** Null when the table was not shown them. */
+  holeCard1: string | null;
+  holeCard2: string | null;
+  /** Dealt cards, seen or not; a seat that sat the hand out was not. */
+  dealtIn?: boolean;
+  /** What they took out of the pot, as the hand ended. */
+  chipsWon?: number;
 }
 
+/**
+ * One thing that happened: what a player chose to do, or chips moved without their
+ * choosing -- a BLIND, an ANTE, an UNCALLED bet given back.
+ */
 export interface ReplayAction {
   playerName: string;
   action: string;
+  /** The chips it moved. */
   amount: number;
   phase: string;
+  /** The player's whole bet on that street after it. */
+  total?: number;
 }
 
 export interface PagedResult<T> {
@@ -83,13 +114,16 @@ export interface PagedResult<T> {
   size: number;
 }
 
+/** How much of the board is out on each street. */
+const BOARD_CARDS: Record<string, number> = { PRE_FLOP: 0, FLOP: 3, TURN: 4, RIVER: 5 };
+
 @Injectable({
   providedIn: 'root'
 })
 export class HandHistoryService {
   private http = inject(HttpClient);
   
-  private readonly apiUrl = `${environment.apiUrl}/history`;
+  private readonly apiUrl = `${environment.apiUrl}/v1/history`;
   
   
   private currentReplaySubject = new BehaviorSubject<ReplayData | null>(null);
@@ -99,6 +133,11 @@ export class HandHistoryService {
   public replayIndex$ = this.replayIndexSubject.asObservable();
 
   
+
+  /** The hands the signed-in player was dealt lately, newest first. */
+  getOwnHands(): Observable<HandSummary[]> {
+    return this.http.get<HandSummary[]>(`${this.apiUrl}/mine`, ownErrors());
+  }
 
   getHandHistory(historyId: string): Observable<HandHistory> {
     return this.http.get<HandHistory>(`${this.apiUrl}/${historyId}`).pipe(
@@ -162,7 +201,7 @@ export class HandHistoryService {
   
 
   getReplayData(historyId: string): Observable<ReplayData> {
-    return this.http.get<ReplayData>(`${this.apiUrl}/${historyId}/replay`).pipe(
+    return this.http.get<ReplayData>(`${this.apiUrl}/${historyId}/replay`, ownErrors()).pipe(
       tap(data => {
         this.currentReplaySubject.next(data);
         this.replayIndexSubject.next(0);
@@ -225,7 +264,7 @@ export class HandHistoryService {
         name: p.name,
         chips: p.startingChips,
         bet: 0,
-        folded: false,
+        folded: p.dealtIn === false,
         cards: [p.holeCard1, p.holeCard2]
       });
     });
@@ -234,53 +273,59 @@ export class HandHistoryService {
     let pot = 0;
     let currentBet = 0;
     let phase = 'PRE_FLOP';
-    const board: string[] = [];
 
-    
     for (let i = 0; i < actionIndex && i < replay.actions.length; i++) {
       const action = replay.actions[i];
       const player = playerStates.get(action.playerName);
-      
+
       if (!player) continue;
 
-      
       if (action.phase !== phase) {
         phase = action.phase;
         currentBet = 0;
         playerStates.forEach(p => p.bet = 0);
-        
-        
-        if (phase === 'FLOP' && replay.board.length >= 3) {
-          board.push(...replay.board.slice(0, 3));
-        } else if (phase === 'TURN' && replay.board.length >= 4) {
-          if (board.length < 4) board.push(replay.board[3]);
-        } else if (phase === 'RIVER' && replay.board.length >= 5) {
-          if (board.length < 5) board.push(replay.board[4]);
-        }
       }
 
+      // What is recorded is the chips each thing moved.
+      const { amount } = action;
       switch (action.action.toUpperCase()) {
         case 'FOLD':
           player.folded = true;
           break;
-        case 'CHECK':
-
+        case 'ANTE':
+          player.chips -= amount;
+          pot += amount;
           break;
-        case 'CALL': {
-          const callAmount = currentBet - player.bet;
-          player.chips -= callAmount;
-          player.bet = currentBet;
-          pot += callAmount;
+        case 'UNCALLED':
+          player.chips += amount;
+          player.bet = Math.max(0, player.bet - amount);
+          pot -= amount;
           break;
-        }
+        case 'BLIND':
+        case 'CALL':
         case 'BET':
-        case 'RAISE': {
-          const betAmount = action.amount - player.bet;
-          player.chips -= betAmount;
-          player.bet = action.amount;
-          currentBet = action.amount;
-          pot += betAmount;
+        case 'RAISE':
+        case 'ALL_IN':
+          player.chips -= amount;
+          player.bet += amount;
+          pot += amount;
+          currentBet = Math.max(currentBet, player.bet);
           break;
+      }
+    }
+
+    // The board comes out street by street as the hand is acted through. When nobody was
+    // left to act the rest of it came with nothing more to say, so it is there at the end.
+    const isComplete = actionIndex >= replay.actions.length;
+    const board = isComplete ? replay.board : replay.board.slice(0, BOARD_CARDS[phase] ?? 0);
+    if (isComplete) {
+      phase = Object.keys(BOARD_CARDS).find(street => BOARD_CARDS[street] === board.length) ?? phase;
+      // The pot has gone to whoever won it.
+      for (const p of replay.players) {
+        const state = playerStates.get(p.name);
+        if (state) {
+          state.chips += p.chipsWon ?? 0;
+          state.bet = 0;
         }
       }
     }
@@ -294,7 +339,7 @@ export class HandHistoryService {
       actionIndex,
       totalActions: replay.actions.length,
       currentAction: actionIndex > 0 ? replay.actions[actionIndex - 1] : null,
-      isComplete: actionIndex >= replay.actions.length
+      isComplete
     };
   }
 
@@ -306,14 +351,17 @@ export class HandHistoryService {
       case 'CHECK': return `${action.playerName} checks`;
       case 'CALL': return `${action.playerName} calls $${action.amount}`;
       case 'BET': return `${action.playerName} bets $${action.amount}`;
-      case 'RAISE': return `${action.playerName} raises to $${action.amount}`;
+      case 'RAISE': return `${action.playerName} raises to $${action.total ?? action.amount}`;
+      case 'ALL_IN': return `${action.playerName} is all in for $${action.total ?? action.amount}`;
+      case 'BLIND': return `${action.playerName} posts a blind of $${action.amount}`;
+      case 'ANTE': return `${action.playerName} antes $${action.amount}`;
+      case 'UNCALLED': return `$${action.amount} nobody called goes back to ${action.playerName}`;
       default: return `${action.playerName} ${action.action.toLowerCase()}`;
     }
   }
 
-  formatCard(cardString: string): { suit: string, value: string, symbol: string } {
-    
-    const parts = cardString.split(' of ');
+  formatCard(cardString: string | null): { suit: string, value: string, symbol: string } {
+    const parts = (cardString ?? '').split(' of ');
     if (parts.length !== 2) {
       return { suit: '', value: '', symbol: '?' };
     }
@@ -370,7 +418,7 @@ export interface PlayerReplayState {
   chips: number;
   bet: number;
   folded: boolean;
-  cards: string[];
+  cards: (string | null)[];
 }
 
 export interface ReplayState {

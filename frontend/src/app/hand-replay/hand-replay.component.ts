@@ -19,16 +19,14 @@ import {
   ReplayState, 
   ReplayAction 
 } from '../services/hand-history.service';
-import { EquityDisplayComponent, EquityData } from './components/equity-display/equity-display.component';
-import { ActionAnalysisComponent, ActionAnalysisData } from './components/action-analysis/action-analysis.component';
-import { 
+import { describeHttpError } from '../shared/http-error';
+import {
   cardRevealAnimation,
   cardDealAnimation,
   potChangeAnimation,
   actionPopAnimation,
   playerHighlightAnimation,
   winnerAnimation,
-  analysisOverlayAnimation,
   timelineItemAnimation
 } from './animations/hand-replay.animations';
 
@@ -38,8 +36,10 @@ interface PlayerAtStep {
   chips: number;
   bet: number;
   folded: boolean;
-  holeCard1: string;
-  holeCard2: string;
+  /** Dealt cards, whether or not the table was shown them. */
+  dealtIn: boolean;
+  holeCard1: string | null;
+  holeCard2: string | null;
   isDealer: boolean;
   lastAction?: string;
 }
@@ -48,9 +48,7 @@ interface PlayerAtStep {
   selector: 'app-hand-replay',
   standalone: true,
   imports: [CommonModule, 
-    FormsModule,
-    EquityDisplayComponent,
-    ActionAnalysisComponent, IconComponent],
+    FormsModule, IconComponent],
   templateUrl: './hand-replay.component.html',
   styleUrls: ['./hand-replay.component.scss'],
   animations: [
@@ -60,7 +58,6 @@ interface PlayerAtStep {
     actionPopAnimation,
     playerHighlightAnimation,
     winnerAnimation,
-    analysisOverlayAnimation,
     timelineItemAnimation
   ]
 })
@@ -79,7 +76,6 @@ export class HandReplayComponent implements OnInit, OnDestroy {
   private _currentStep = signal(0);
   private _isPlaying = signal(false);
   private _playbackSpeed = signal(1);
-  private _showAnalysisOverlay = signal(false);
   private _showCards = signal(true);
   private _isLoading = signal(false);
   private _error = signal<string | null>(null);
@@ -91,7 +87,6 @@ export class HandReplayComponent implements OnInit, OnDestroy {
   currentStep = this._currentStep.asReadonly();
   isPlaying = this._isPlaying.asReadonly();
   playbackSpeedValue = this._playbackSpeed.asReadonly();
-  showAnalysisOverlay = this._showAnalysisOverlay.asReadonly();
   showCards = this._showCards;
   isLoading = this._isLoading.asReadonly();
   error = this._error.asReadonly();
@@ -122,6 +117,7 @@ export class HandReplayComponent implements OnInit, OnDestroy {
         chips: statePlayer?.chips ?? player.startingChips,
         bet: statePlayer?.bet ?? 0,
         folded: statePlayer?.folded ?? false,
+        dealtIn: player.dealtIn !== false,
         holeCard1: player.holeCard1,
         holeCard2: player.holeCard2,
         isDealer: index === data.dealerPosition,
@@ -142,49 +138,14 @@ export class HandReplayComponent implements OnInit, OnDestroy {
   });
 
   
-  currentEquity = computed((): EquityData | null => {
-    const state = this._replayStateSignal();
-    if (!state || !this._showAnalysisOverlay()) return null;
-    
-    const baseEquity = state.phase === 'PRE_FLOP' ? 0.5 : 
-                       state.phase === 'FLOP' ? 0.45 :
-                       state.phase === 'TURN' ? 0.4 : 0.35;
-    
-    return {
-      winProbability: baseEquity + Math.random() * 0.2,
-      tieProbability: 0.02 + Math.random() * 0.03,
-      loseProbability: 1 - baseEquity - 0.02,
-      handStrength: baseEquity > 0.5 ? 'MEDIUM_STRENGTH' : 'DRAWING',
-      potOdds: state.pot > 0 ? 0.25 : undefined
-    };
-  });
-
-  currentActionAnalysis = computed((): ActionAnalysisData | null => {
-    const state = this._replayStateSignal();
-    if (!state?.currentAction || !this._showAnalysisOverlay()) return null;
-
-    const action = state.currentAction;
-    return {
-      action: action.action,
-      assessment: this.mockAssessment(action),
-      evActual: action.amount ? action.amount * 0.3 : 5,
-      evOptimal: action.amount ? action.amount * 0.4 : 8,
-      evLost: action.amount ? action.amount * 0.1 : 3,
-      optimalAction: action.action === 'CALL' ? 'RAISE' : action.action,
-      reasoning: this.mockReasoning(action),
-      alternatives: [
-        { action: 'FOLD', ev: 0 },
-        { action: 'CALL', ev: action.amount ? action.amount * 0.2 : 3 },
-        { action: 'RAISE', ev: action.amount ? action.amount * 0.4 : 8 }
-      ],
-      gtoFrequency: {
-        fold: 0.15,
-        check: 0,
-        call: 0.45,
-        bet: 0,
-        raise: 0.40
-      }
-    };
+  /** Who took the pot, and how much of it each; just the one name for a hand from before that was kept. */
+  readonly winners = computed(() => {
+    const data = this._replayData();
+    if (!data) return [];
+    const winners = data.players
+      .filter(player => (player.chipsWon ?? 0) > 0)
+      .map(player => ({ name: player.name, amount: player.chipsWon! }));
+    return winners.length > 0 ? winners : [{ name: data.winnerName, amount: data.finalPot }];
   });
 
   actionsUpToCurrentStep = computed(() => {
@@ -207,13 +168,6 @@ export class HandReplayComponent implements OnInit, OnDestroy {
     if (this._isPlaying()) {
       this.restartPlayback();
     }
-  }
-
-  get showAnalysis(): boolean {
-    return this._showAnalysisOverlay();
-  }
-  set showAnalysis(value: boolean) {
-    this._showAnalysisOverlay.set(value);
   }
 
   constructor() {
@@ -258,9 +212,10 @@ export class HandReplayComponent implements OnInit, OnDestroy {
         this._isLoading.set(false);
       },
       error: (err) => {
-        this._error.set('Failed to load hand history');
+        this._error.set(err?.status === 404
+          ? 'This hand is not one of yours, or is no longer kept.'
+          : `The hand could not be loaded. ${describeHttpError(err)}`);
         this._isLoading.set(false);
-        console.error('Error loading replay:', err);
       }
     });
   }
@@ -363,10 +318,6 @@ export class HandReplayComponent implements OnInit, OnDestroy {
     this._showCards.update(v => !v);
   }
 
-  toggleAnalysis(): void {
-    this._showAnalysisOverlay.update(v => !v);
-  }
-
   isNewlyRevealedCard(index: number): boolean {
     return index === this._lastRevealedCardIndex();
   }
@@ -391,31 +342,11 @@ export class HandReplayComponent implements OnInit, OnDestroy {
     return undefined;
   }
 
-  private mockAssessment(action: ReplayAction): ActionAnalysisData['assessment'] {
-    const assessments: ActionAnalysisData['assessment'][] = [
-      'OPTIMAL', 'GOOD', 'ACCEPTABLE', 'QUESTIONABLE', 'MISTAKE'
-    ];
-    if (action.action === 'FOLD') return 'ACCEPTABLE';
-    if (action.action === 'RAISE') return 'GOOD';
-    return assessments[Math.floor(Math.random() * 3)];
-  }
-
-  private mockReasoning(action: ReplayAction): string {
-    const reasons: Record<string, string> = {
-      'FOLD': 'Pot odds insufficient for the draw. Discipline is key.',
-      'CALL': 'Getting proper odds to continue. Consider raising for value.',
-      'CHECK': 'Good pot control with medium strength hand.',
-      'BET': 'Value betting thin. Consider sizing for max extraction.',
-      'RAISE': 'Building pot with strong equity. Well played.'
-    };
-    return reasons[action.action.toUpperCase()] ?? 'Standard play given stack depths.';
-  }
-
   formatAction(action: ReplayAction): string {
     return this.historyService.formatAction(action);
   }
 
-  formatCard(cardString: string): { symbol: string, isRed: boolean } {
+  formatCard(cardString: string | null): { symbol: string, isRed: boolean } {
     const card = this.historyService.formatCard(cardString);
     const isRed = card.suit === 'HEARTS' || card.suit === 'DIAMONDS';
     return { symbol: card.symbol, isRed };
@@ -435,7 +366,8 @@ export class HandReplayComponent implements OnInit, OnDestroy {
       case 'CHECK': return 'action-check';
       case 'CALL': return 'action-call';
       case 'BET': return 'action-bet';
-      case 'RAISE': return 'action-raise';
+      case 'RAISE':
+      case 'ALL_IN': return 'action-raise';
       default: return '';
     }
   }

@@ -4,17 +4,8 @@ import { RouterModule } from '@angular/router';
 import { IconComponent } from '../shared/icon/icon.component';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
-import { HandHistoryService, HandHistory } from '../services/hand-history.service';
-
-
-interface HandHistoryEntry {
-  id: string;
-  handNumber: number;
-  isWin: boolean;
-  handType: string;
-  potSize: number;
-  playedAt: Date;
-}
+import { describeHttpError } from '../shared/http-error';
+import { HandHistoryService, HandSummary } from '../services/hand-history.service';
 
 @Component({
   selector: 'app-history-list',
@@ -49,11 +40,11 @@ interface HandHistoryEntry {
         <div class="stats-summary" data-cy="stats-summary">
           <div class="stat-card" data-cy="total-hands-card">
             <span class="stat-value" data-cy="total-hands-value">{{ hands.length }}</span>
-            <span class="stat-label">Total Hands</span>
+            <span class="stat-label">Recent Hands</span>
           </div>
           <div class="stat-card" data-cy="total-winnings-card">
-            <span class="stat-value" data-cy="total-winnings-value">{{ totalWinnings | number }}</span>
-            <span class="stat-label">Total Winnings</span>
+            <span class="stat-value" data-cy="total-winnings-value">{{ signed(net) }}</span>
+            <span class="stat-label">Net Result</span>
           </div>
           <div class="stat-card" data-cy="win-rate-card">
             <span class="stat-value" data-cy="win-rate-value">{{ winRate | number:'1.1-1' }}%</span>
@@ -70,14 +61,17 @@ interface HandHistoryEntry {
                role="listitem">
               <div class="hand-info" data-cy="hand-info">
                 <span class="hand-number" data-cy="hand-number">#{{ hand.handNumber }}</span>
-                <span class="hand-result" [class.win]="hand.isWin" [class.loss]="!hand.isWin" data-cy="hand-result">
-                  {{ hand.isWin ? 'Won' : 'Lost' }}
+                <span class="hand-result" [class.win]="hand.won" [class.loss]="!hand.won" data-cy="hand-result">
+                  {{ resultOf(hand) }}
                 </span>
+                @if (hand.net !== null) {
+                  <span class="hand-net" [class.win]="hand.net > 0" data-cy="hand-net">{{ signed(hand.net) }}</span>
+                }
               </div>
               <div class="hand-details" data-cy="hand-details">
-                <span class="hand-type" data-cy="hand-type">{{ hand.handType || 'Unknown' }}</span>
-                <span class="hand-pot" data-cy="hand-pot">
-                  {{ hand.potSize | number }}
+                <span class="hand-type" data-cy="hand-type">{{ hand.winnerName }}: {{ hand.winningHandDescription }}</span>
+                <span class="hand-pot" data-cy="hand-pot" title="Pot">
+                  {{ hand.finalPot | number }}
                 </span>
               </div>
               <div class="hand-meta" data-cy="hand-meta">
@@ -224,6 +218,15 @@ interface HandHistoryEntry {
     .hand-result.win { background: var(--success-dim); color: var(--success); }
     .hand-result.loss { background: var(--fill-muted); color: var(--text-muted); }
 
+    .hand-net {
+      color: var(--text-secondary);
+      font-family: var(--font-numeric);
+      font-variant-numeric: tabular-nums;
+      font-size: var(--text-sm);
+    }
+
+    .hand-net.win { color: var(--success); }
+
     .hand-details {
       display: flex;
       align-items: baseline;
@@ -287,20 +290,28 @@ export class HistoryListComponent implements OnInit, OnDestroy {
   private readonly historyService = inject(HandHistoryService);
   private readonly destroy$ = new Subject<void>();
 
-  hands: HandHistoryEntry[] = [];
+  hands: HandSummary[] = [];
   isLoading = false;
   error: string | null = null;
 
-  get totalWinnings(): number {
-    return this.hands
-      .filter(h => h.isWin)
-      .reduce((sum, h) => sum + (h.potSize || 0), 0);
+  /** What all these hands came to. */
+  get net(): number {
+    return this.hands.reduce((sum, hand) => sum + (hand.net ?? 0), 0);
   }
 
   get winRate(): number {
     if (this.hands.length === 0) return 0;
-    const wins = this.hands.filter(h => h.isWin).length;
-    return (wins / this.hands.length) * 100;
+    return (this.hands.filter(hand => hand.won).length / this.hands.length) * 100;
+  }
+
+  /** A hand let go for nothing was not lost. */
+  resultOf(hand: HandSummary): string {
+    if (hand.won) return 'Won';
+    return hand.net === 0 ? 'Folded' : 'Lost';
+  }
+
+  signed(amount: number): string {
+    return `${amount > 0 ? '+' : ''}${amount.toLocaleString('en-US')}`;
   }
 
   ngOnInit(): void {
@@ -316,34 +327,17 @@ export class HistoryListComponent implements OnInit, OnDestroy {
     this.isLoading = true;
     this.error = null;
 
-    
-    this.historyService.getRecentHands()
+    this.historyService.getOwnHands()
       .pipe(takeUntil(this.destroy$))
       .subscribe({
-        next: (histories) => {
-          this.hands = this.mapToEntries(histories);
+        next: hands => {
+          this.hands = hands;
           this.isLoading = false;
         },
-        error: (err) => {
-          console.error('Failed to load history:', err);
-          this.error = 'Failed to load hand history. Please try again.';
+        error: err => {
+          this.error = describeHttpError(err);
           this.isLoading = false;
         }
       });
-  }
-
-  private mapToEntries(histories: HandHistory[]): HandHistoryEntry[] {
-    
-    const currentUser = localStorage.getItem('user');
-    const username = currentUser ? JSON.parse(currentUser).username : '';
-
-    return histories.map(h => ({
-      id: h.id,
-      handNumber: h.handNumber,
-      isWin: h.winnerName === username,
-      handType: h.winningHandDescription,
-      potSize: h.finalPot,
-      playedAt: new Date(h.playedAt)
-    }));
   }
 }

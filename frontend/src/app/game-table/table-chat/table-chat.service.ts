@@ -4,6 +4,7 @@ import { Subject, Subscription } from 'rxjs';
 import { StompSubscription } from '@stomp/stompjs';
 
 import { environment } from '../../../environments/environment';
+import { ownErrors } from '../../interceptors/own-errors';
 import { WebSocketService } from '../../services/websocket.service';
 
 /** Longest message the server accepts, in characters. */
@@ -233,7 +234,7 @@ export class TableChatService implements OnDestroy {
     const session = this.session;
     this.loadingOlder.set(true);
     const params = new HttpParams().set('before', oldest.sentAt).set('limit', HISTORY_PAGE);
-    this.http.get<ChatMessageDto[]>(this.url(tableId), { params }).subscribe({
+    this.http.get<ChatMessageDto[]>(this.url(tableId), { params, ...ownErrors() }).subscribe({
       next: page => {
         if (session !== this.session) return;
         this.loadingOlder.set(false);
@@ -280,7 +281,7 @@ export class TableChatService implements OnDestroy {
 
   private loadLatest(tableId: string, session: number): void {
     const params = new HttpParams().set('limit', HISTORY_PAGE);
-    this.http.get<ChatMessageDto[]>(this.url(tableId), { params }).subscribe({
+    this.http.get<ChatMessageDto[]>(this.url(tableId), { params, ...ownErrors() }).subscribe({
       next: page => {
         if (session !== this.session) return;
         this.unavailable.set(null);
@@ -299,7 +300,7 @@ export class TableChatService implements OnDestroy {
 
   private post(tableId: string, content: string, clientId: string): void {
     const session = this.session;
-    this.http.post<ChatMessageDto>(this.url(tableId), { content, clientId }).subscribe({
+    this.http.post<ChatMessageDto>(this.url(tableId), { content, clientId }, ownErrors()).subscribe({
       next: saved => {
         if (session === this.session) this.merge([saved], false);
       },

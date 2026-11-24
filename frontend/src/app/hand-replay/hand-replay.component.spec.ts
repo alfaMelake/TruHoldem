@@ -160,7 +160,64 @@ describe('HandReplayComponent', () => {
       tick();
 
       expect(component.isLoading()).toBe(false);
-      expect(component.error()).toBe('Failed to load hand history');
+      expect(component.error()).toBe('The hand could not be loaded. Something went wrong. Please try again.');
+    }));
+
+    it('should say when the hand is not one of the player\'s', fakeAsync(() => {
+      historyServiceMock.getReplayData = jest.fn().mockReturnValue(throwError(() => ({ status: 404 })));
+
+      component.handId = 'hand-123';
+      component.loadReplay();
+      tick();
+
+      expect(component.error()).toBe('This hand is not one of yours, or is no longer kept.');
+    }));
+  });
+
+  describe('What may be seen', () => {
+    const open = (overrides: Partial<ReplayData>) => {
+      const replay = { ...createMockReplayData(), ...overrides };
+      historyServiceMock.getReplayData = jest.fn().mockReturnValue(of(replay));
+      historyServiceMock.getCurrentReplayState = jest.fn().mockReturnValue(createMockReplayState({ isComplete: true }));
+      component.handId = 'hand-123';
+      fixture.detectChanges();
+      fixture.detectChanges();
+    };
+    const cards = () => Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.player-card'),
+      seat => ['hole-cards-visible', 'hole-cards-hidden', 'player-status-out'].find(c => seat.querySelector(`[data-cy="${c}"]`))
+    );
+
+    it('should leave cards nobody was shown face down, to the end', fakeAsync(() => {
+      const [mine, theirs, out] = createMockReplayData().players;
+      open({
+        players: [
+          mine,
+          { ...theirs, holeCard1: null, holeCard2: null, dealtIn: true },
+          { ...out, holeCard1: null, holeCard2: null, dealtIn: false },
+        ],
+      });
+      tick();
+
+      expect(cards()).toEqual(['hole-cards-visible', 'hole-cards-hidden', 'player-status-out']);
+      discardPeriodicTasks();
+    }));
+
+    it('should name everybody who took some of the pot', fakeAsync(() => {
+      const [a, b, c] = createMockReplayData().players;
+      open({ players: [{ ...a, chipsWon: 900 }, b, { ...c, chipsWon: 800 }] });
+      tick();
+
+      expect(component.winners()).toEqual([{ name: 'Player1', amount: 900 }, { name: 'Player3', amount: 800 }]);
+      discardPeriodicTasks();
+    }));
+
+    it('should name the one winner kept of an older hand', fakeAsync(() => {
+      open({});
+      tick();
+
+      expect(component.winners()).toEqual([{ name: 'Player1', amount: 250 }]);
+      discardPeriodicTasks();
     }));
   });
 

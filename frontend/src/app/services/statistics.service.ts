@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, BehaviorSubject, of } from 'rxjs';
 import { map, catchError, tap } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
+import { ownErrors } from '../interceptors/own-errors';
 
 export interface PlayerStatistics {
   id?: string;
@@ -79,7 +80,7 @@ export class StatisticsService {
   }
 
   getPlayerStatsSummary(playerName: string): Observable<PlayerStatsSummary> {
-    return this.http.get<PlayerStatsSummary>(`${this.apiUrl}/player/${encodeURIComponent(playerName)}/summary`);
+    return this.http.get<PlayerStatsSummary>(`${this.apiUrl}/player/${encodeURIComponent(playerName)}/summary`, ownErrors());
   }
 
   searchPlayers(query: string): Observable<PlayerStatistics[]> {

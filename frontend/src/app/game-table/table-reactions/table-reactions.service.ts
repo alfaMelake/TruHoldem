@@ -4,6 +4,7 @@ import { Subject, Subscription } from 'rxjs';
 import { StompSubscription } from '@stomp/stompjs';
 
 import { environment } from '../../../environments/environment';
+import { ownErrors } from '../../interceptors/own-errors';
 import { GameSettingsService } from '../../services/game-settings.service';
 import { WebSocketService } from '../../services/websocket.service';
 import { TableChatService } from '../table-chat/table-chat.service';
@@ -222,7 +223,7 @@ export class TableReactionsService implements OnDestroy {
     if (!tableId) return;
     const clientId = newClientId();
     this.sentByMe.add(clientId);
-    this.http.post<TableReactionDto>(this.url(tableId), { kind, item, targetPlayerId, clientId }).subscribe({
+    this.http.post<TableReactionDto>(this.url(tableId), { kind, item, targetPlayerId, clientId }, ownErrors()).subscribe({
       error: (err: HttpErrorResponse) => {
         this.sentByMe.delete(clientId);
         this.tell(err.status === 429

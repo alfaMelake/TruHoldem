@@ -1,6 +1,8 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 
+import { describeHttpError } from '../shared/http-error';
+
 export interface AppError {
   id: string;
   type: 'error' | 'warning' | 'info' | 'success';
@@ -41,27 +43,9 @@ export class ErrorHandlerService {
   }
 
   // Handle HTTP errors
-  handleHttpError(error: { error?: { message?: string; details?: string } | string; message?: string; status?: number }): void {
-    let message = 'An unexpected error occurred';
-    let details = '';
-
-    if (error.error) {
-      if (typeof error.error === 'string') {
-        message = error.error;
-      } else if (error.error.message) {
-        message = error.error.message;
-        details = error.error.details || '';
-      }
-    } else if (error.message) {
-      message = error.message;
-    }
-
-    // Add status code info if available
-    if (error.status) {
-      details = `HTTP ${error.status}: ${details}`.trim();
-    }
-
-    this.addError(message, details);
+  handleHttpError(error: { error?: { message?: string; details?: string } | string | null; message?: string; status?: number }): void {
+    const details = typeof error.error === 'object' ? error.error?.details : undefined;
+    this.addError(describeHttpError(error), details || undefined);
   }
 
   // Handle validation errors
@@ -114,12 +98,29 @@ export class ErrorHandlerService {
     }
   }
 
+  /** The same thing said already, and still on screen. */
+  private findShown(type: AppError['type'], message: string, details?: string): AppError | undefined {
+    return this.errorsSubject.value.find(
+      shown => shown.type === type && shown.message === message && shown.details === details
+    );
+  }
+
   private addNotification(
     type: AppError['type'], 
     message: string, 
     details?: string, 
     dismissible = true
   ): void {
+    // Said again, it is brought up to date rather than stacked up: a page asking every few
+    // seconds would otherwise cover itself with one message.
+    const shown = this.findShown(type, message, details);
+    if (shown) {
+      this.errorsSubject.next(
+        this.errorsSubject.value.map(error => (error === shown ? { ...shown, timestamp: new Date() } : error))
+      );
+      return;
+    }
+
     const error: AppError = {
       id: this.generateId(),
       type,

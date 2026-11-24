@@ -1,5 +1,5 @@
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, Subject, of } from 'rxjs';
 
 import { AuthService } from './auth.service';
 import { GameUpdateMessage, WebSocketService } from './websocket.service';
@@ -86,6 +86,8 @@ describe('WebSocketService', () => {
       isAuthenticated$: isAuthenticatedSubject.asObservable(),
       getToken: jest.fn().mockReturnValue('test-token'),
       isAuthenticated: jest.fn().mockReturnValue(true),
+      tokenExpired: jest.fn().mockReturnValue(false),
+      refreshToken: jest.fn().mockReturnValue(of(null)),
     };
 
     TestBed.configureTestingModule({
@@ -148,6 +150,64 @@ describe('WebSocketService', () => {
       expect(FakeStompClient.latest).toBeNull();
       expect(service.isConnected()).toBe(false);
     });
+
+    it('should renew a sign-in that has run out before connecting with it', () => {
+      const auth = TestBed.inject(AuthService);
+      const renewed = new Subject<void>();
+      (auth.tokenExpired as jest.Mock).mockReturnValue(true);
+      (auth.refreshToken as jest.Mock).mockReturnValue(renewed);
+
+      service.connect();
+      expect(FakeStompClient.latest).toBeNull();
+
+      (auth.tokenExpired as jest.Mock).mockReturnValue(false);
+      (auth.getToken as jest.Mock).mockReturnValue('new-token');
+      renewed.next();
+      expect((FakeStompClient.latest as FakeStompClient).config['connectHeaders'] as unknown)
+        .toEqual({ Authorization: 'Bearer new-token' });
+    });
+
+    it('should go on trying to reconnect, however long it takes', fakeAsync(() => {
+      const first = connect();
+      first.connected = false;
+      first.config['onWebSocketClose']();
+
+      // Each attempt fails as soon as it is made.
+      for (let attempt = 0; attempt < 15; attempt++) {
+        const before = FakeStompClient.latest;
+        tick(40_000);
+        expect(FakeStompClient.latest).not.toBe(before);
+        (FakeStompClient.latest as FakeStompClient).config['onWebSocketClose']();
+      }
+
+      tick(40_000);
+      (FakeStompClient.latest as FakeStompClient).simulateConnect();
+      expect(service.isConnected()).toBe(true);
+      service.disconnect();
+    }));
+
+    it('should try at once when the network, or the player, comes back', fakeAsync(() => {
+      const drop = (client: FakeStompClient) => {
+        client.connected = false;
+        client.config['onWebSocketClose']();
+      };
+      const first = connect();
+      drop(first);
+      window.dispatchEvent(new Event('online'));
+      const second = FakeStompClient.latest as FakeStompClient;
+      expect(second).not.toBe(first);
+
+      drop(second);
+      document.dispatchEvent(new Event('visibilitychange'));
+      const third = FakeStompClient.latest as FakeStompClient;
+      expect(third).not.toBe(second);
+
+      // Connected, there is nothing to hurry.
+      third.simulateConnect();
+      window.dispatchEvent(new Event('online'));
+      expect(FakeStompClient.latest).toBe(third);
+      service.disconnect();
+    }));
 
     it('should disconnect properly', () => {
       const client = connect();

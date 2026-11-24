@@ -211,6 +211,12 @@ export class WebSocketService {
         this.disconnect();
       }
     });
+
+    // The network is back, or the player is: either is a reason not to wait.
+    window.addEventListener('online', () => this.reconnectNow());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.reconnectNow();
+    });
   }
 
   
@@ -249,6 +255,20 @@ export class WebSocketService {
     }
 
     this.connectionState.set(ConnectionState.CONNECTING);
+
+    // The server takes a connection with a sign-in that has run out for nobody's: the
+    // table's feed would arrive, and the player's own cards never would.
+    if (this.authService.tokenExpired()) {
+      this.authService.refreshToken().subscribe({
+        next: () => {
+          this.connectionState.set(ConnectionState.DISCONNECTED);
+          this.connect();
+        },
+        error: (error: unknown) => this.handleConnectionError(error),
+      });
+      return;
+    }
+
     console.log(`[WebSocket] Connecting to ${this.WEBSOCKET_URL}`);
 
     // A failed connection is retried with a new client, and the old one does not go
@@ -395,18 +415,16 @@ export class WebSocketService {
   
 
   private scheduleReconnect(): void {
-    if (this.reconnectAttempts >= RECONNECT_CONFIG.MAX_ATTEMPTS) {
-      console.error('[WebSocket] Max reconnection attempts reached');
-      this.connectionState.set(ConnectionState.ERROR);
-      this.errorSubject.next('Connection lost. Maximum reconnection attempts reached.');
-      return;
+    // Never given up on while somebody is signed in: a table left open through a long
+    // outage would otherwise stay deaf until it was reloaded, with turns going by unseen.
+    this.reconnectAttempts++;
+    this.reconnectAttemptsRemaining.set(Math.max(0, RECONNECT_CONFIG.MAX_ATTEMPTS - this.reconnectAttempts));
+    if (this.reconnectAttempts === RECONNECT_CONFIG.MAX_ATTEMPTS) {
+      this.errorSubject.next('Connection lost. Still trying to reconnect.');
     }
 
-    this.reconnectAttempts++;
-    this.reconnectAttemptsRemaining.set(RECONNECT_CONFIG.MAX_ATTEMPTS - this.reconnectAttempts);
-
     const delay = this.calculateBackoffDelay();
-    console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${RECONNECT_CONFIG.MAX_ATTEMPTS})`);
+    console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
 
     this.cancelReconnectTimer();
     this.reconnectTimer = setTimeout(() => {
@@ -427,6 +445,13 @@ export class WebSocketService {
     const jitter = cappedDelay * RECONNECT_CONFIG.JITTER_FACTOR * (Math.random() * 2 - 1);
     
     return Math.round(cappedDelay + jitter);
+  }
+
+  /** Tries at once, rather than when the next attempt is due. */
+  private reconnectNow(): void {
+    if (this.connectionState() !== ConnectionState.RECONNECTING || !this.reconnectTimer) return;
+    this.cancelReconnectTimer();
+    this.connect();
   }
 
   private cancelReconnectTimer(): void {

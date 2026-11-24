@@ -14,7 +14,7 @@ import { environment } from '../../environments/environment';
 describe('HandHistoryService', () => {
   let service: HandHistoryService;
   let httpMock: HttpTestingController;
-  const apiUrl = environment.apiUrl + '/history';
+  const apiUrl = environment.apiUrl + '/v1/history';
 
   const mockHandHistory: HandHistory = {
     id: 'history-123',
@@ -480,6 +480,92 @@ describe('HandHistoryService', () => {
 
       const req = httpMock.expectOne(`${apiUrl}/history-123/replay`);
       req.flush(mockReplayData);
+    });
+
+    /** Heads-up: a blind each, an all-in for more than the other has, and the board run out. */
+    const allIn: ReplayData = {
+      ...mockReplayData,
+      players: [
+        { id: 'a', name: 'Alice', startingChips: 2000, seatPosition: 0, holeCard1: 'ACE of HEARTS', holeCard2: 'ACE of CLUBS', dealtIn: true, chipsWon: 0 },
+        { id: 'b', name: 'Bob', startingChips: 500, seatPosition: 1, holeCard1: 'TWO of HEARTS', holeCard2: 'TWO of CLUBS', dealtIn: true, chipsWon: 1010 },
+        { id: 'c', name: 'Carol', startingChips: 900, seatPosition: 2, holeCard1: null, holeCard2: null, dealtIn: false, chipsWon: 0 },
+      ],
+      actions: [
+        { playerName: 'Bob', action: 'ANTE', amount: 10, phase: 'PRE_FLOP', total: 0 },
+        { playerName: 'Alice', action: 'BLIND', amount: 10, phase: 'PRE_FLOP', total: 10 },
+        { playerName: 'Bob', action: 'BLIND', amount: 20, phase: 'PRE_FLOP', total: 20 },
+        { playerName: 'Alice', action: 'ALL_IN', amount: 1990, phase: 'PRE_FLOP', total: 2000 },
+        { playerName: 'Bob', action: 'ALL_IN', amount: 470, phase: 'PRE_FLOP', total: 490 },
+        { playerName: 'Alice', action: 'UNCALLED', amount: 1510, phase: 'PRE_FLOP', total: 2000 },
+      ],
+      board: ['TEN of HEARTS', 'JACK of CLUBS', 'TWO of DIAMONDS', 'FOUR of SPADES', 'NINE of CLUBS'],
+      finalPot: 990,
+    };
+
+    /** The hand, and the state of it after each thing that happened. */
+    const states = (replay: ReplayData) => {
+      service.getReplayData('h').subscribe();
+      httpMock.expectOne(`${apiUrl}/h/replay`).flush(replay);
+      return [0, ...replay.actions.map((_, i) => i + 1)].map(i => {
+        service.goToAction(i);
+        return service.getCurrentReplayState()!;
+      });
+    };
+
+    it('should follow the chips: blinds, antes, bets and what nobody called', () => {
+      const all = states(allIn);
+
+      expect(all.map(s => s.pot)).toEqual([0, 10, 20, 40, 2030, 2500, 990]);
+      const chips = (name: string) => all.map(s => s.players.find(p => p.name === name)!.chips);
+      expect(chips('Alice')).toEqual([2000, 2000, 1990, 1990, 0, 0, 1510]);
+      // Bob ends with the pot.
+      expect(chips('Bob')).toEqual([500, 490, 490, 470, 470, 0, 1010]);
+    });
+
+    it('should show the rest of the board at the end, when nobody was left to act', () => {
+      const all = states(allIn);
+
+      expect(all[5].board).toEqual([]);
+      expect(all[6].board).toHaveLength(5);
+      expect(all[6].phase).toBe('RIVER');
+    });
+
+    it('should have a seat that was not dealt in out of the hand from the start', () => {
+      expect(states(allIn)[0].players.map(p => p.folded)).toEqual([false, false, true]);
+    });
+
+    it('should bring the board out a street at a time', () => {
+      const act = (phase: string) => ({ playerName: 'Alice', action: 'CHECK', amount: 0, phase });
+      const all = states({ ...allIn, actions: ['PRE_FLOP', 'FLOP', 'TURN', 'RIVER', 'RIVER'].map(act) });
+
+      expect(all.map(s => s.board.length)).toEqual([0, 0, 3, 4, 5, 5]);
+    });
+
+    it('should put every action into words', () => {
+      expect(allIn.actions.map(a => service.formatAction(a))).toEqual([
+        'Bob antes $10',
+        'Alice posts a blind of $10',
+        'Bob posts a blind of $20',
+        'Alice is all in for $2000',
+        'Bob is all in for $490',
+        '$1510 nobody called goes back to Alice',
+      ]);
+      expect(service.formatAction({ playerName: 'Bob', action: 'RAISE', amount: 90, phase: 'FLOP', total: 150 }))
+        .toBe('Bob raises to $150');
+    });
+  });
+
+  describe('The player\'s own hands', () => {
+    it('should be asked for as theirs', () => {
+      service.getOwnHands().subscribe(hands => expect(hands).toEqual([]));
+      httpMock.expectOne(`${apiUrl}/mine`).flush([]);
+    });
+
+    it('should not be passed off as none when they cannot be had', () => {
+      const failed = jest.fn();
+      service.getOwnHands().subscribe({ error: failed });
+      httpMock.expectOne(`${apiUrl}/mine`).flush(null, { status: 500, statusText: 'Server Error' });
+      expect(failed).toHaveBeenCalled();
     });
   });
 });

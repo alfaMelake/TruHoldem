@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { ownErrors } from '../interceptors/own-errors';
 import { Game } from '../model/game';
 
 /** Lobby-sized view of a table, mirroring the backend TableSummary DTO. */
@@ -78,12 +79,12 @@ export class TableService {
   private readonly API_URL = `${environment.apiUrl}/v1/poker/tables`;
 
   listTables(): Observable<TableSummary[]> {
-    return this.http.get<TableSummary[]>(this.API_URL);
+    return this.http.get<TableSummary[]>(this.API_URL, ownErrors());
   }
 
   /** The tables the signed-in player holds a seat at. Watching a table is not a seat. */
   myTables(): Observable<MyTable[]> {
-    return this.http.get<MyTable[]>(`${this.API_URL}/mine`);
+    return this.http.get<MyTable[]>(`${this.API_URL}/mine`, ownErrors());
   }
 
   /**
@@ -93,7 +94,7 @@ export class TableService {
    */
   quickJoin(nearTableId: string | null): Observable<TableSummary | null> {
     const params: Record<string, string> = nearTableId ? { near: nearTableId } : {};
-    return this.http.get<TableSummary | null>(`${this.API_URL}/quick-join`, { params });
+    return this.http.get<TableSummary | null>(`${this.API_URL}/quick-join`, { params, ...ownErrors() });
   }
 
   createTable(request: CreateTableRequest): Observable<TableSummary> {
@@ -116,11 +117,11 @@ export class TableService {
    * sees it, hole cards and all.
    */
   joinTable(tableId: string, request: JoinTableRequest): Observable<Game> {
-    return this.http.post<Game>(`${this.API_URL}/${tableId}/join`, request);
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/join`, request, ownErrors());
   }
 
   leaveTable(tableId: string, playerId: string): Observable<unknown> {
-    return this.http.post(`${this.API_URL}/${tableId}/leave/${playerId}`, {});
+    return this.http.post(`${this.API_URL}/${tableId}/leave/${playerId}`, {}, ownErrors());
   }
 
   /**
@@ -131,13 +132,13 @@ export class TableService {
    * to somebody who closed the tab.
    */
   heartbeat(tableId: string): Observable<unknown> {
-    return this.http.post(`${this.API_URL}/${tableId}/heartbeat`, {});
+    return this.http.post(`${this.API_URL}/${tableId}/heartbeat`, {}, ownErrors());
   }
 
   /** Deals the first hand. Requires at least two seated players. */
   /** Buys a busted seat back in. The server holds it for five minutes, then gives it up. */
   refill(tableId: string, playerId: string, amount: number): Observable<Game> {
-    return this.http.post<Game>(`${this.API_URL}/${tableId}/refill/${playerId}`, { amount });
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/refill/${playerId}`, { amount }, ownErrors());
   }
 
   /**
@@ -145,17 +146,17 @@ export class TableService {
    * the player is in, the chips join the stack when it ends.
    */
   topUp(tableId: string, playerId: string, amount: number): Observable<Game> {
-    return this.http.post<Game>(`${this.API_URL}/${tableId}/top-up/${playerId}`, { amount });
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/top-up/${playerId}`, { amount }, ownErrors());
   }
 
   /** Sits out from the next hand (`away`), or comes back. */
   sitOut(tableId: string, playerId: string, away: boolean): Observable<Game> {
-    return this.http.post<Game>(`${this.API_URL}/${tableId}/sit-out/${playerId}`, { away });
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/sit-out/${playerId}`, { away }, ownErrors());
   }
 
   /** Shows hole cards after the hand: bit 1 the first card, bit 2 the second. */
   showCards(tableId: string, playerId: string, cards: number): Observable<Game> {
-    return this.http.post<Game>(`${this.API_URL}/${tableId}/show/${playerId}`, { cards });
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/show/${playerId}`, { cards }, ownErrors());
   }
 
   startHand(tableId: string): Observable<unknown> {

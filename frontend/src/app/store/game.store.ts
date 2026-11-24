@@ -11,6 +11,8 @@ import {
   map
 } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
+import { ownErrors } from '../interceptors/own-errors';
+import { describeHttpError } from '../shared/http-error';
 import { Game } from '../model/game';
 import { Player } from '../model/player';
 import { Card } from '../model/card';
@@ -692,7 +694,7 @@ export class GameStore extends ComponentStore<GameStoreState> {
       }),
       switchMap(tableId => {
         const sentAt = Date.now();
-        return this.http.get<Game>(`${environment.apiUrl}/v1/poker/tables/${tableId}`).pipe(
+        return this.http.get<Game>(`${environment.apiUrl}/v1/poker/tables/${tableId}`, ownErrors()).pipe(
           tapResponse(
             game => this.applyRead(game, sentAt),
             (error: HttpErrorResponse) => this.handleError(error)
@@ -726,7 +728,8 @@ export class GameStore extends ComponentStore<GameStoreState> {
         if (tableId) {
           return this.http.post<Game>(
             `${environment.apiUrl}/v1/poker/game/${tableId}/player/${playerId}/action`,
-            { playerId, action, amount: amount ?? 0 }
+            { playerId, action, amount: amount ?? 0 },
+            ownErrors()
           ).pipe(
             tap(record),
             // Re-read through the table endpoint: the action's response is a view built
@@ -734,7 +737,7 @@ export class GameStore extends ComponentStore<GameStoreState> {
             // how a table's state arrives.
             switchMap(() => {
               const sentAt = Date.now();
-              return this.http.get<Game>(`${environment.apiUrl}/v1/poker/tables/${tableId}`)
+              return this.http.get<Game>(`${environment.apiUrl}/v1/poker/tables/${tableId}`, ownErrors())
                 .pipe(map(game => ({ game, sentAt })));
             }),
             tapResponse(
@@ -808,9 +811,7 @@ export class GameStore extends ComponentStore<GameStoreState> {
 
   
   private handleError(error: HttpErrorResponse): void {
-    const errorMessage = error.error instanceof ErrorEvent
-      ? `Error: ${error.error.message}`
-      : error.error?.message || `Error Code: ${error.status}, Message: ${error.message}`;
+    const errorMessage = describeHttpError(error);
 
     this.setError(errorMessage);
     this.logDebug('API Error', { error, errorMessage });

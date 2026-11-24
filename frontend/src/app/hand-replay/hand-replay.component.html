@@ -88,8 +88,9 @@
           </div>
 
           
-          <div class="hole-cards" 
-               *ngIf="showCards() || replayState.isComplete" 
+          <!-- The viewer's own, and any the table was shown. The rest stay face down. -->
+          <div class="hole-cards"
+               *ngIf="player.dealtIn && player.holeCard1 && (showCards() || replayState.isComplete)"
                data-cy="hole-cards-visible">
             <span 
               class="card" 
@@ -104,8 +105,8 @@
               {{ formatCard(player.holeCard2).symbol }}
             </span>
           </div>
-          <div class="hole-cards hidden" 
-               *ngIf="!showCards() && !replayState.isComplete" 
+          <div class="hole-cards hidden"
+               *ngIf="player.dealtIn && (!player.holeCard1 || (!showCards() && !replayState.isComplete))"
                data-cy="hole-cards-hidden">
             <span class="card card-back">🂠</span>
             <span class="card card-back">🂠</span>
@@ -120,8 +121,11 @@
           </div>
 
           
-          <div class="player-status" *ngIf="player.folded" data-cy="player-status-folded">
+          <div class="player-status" *ngIf="player.folded && player.dealtIn" data-cy="player-status-folded">
             FOLDED
+          </div>
+          <div class="player-status" *ngIf="!player.dealtIn" data-cy="player-status-out">
+            SITTING OUT
           </div>
         </div>
       </div>
@@ -143,8 +147,8 @@
            *ngIf="replayState.isComplete" 
            [@winner]
            data-cy="winner-display">
-        <div class="winner-text" data-cy="winner-text">
-          {{ replay.winnerName }} wins ${{ replay.finalPot }}
+        <div class="winner-text" data-cy="winner-text" *ngFor="let winner of winners()">
+          {{ winner.name }} wins ${{ winner.amount }}
         </div>
         <div class="winning-hand" data-cy="winning-hand-display">
           {{ replay.winningHand }}
@@ -152,27 +156,6 @@
       </div>
     </div>
 
-    
-    <div class="analysis-overlay" 
-         *ngIf="showAnalysisOverlay()"
-         [@analysisOverlay]
-         data-cy="analysis-overlay">
-      
-      
-      <app-equity-display 
-        *ngIf="currentEquity()"
-        [equityData]="currentEquity()"
-        [isCompact]="false"
-        data-cy="equity-display-component">
-      </app-equity-display>
-
-      
-      <app-action-analysis 
-        *ngIf="currentActionAnalysis()"
-        [analysisData]="currentActionAnalysis()"
-        data-cy="action-analysis-component">
-      </app-action-analysis>
-    </div>
   </div>
 
   
@@ -253,7 +236,7 @@
               data-cy="next-btn" 
               type="button"
               aria-label="Step forward">
-        <app-icon name="chevron" [size]="16" />
+        <app-icon name="chevron-right" [size]="16" />
       </button>
       <button class="btn btn-sm" 
               (click)="goToEnd()" 
@@ -299,14 +282,6 @@
                (change)="toggleCards()"
                data-cy="show-cards-checkbox">
         <span class="toggle-label">Show Cards</span>
-      </label>
-
-      
-      <label class="toggle-option analysis-toggle" data-cy="analysis-toggle">
-        <input type="checkbox" 
-               [(ngModel)]="showAnalysis"
-               data-cy="analysis-checkbox">
-        <span class="toggle-label">Analysis</span>
       </label>
     </div>
   </div>

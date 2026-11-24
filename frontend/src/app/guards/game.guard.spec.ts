@@ -2,17 +2,36 @@ import { TestBed } from '@angular/core/testing';
 import { UrlTree, ActivatedRouteSnapshot, convertToParamMap } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
 import { gameGuard, replayGuard } from './game.guard';
+import { AuthService } from '../services/auth.service';
 import { OpenTablesService } from '../services/open-tables.service';
 
 /** Whether the player has tables open from before, for the guard to send them back to. */
 let savedTables = false;
+let signedIn = true;
 
 describe('Game Guards', () => {
   beforeEach(() => {
+    signedIn = true;
     TestBed.configureTestingModule({
       imports: [RouterTestingModule],
-      providers: [{ provide: OpenTablesService, useValue: { hasSaved: () => savedTables } }]
+      providers: [
+        { provide: OpenTablesService, useValue: { hasSaved: () => savedTables } },
+        { provide: AuthService, useValue: { isAuthenticated: () => signedIn } },
+      ]
     });
+  });
+
+  it('should send anybody not signed in to sign in, whatever they came for', () => {
+    signedIn = false;
+    const game = { queryParamMap: convertToParamMap({ tableId: 't1' }) } as ActivatedRouteSnapshot;
+    const replay = { paramMap: convertToParamMap({ handId: 'h1' }) } as ActivatedRouteSnapshot;
+
+    for (const result of [
+      TestBed.runInInjectionContext(() => gameGuard(game, {} as never)),
+      TestBed.runInInjectionContext(() => replayGuard(replay, {} as never)),
+    ]) {
+      expect((result as UrlTree).toString()).toBe('/auth/login');
+    }
   });
 
   describe('gameGuard', () => {

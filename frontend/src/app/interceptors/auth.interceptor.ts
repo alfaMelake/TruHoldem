@@ -1,185 +1,95 @@
+import { HttpErrorResponse, HttpHandlerFn, HttpEvent, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { HttpInterceptorFn, HttpRequest, HttpHandlerFn, HttpEvent, HttpErrorResponse } from '@angular/common/http';
-import { Observable, throwError, BehaviorSubject } from 'rxjs';
-import { catchError, filter, take, switchMap } from 'rxjs/operators';
+import { Observable, throwError } from 'rxjs';
+import { catchError, switchMap } from 'rxjs/operators';
+
 import { AuthService } from '../services/auth.service';
 import { ErrorHandlerService } from '../services/error-handler.service';
+import { OWN_ERRORS } from './own-errors';
 
-
-let isRefreshing = false;
-const refreshTokenSubject = new BehaviorSubject<string | null>(null);
-
-
+/**
+ * Sends the sign-in with every request, renews it when it has run out, and reports the
+ * failures nobody else will.
+ *
+ * <p>A request refused for want of a valid sign-in is sent once more when that has been
+ * renewed. When it cannot be, the session is over and {@link AuthService} says so; the
+ * request fails with the refusal it first met. The sign-in addresses themselves are left
+ * out of this: renewing a sign-in in order to sign out would go round for ever.
+ */
 export const authInterceptor: HttpInterceptorFn = (
   request: HttpRequest<unknown>,
   next: HttpHandlerFn
 ): Observable<HttpEvent<unknown>> => {
-  const authService = inject(AuthService);
-  const errorHandler = inject(ErrorHandlerService);
+  const auth = inject(AuthService);
+  const errors = inject(ErrorHandlerService);
 
-  
-  const authRequest = addAuthHeader(request, authService);
+  const send = () => next(withToken(request, auth));
+  const renewable = !request.url.includes('/auth/');
 
-  return next(authRequest).pipe(
+  return send().pipe(
+    catchError((error: HttpErrorResponse) =>
+      error.status === 401 && renewable && auth.getToken()
+        ? auth.refreshToken().pipe(catchError(() => throwError(() => error)), switchMap(send))
+        : throwError(() => error)
+    ),
     catchError((error: HttpErrorResponse) => {
-      
-      if (error.status === 401 && !authRequest.url.includes('/auth/login')) {
-        return handle401Error(authRequest, next, authService);
+      if (!request.context.get(OWN_ERRORS)) {
+        report(error, errors);
       }
-
-      
-      handleHttpError(error, errorHandler);
       return throwError(() => error);
     })
   );
 };
 
-function addAuthHeader(request: HttpRequest<unknown>, authService: AuthService): HttpRequest<unknown> {
-  const token = authService.getToken();
+function withToken(request: HttpRequest<unknown>, auth: AuthService): HttpRequest<unknown> {
+  const token = auth.getToken();
+  return token && !request.headers.has('Authorization')
+    ? request.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
+    : request;
+}
 
-  if (token && !request.headers.has('Authorization')) {
-    return request.clone({
-      setHeaders: {
-        Authorization: `Bearer ${token}`
+function report(error: HttpErrorResponse, errors: ErrorHandlerService): void {
+  switch (error.status) {
+    case 401:
+      // Nobody is signed in: the page says so, or the session has just been said to be over.
+      break;
+    case 400:
+      reportBadRequest(error, errors);
+      break;
+    case 403:
+      errors.addError('Access Denied', 'You do not have permission to access this resource');
+      break;
+    case 404:
+      errors.addError('Not Found', 'The requested resource was not found');
+      break;
+    case 409:
+      errors.addError('Conflict', 'The request conflicts with current state of the resource');
+      break;
+    case 422:
+      if (error.error?.validationErrors) {
+        errors.handleValidationErrors(error.error.validationErrors);
+      } else {
+        errors.addError('Validation Error', 'Please check your input and try again');
       }
-    });
-  }
-
-  return request;
-}
-
-function handle401Error(
-  request: HttpRequest<unknown>,
-  next: HttpHandlerFn,
-  authService: AuthService
-): Observable<HttpEvent<unknown>> {
-  if (!isRefreshing) {
-    isRefreshing = true;
-    refreshTokenSubject.next(null);
-
-    return authService.refreshToken().pipe(
-      switchMap((response: { accessToken: string }) => {
-        isRefreshing = false;
-        refreshTokenSubject.next(response.accessToken);
-
-        
-        const retryRequest = addAuthHeader(request, authService);
-        return next(retryRequest);
-      }),
-      catchError((refreshError) => {
-        isRefreshing = false;
-
-        
-        console.error('Token refresh failed, logging out user');
-        authService.logout().subscribe({
-          error: () => {
-            
-            
-            console.log('Forcing logout due to refresh failure');
-          }
-        });
-
-        return throwError(() => refreshError);
-      })
-    );
-  }
-
-  
-  return refreshTokenSubject.pipe(
-    filter(token => token !== null),
-    take(1),
-    switchMap(() => {
-      const retryRequest = addAuthHeader(request, authService);
-      return next(retryRequest);
-    })
-  );
-}
-
-function handleHttpError(error: HttpErrorResponse, errorHandler: ErrorHandlerService): void {
-  
-  const silentEndpoints = ['/auth/refresh', '/auth/validate'];
-  const shouldShowError = !silentEndpoints.some(endpoint => error.url?.includes(endpoint));
-
-  if (shouldShowError) {
-    switch (error.status) {
-      case 400:
-        handleBadRequestError(error, errorHandler);
-        break;
-      case 401:
-        errorHandler.handleAuthError('You are not authorized to perform this action');
-        break;
-      case 403:
-        errorHandler.addError('Access Denied', 'You do not have permission to access this resource');
-        break;
-      case 404:
-        errorHandler.addError('Not Found', 'The requested resource was not found');
-        break;
-      case 409:
-        errorHandler.addError('Conflict', 'The request conflicts with current state of the resource');
-        break;
-      case 422:
-        handleValidationError(error, errorHandler);
-        break;
-      case 500:
-        errorHandler.addError('Server Error', 'An internal server error occurred. Please try again later.');
-        break;
-      case 503:
-        errorHandler.addError('Service Unavailable', 'The service is temporarily unavailable. Please try again later.');
-        break;
-      default:
-        if (error.status >= 400) {
-          errorHandler.handleHttpError(error);
-        }
-        break;
-    }
+      break;
+    case 500:
+      errors.addError('Server Error', 'An internal server error occurred. Please try again later.');
+      break;
+    case 503:
+      errors.addError('Service Unavailable', 'The service is temporarily unavailable. Please try again later.');
+      break;
+    default:
+      if (error.status === 0 || error.status >= 400) {
+        errors.handleHttpError(error);
+      }
+      break;
   }
 }
 
-function handleBadRequestError(error: HttpErrorResponse, errorHandler: ErrorHandlerService): void {
-  if (error.error && typeof error.error === 'object') {
-    
-    if (error.error.errors) {
-      errorHandler.handleValidationErrors(error.error.errors);
-    } else if (error.error.message) {
-      errorHandler.addError('Bad Request', error.error.message);
-    } else {
-      errorHandler.addError('Bad Request', 'The request was invalid');
-    }
+function reportBadRequest(error: HttpErrorResponse, errors: ErrorHandlerService): void {
+  if (error.error?.errors) {
+    errors.handleValidationErrors(error.error.errors);
   } else {
-    errorHandler.addError('Bad Request', 'The request was invalid');
+    errors.addError('Bad Request', error.error?.message || 'The request was invalid');
   }
 }
-
-function handleValidationError(error: HttpErrorResponse, errorHandler: ErrorHandlerService): void {
-  if (error.error && error.error.validationErrors) {
-    errorHandler.handleValidationErrors(error.error.validationErrors);
-  } else {
-    errorHandler.addError('Validation Error', 'Please check your input and try again');
-  }
-}
-
-
-
-import { Injectable } from '@angular/core';
-import { HttpInterceptor, HttpHandler } from '@angular/common/http';
-
-@Injectable()
-export class AuthInterceptorLegacy implements HttpInterceptor {
-  private authService = inject(AuthService);
-  private errorHandler = inject(ErrorHandlerService);
-
-  intercept(request: HttpRequest<unknown>, next: HttpHandler): Observable<HttpEvent<unknown>> {
-    const authRequest = addAuthHeader(request, this.authService);
-
-    return next.handle(authRequest).pipe(
-      catchError((error: HttpErrorResponse) => {
-        if (error.status === 401 && !authRequest.url.includes('/auth/login')) {
-          return handle401Error(authRequest, (req) => next.handle(req), this.authService);
-        }
-        handleHttpError(error, this.errorHandler);
-        return throwError(() => error);
-      })
-    );
-  }
-}
-
