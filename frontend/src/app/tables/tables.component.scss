@@ -289,6 +289,9 @@
 // One card a table. Wherever there is width for it everything on a card is in one line, a
 // table under another, the buy-in at the end; a phone's card, below, has it on three.
 .table-list {
+  // A card and all that is on it, text and padding alike, a size up from the page round it.
+  --card-u: calc(var(--u) * 1.13);
+
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
@@ -299,6 +302,8 @@
 
 .table-card,
 .skeleton-card {
+  --u: var(--card-u);
+
   box-sizing: border-box;
   min-width: 0;
   min-height: calc(50 * var(--u));
