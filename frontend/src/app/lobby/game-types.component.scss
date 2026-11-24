@@ -1,4 +1,5 @@
-// The kinds of game, on a phone: a box each, in its game's colour.
+// The kinds of game, on a phone: a box each, on the page's own navy with the theme's blue
+// for its mark, and what is going on there along its foot.
 
 :host {
   display: block;
@@ -13,9 +14,10 @@
 .games-heading {
   margin: 0 var(--space-1) var(--space-3);
   color: var(--text-secondary);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
-  letter-spacing: 0;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .games-list {
@@ -26,40 +28,33 @@
 }
 
 .game-box {
-  --game: var(--game-nlh);
-
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  min-height: 148px;
+  display: grid;
+  grid-template-areas:
+    'mark words go'
+    'facts facts facts';
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto;
+  column-gap: var(--space-4);
+  align-items: center;
   overflow: hidden;
-  background:
-    radial-gradient(70% 120% at 100% 50%, color-mix(in srgb, var(--game) 42%, transparent), transparent),
-    linear-gradient(160deg, var(--table-card), var(--bg-surface));
-  border: 1px solid var(--border-muted);
+  background: linear-gradient(180deg, #162332, var(--table-card));
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-sm);
   color: var(--text-primary);
   text-decoration: none;
   transition:
-    transform var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out);
 
-  // Its game's colour, down its leading edge.
-  &::before {
-    content: '';
-    position: absolute;
-    inset: -1px auto -1px -1px;
-    width: 5px;
-    background: var(--game);
-  }
-
-  &.is-tournaments {
-    --game: var(--game-tournament);
+  @media (hover: hover) {
+    &:hover {
+      border-color: var(--border-accent);
+    }
   }
 
   &:active {
-    transform: scale(0.985);
+    border-color: var(--border-accent);
   }
 
   &:focus-visible {
@@ -68,88 +63,76 @@
   }
 }
 
+.game-mark {
+  grid-area: mark;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: var(--space-4) 0 var(--space-4) var(--space-4);
+  background: var(--accent);
+  border-radius: var(--radius-lg);
+  color: var(--accent-ink);
+}
+
 .game-words {
-  position: relative;
+  grid-area: words;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: var(--space-2);
+  gap: 5px;
   min-width: 0;
-  padding: var(--space-4) 0 var(--space-4) var(--space-5);
-  // What is left of the picture at the other end.
-  max-width: calc(100% - 118px);
+  padding: var(--space-4) 0;
 }
 
 .game-name {
-  font-family: var(--font-condensed);
-  font-size: 27px;
-  line-height: 1;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+  line-height: 1.15;
 }
 
 .game-about {
-  color: #b7c0cf;
+  color: var(--text-secondary);
   font-size: var(--text-sm);
   line-height: 1.35;
 }
 
+.game-go {
+  grid-area: go;
+  margin-right: var(--space-4);
+  color: var(--accent);
+}
+
+// Kept while the figures are on their way, so the box does not grow when they come.
 .game-facts {
+  grid-area: facts;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  // Kept while the figures are on their way, so the words above do not jump.
-  min-height: 24px;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px var(--space-4);
+  background: rgb(0 0 0 / 16%);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .game-fact {
-  padding: 0 var(--space-2);
-  background: rgb(0 0 0 / 26%);
-  border-radius: var(--radius-pill);
-  color: var(--text-primary);
+  color: #93a2b5;
   font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  line-height: 24px;
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
   white-space: nowrap;
-}
 
-// The picture, at the far end and a little off it.
-.game-art {
-  position: absolute;
-  top: 50%;
-  right: 14px;
-  width: 96px;
-  height: 96px;
-  transform: translateY(-50%);
-
-  svg {
-    width: 100%;
-    height: 100%;
-    filter: drop-shadow(0 6px 10px rgb(0 0 0 / 45%));
-  }
-}
-
-.cup-handles {
-  fill: none;
-  stroke: #d9a52c;
-  stroke-width: 6;
-  stroke-linecap: round;
-}
-
-.cup-star {
-  fill: rgb(120 78 6 / 55%);
-}
-
-.game-card {
-  position: absolute;
-  top: 8px;
-  left: 14px;
-  width: 58px;
-  border-radius: 5px;
-  box-shadow: 0 6px 14px rgb(0 0 0 / 50%);
-  transform: rotate(-12deg);
-
-  + .game-card {
-    top: 12px;
-    left: 38px;
-    transform: rotate(10deg);
+  + .game-fact::before {
+    content: '';
+    display: inline-block;
+    width: 3px;
+    height: 3px;
+    margin: 0 var(--space-2);
+    background: currentcolor;
+    border-radius: 50%;
+    opacity: 0.6;
+    vertical-align: middle;
   }
 }

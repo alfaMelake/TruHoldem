@@ -1,133 +1,133 @@
 <div class="app-shell" [class.is-immersive]="isImmersive()" [class.has-footer]="showFooter()">
   <app-notification></app-notification>
 
-  <!-- The table brings its own bar, with the way out under its menu; the site
-       header would only take rows from the felt. -->
-  @if (!isImmersive()) {
-    <header class="app-header">
-      <a routerLink="/" class="brand" [attr.aria-label]="brand.name + ' home'">
-        <span class="brand-mark" aria-hidden="true">{{ brand.initials }}</span>
-        <span class="brand-name">{{ brand.name }}</span>
+  <header class="app-header">
+    <a routerLink="/" class="brand" [attr.aria-label]="brand.name + ' home'">
+      <app-brand-logo class="brand-logo" />
+    </a>
+
+    <nav class="nav" aria-label="Primary">
+      <a routerLink="/" routerLinkActive="is-active" [routerLinkActiveOptions]="{exact: true}" class="nav-item">
+        <app-icon name="play" [size]="16" />
+        <span>Play</span>
+      </a>
+      <a routerLink="/tables" routerLinkActive="is-active" class="nav-item" data-cy="nav-tables">
+        <app-icon name="cards" [size]="16" />
+        <span>Poker</span>
+      </a>
+      <a routerLink="/tournaments" routerLinkActive="is-active" class="nav-item">
+        <app-icon name="tournament" [size]="16" />
+        <span>Tournaments</span>
+      </a>
+      <a routerLink="/leaderboard" routerLinkActive="is-active" class="nav-item">
+        <app-icon name="trophy" [size]="16" />
+        <span>Leaderboard</span>
+      </a>
+    </nav>
+
+    <div class="header-actions">
+      <!-- The account's money. There is no wallet endpoint yet, so this reports
+           that rather than showing a figure that would be read as a balance. -->
+      <div class="wallet" [class.is-unavailable]="wallet.balanceUnavailable()"
+        [title]="wallet.balanceUnavailable() ? 'Account balance is not available yet' : 'Account balance'"
+        data-cy="header-balance">
+        <app-icon name="chip" [size]="15" />
+        <span class="wallet-amount numeric">
+          {{ wallet.balanceUnavailable() ? '—' : (wallet.balance() | number) }}
+        </span>
+      </div>
+
+      <button type="button" class="btn-icon" (click)="toggleSound()"
+        [class.is-active]="soundEnabled"
+        [attr.aria-pressed]="soundEnabled"
+        [attr.aria-label]="soundEnabled ? 'Mute sound' : 'Unmute sound'"
+        data-cy="sound-toggle">
+        <app-icon [name]="soundEnabled ? 'volume' : 'volume-off'" [size]="17" />
+      </button>
+
+      <a routerLink="/settings" routerLinkActive="is-active" class="btn-icon"
+        aria-label="Settings" data-cy="nav-settings">
+        <app-icon name="settings" [size]="17" />
       </a>
 
-      <nav class="nav" aria-label="Primary">
-        <a routerLink="/" routerLinkActive="is-active" [routerLinkActiveOptions]="{exact: true}" class="nav-item">
-          <app-icon name="play" [size]="16" />
-          <span>Play</span>
-        </a>
-        <a routerLink="/tables" routerLinkActive="is-active" class="nav-item" data-cy="nav-tables">
-          <app-icon name="cards" [size]="16" />
-          <span>Poker</span>
-        </a>
-        <a routerLink="/tournaments" routerLinkActive="is-active" class="nav-item">
-          <app-icon name="tournament" [size]="16" />
-          <span>Tournaments</span>
-        </a>
-        <a routerLink="/leaderboard" routerLinkActive="is-active" class="nav-item">
-          <app-icon name="trophy" [size]="16" />
-          <span>Leaderboard</span>
-        </a>
-      </nav>
+      @if (username(); as name) {
+        <div class="account">
+          <button type="button" class="account-trigger" (click)="toggleAccountMenu()"
+            [attr.aria-expanded]="accountMenuOpen()" aria-haspopup="menu"
+            [attr.aria-label]="'Account menu for ' + name" data-cy="account-menu-btn">
+            <span class="avatar" aria-hidden="true">{{ name.charAt(0).toUpperCase() }}</span>
+            <span class="account-name" data-cy="nav-username">{{ name }}</span>
+            <app-icon name="chevron" [size]="14" />
+          </button>
 
-      <div class="header-actions">
-        <!-- The account's money. There is no wallet endpoint yet, so this reports
-             that rather than showing a figure that would be read as a balance. -->
-        <div class="wallet" [class.is-unavailable]="wallet.balanceUnavailable()"
-          [title]="wallet.balanceUnavailable() ? 'Account balance is not available yet' : 'Account balance'"
-          data-cy="header-balance">
-          <app-icon name="chip" [size]="15" />
-          <span class="wallet-amount numeric">
-            {{ wallet.balanceUnavailable() ? '—' : (wallet.balance() | number) }}
-          </span>
+          @if (accountMenuOpen()) {
+            <div class="account-menu" role="menu">
+              <a routerLink="/my-tables" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()"
+                data-cy="account-my-tables">
+                <app-icon name="table" [size]="16" />
+                My tables
+              </a>
+              <a routerLink="/history" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()">
+                <app-icon name="history" [size]="16" />
+                Hand history
+              </a>
+              <a routerLink="/settings" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()">
+                <app-icon name="settings" [size]="16" />
+                Settings
+              </a>
+              <div class="account-menu-sep"></div>
+              <button type="button" role="menuitem" class="account-menu-item is-danger"
+                (click)="logout()" data-cy="logout-btn">
+                <app-icon name="logout" [size]="16" />
+                Log out
+              </button>
+            </div>
+          }
         </div>
+      } @else {
+        <a routerLink="/auth/login" class="btn-primary btn-sm" data-cy="login-link">Sign in</a>
+      }
 
-        <button type="button" class="btn-icon" (click)="toggleSound()"
-          [class.is-active]="soundEnabled"
-          [attr.aria-pressed]="soundEnabled"
-          [attr.aria-label]="soundEnabled ? 'Mute sound' : 'Unmute sound'"
-          data-cy="sound-toggle">
-          <app-icon [name]="soundEnabled ? 'volume' : 'volume-off'" [size]="17" />
-        </button>
+      <button type="button" class="btn-icon nav-toggle" (click)="toggleMobileNav()"
+        [attr.aria-expanded]="mobileNavOpen()" aria-label="Menu" aria-controls="mobile-nav">
+        <app-icon [name]="mobileNavOpen() ? 'close' : 'menu'" [size]="18" />
+      </button>
+    </div>
+  </header>
 
-        <a routerLink="/settings" routerLinkActive="is-active" class="btn-icon"
-          aria-label="Settings" data-cy="nav-settings">
-          <app-icon name="settings" [size]="17" />
-        </a>
-
-        @if (username(); as name) {
-          <div class="account">
-            <button type="button" class="account-trigger" (click)="toggleAccountMenu()"
-              [attr.aria-expanded]="accountMenuOpen()" aria-haspopup="menu"
-              [attr.aria-label]="'Account menu for ' + name" data-cy="account-menu-btn">
-              <span class="avatar" aria-hidden="true">{{ name.charAt(0).toUpperCase() }}</span>
-              <span class="account-name" data-cy="nav-username">{{ name }}</span>
-              <app-icon name="chevron" [size]="14" />
-            </button>
-
-            @if (accountMenuOpen()) {
-              <div class="account-menu" role="menu">
-                <a routerLink="/my-tables" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()"
-                  data-cy="account-my-tables">
-                  <app-icon name="table" [size]="16" />
-                  My tables
-                </a>
-                <a routerLink="/history" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()">
-                  <app-icon name="history" [size]="16" />
-                  Hand history
-                </a>
-                <a routerLink="/settings" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()">
-                  <app-icon name="settings" [size]="16" />
-                  Settings
-                </a>
-                <div class="account-menu-sep"></div>
-                <button type="button" role="menuitem" class="account-menu-item is-danger"
-                  (click)="logout()" data-cy="logout-btn">
-                  <app-icon name="logout" [size]="16" />
-                  Log out
-                </button>
-              </div>
-            }
-          </div>
-        } @else {
-          <a routerLink="/auth/login" class="btn-primary btn-sm" data-cy="login-link">Sign in</a>
-        }
-
-        <button type="button" class="btn-icon nav-toggle" (click)="toggleMobileNav()"
-          [attr.aria-expanded]="mobileNavOpen()" aria-label="Menu" aria-controls="mobile-nav">
-          <app-icon [name]="mobileNavOpen() ? 'close' : 'menu'" [size]="18" />
-        </button>
-      </div>
-    </header>
-
-    @if (mobileNavOpen()) {
-      <nav class="mobile-nav" id="mobile-nav" aria-label="Primary (mobile)">
-        <a routerLink="/" routerLinkActive="is-active" [routerLinkActiveOptions]="{exact: true}"
-          class="mobile-nav-item" (click)="closeMobileNav()">
-          <app-icon name="play" [size]="18" /> Play
-        </a>
-        <a routerLink="/lobby" [class.is-active]="inPokerRoom()" class="mobile-nav-item" (click)="closeMobileNav()"
-          data-cy="mobile-nav-poker">
-          <app-icon name="cards" [size]="18" /> Poker
-        </a>
-        <a routerLink="/tournaments" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
-          <app-icon name="tournament" [size]="18" /> Tournaments
-        </a>
-        <a routerLink="/leaderboard" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
-          <app-icon name="trophy" [size]="18" /> Leaderboard
-        </a>
-        <a routerLink="/history" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
-          <app-icon name="history" [size]="18" /> Hand history
-        </a>
-        <a routerLink="/settings" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
-          <app-icon name="settings" [size]="18" /> Settings
-        </a>
-      </nav>
-    }
+  @if (mobileNavOpen()) {
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Primary (mobile)">
+      <a routerLink="/" routerLinkActive="is-active" [routerLinkActiveOptions]="{exact: true}"
+        class="mobile-nav-item" (click)="closeMobileNav()">
+        <app-icon name="play" [size]="18" /> Play
+      </a>
+      <a routerLink="/lobby" [class.is-active]="inPokerRoom()" class="mobile-nav-item" (click)="closeMobileNav()"
+        data-cy="mobile-nav-poker">
+        <app-icon name="cards" [size]="18" /> Poker
+      </a>
+      <a routerLink="/tournaments" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
+        <app-icon name="tournament" [size]="18" /> Tournaments
+      </a>
+      <a routerLink="/leaderboard" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
+        <app-icon name="trophy" [size]="18" /> Leaderboard
+      </a>
+      <a routerLink="/history" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
+        <app-icon name="history" [size]="18" /> Hand history
+      </a>
+      <a routerLink="/settings" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
+        <app-icon name="settings" [size]="18" /> Settings
+      </a>
+    </nav>
   }
 
   <main class="app-main">
     <router-outlet></router-outlet>
   </main>
+
+  <!-- On the way to a table from somewhere else. The table's own page takes it from there. -->
+  @if (openingTable()) {
+    <app-loading-screen class="page-loading" animate.leave="is-leaving" />
+  }
 
   <!-- Phones only (the stylesheet keeps it there), and never at a table. Hand history and
        settings are placeholders for now: shown, but not yet anything to press. -->

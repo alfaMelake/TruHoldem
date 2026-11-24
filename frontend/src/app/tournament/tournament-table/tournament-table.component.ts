@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy, computed, signal } from '@angular/core';
+import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy, computed, signal, viewChild } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -6,6 +6,7 @@ import { interval, map } from 'rxjs';
 
 import { UiStateService } from '../../services/ui-state.service';
 import { IconComponent } from '../../shared/icon/icon.component';
+import { LoadingScreenComponent } from '../../shared/loading-screen/loading-screen.component';
 import { TournamentStore } from '../../store/tournament.store';
 import { BlindTimerComponent } from '../blind-timer/blind-timer.component';
 import { TournamentLeaderboardComponent } from '../tournament-leaderboard/tournament-leaderboard.component';
@@ -35,11 +36,15 @@ import {
 @Component({
   selector: 'app-tournament-table',
   standalone: true,
-  imports: [DecimalPipe, RouterLink, BlindTimerComponent, TournamentLeaderboardComponent, GameTableComponent, IconComponent],
+  imports: [DecimalPipe, RouterLink, BlindTimerComponent, TournamentLeaderboardComponent, GameTableComponent, IconComponent,
+    LoadingScreenComponent],
   providers: [TournamentStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.escape)': 'closePanel()' },
   template: `
+    @if (loading()) {
+      <app-loading-screen animate.leave="is-leaving" label="Opening the tournament table…" [reached]="0.55" />
+    }
     <div class="tournament-play" data-cy="tournament-table">
       <header class="tournament-bar">
         <div class="bar-left">
@@ -137,7 +142,7 @@ import {
           } @empty {
             <div class="no-table" data-cy="no-table">
               @if (!t()) {
-                <div class="spinner"></div>
+                <!-- Under the loading screen, unless it could not be loaded: the notice says so. -->
               } @else if (t()!.status === 'COMPLETED') {
                 <h2>Tournament over</h2>
                 <p>Won by <strong>{{ winnerName() }}</strong>.</p>
@@ -241,12 +246,11 @@ import {
     </div>
   `,
   styles: [`
-    :host { display: block; }
+    :host { position: relative; display: block; height: 100%; }
     .tournament-play {
       display: grid;
       grid-template-rows: auto auto minmax(0, 1fr);
-      height: 100vh;
-      height: 100dvh;
+      height: 100%;
     }
 
     .tournament-bar {
@@ -344,18 +348,19 @@ import {
     /* Easier to hit than it looks. */
     .round::after { content: ''; position: absolute; inset: -6px -4px; }
 
-    @media (width > 900px) {
+    @media (width > 900px) and (height > 500px) {
       .narrow-only { display: none; }
     }
 
-    @media (width <= 900px) {
+    @media (width <= 900px), (height <= 500px) {
       .wide-only,
       .stats .wide-only { display: none; }
 
       /* The room, up behind the bar as well as round the table. */
       .tournament-play {
         background:
-          radial-gradient(80% 65% at 50% 45%, rgb(255 255 255 / 4%) 0%, transparent 70%),
+          radial-gradient(80% 65% at 50% 45%, var(--room-light) 0%, transparent 70%),
+          linear-gradient(var(--room-lift), var(--room-lift)),
           url('../../../assets/table/backdrop.png') 0 0 / 64px 64px,
           #1b1e22;
       }
@@ -366,7 +371,7 @@ import {
         flex-wrap: nowrap;
         justify-content: flex-start;
         gap: var(--space-2);
-        height: 46px;
+        height: 42px;
         box-sizing: border-box;
         padding: 0 var(--space-2);
         background: linear-gradient(180deg, rgb(0 0 0 / 18%), transparent);
@@ -503,6 +508,16 @@ import {
       }
     }
 
+    /* Short windows: the bar is one line, no taller than its clock. */
+    @media (width > 900px) and (500px < height <= 820px) {
+      .tournament-bar { flex-wrap: nowrap; padding-block: 3px; }
+      .bar-timer ::ng-deep .blind-timer { padding-block: 0; }
+      .bar-timer ::ng-deep .timer-display { width: 46px; height: 46px; }
+      .identity { flex-direction: row; align-items: baseline; gap: var(--space-2); }
+      .identity .sub { white-space: nowrap; }
+    }
+    /* (end of short windows) */
+
     @media (prefers-reduced-motion: reduce) {
       .side-panel { transition: none; }
     }
@@ -548,6 +563,12 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
     const mine = this.me()?.gameId;
     return mine ? [mine] : [];
   });
+
+  private readonly tableView = viewChild(GameTableComponent);
+
+  /** The tournament, or the table of it to be on screen, is still on its way. */
+  readonly loading = computed(() =>
+    this.t() ? this.watchedTable().length > 0 && (this.tableView()?.opening() ?? true) : !this.error());
 
   readonly spectating = computed(() => {
     const watched = this.watchedTable()[0];

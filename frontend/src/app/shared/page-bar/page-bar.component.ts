@@ -71,7 +71,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
       padding: 0 0 0 calc(15 * var(--u));
       background: transparent;
       border: 0;
-      color: inherit;
+      color: var(--accent);
       cursor: pointer;
     }
 

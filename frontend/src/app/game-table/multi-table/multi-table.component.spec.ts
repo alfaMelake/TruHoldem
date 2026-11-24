@@ -1,8 +1,8 @@
-import { Component, computed, forwardRef, input, output } from '@angular/core';
+import { Component, computed, forwardRef, input, output, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
-import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, of, throwError } from 'rxjs';
 
 import { Card } from '../../model/card';
 import { Game } from '../../model/game';
@@ -26,6 +26,7 @@ import { MultiTableComponent } from './multi-table.component';
 })
 class StubTableComponent {
   readonly tableId = input<string | null>(null);
+  readonly opening = signal(false);
   readonly hosted = input(false);
   readonly active = input(true);
   readonly closeTab = output<string | null>();
@@ -75,6 +76,8 @@ interface Setup {
   navigated?: boolean;
   /** What the server says the player is seated at; an Error when it cannot be asked. */
   seated?: string[] | Error;
+  /** The server's answer as to where the player is seated, when the test is to give it. */
+  answer?: Observable<MyTable[]>;
   /** Tabs saved from before the page loaded. */
   saved?: { tables: { id: string; name: string; seated?: boolean }[]; activeId: string | null };
 }
@@ -111,14 +114,14 @@ describe('MultiTableComponent', () => {
   const el = (cy: string) => fixture.nativeElement.querySelector(`[data-cy="${cy}"]`) as HTMLElement | null;
 
   async function setup(options: Setup = {}): Promise<void> {
-    const { tableId = 't1', navigated = true, seated = [], saved } = options;
+    const { tableId = 't1', navigated = true, seated = [], saved, answer } = options;
     localStorage.clear();
     if (saved) localStorage.setItem('truholdem.open-tables.alfa', JSON.stringify(saved));
     navigate = jest.fn(() => Promise.resolve(true));
     quickJoin = jest.fn();
-    myTables = jest.fn((): Observable<MyTable[]> => seated instanceof Error
+    myTables = jest.fn((): Observable<MyTable[]> => answer ?? (seated instanceof Error
       ? throwError(() => seated)
-      : of(seated.map(id => ({ id }) as MyTable)));
+      : of(seated.map(id => ({ id }) as MyTable))));
 
     const params = convertToParamMap(tableId ? { tableId } : {});
     await TestBed.configureTestingModule({
@@ -256,6 +259,44 @@ describe('MultiTableComponent', () => {
 
       component.onTableClosed({ id: 't2', name: '' }, 'This table was removed.');
       expect(navigate).toHaveBeenCalledWith(['/tables']);
+    });
+  });
+
+  describe('the loading screen', () => {
+    const stub = (id: string): StubTableComponent => fixture.debugElement
+      .queryAll(By.directive(StubTableComponent))
+      .map(d => d.componentInstance as StubTableComponent)
+      .find(t => t.tableId() === id)!;
+
+    it('covers the page while the table on screen is on its way, and not while another is', async () => {
+      await setup();
+      open.open('t2', 'Bole');
+      fixture.detectChanges();
+      expect(el('loading-overlay')).toBeNull();
+
+      stub('t2').opening.set(true);
+      fixture.detectChanges();
+      expect(el('loading-overlay')).toBeTruthy();
+
+      open.activate('t1');
+      fixture.detectChanges();
+      expect(el('loading-overlay')).toBeNull();
+    });
+
+    it('covers it while the tables are being put back after a reload', async () => {
+      // The server is still to say where the player is seated.
+      const answer = new Subject<MyTable[]>();
+      await setup({ navigated: false, saved: { tables: [{ id: 't1', name: 'Addis', seated: true }], activeId: 't1' }, answer });
+      expect(el('loading-overlay')!.textContent).toContain('Opening your tables');
+
+      answer.next([{ id: 't1' } as MyTable]);
+      fixture.detectChanges();
+      expect(el('loading-overlay')).toBeNull();
+    });
+
+    it('is not there when there is no table to wait for', async () => {
+      await setup({ tableId: null });
+      expect(el('loading-overlay')).toBeNull();
     });
   });
 

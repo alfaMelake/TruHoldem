@@ -1,5 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { BRAND } from '../shared/brand';
+import { BrandLogoComponent } from '../shared/brand-logo/brand-logo.component';
 import { IconComponent } from '../shared/icon/icon.component';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
@@ -10,12 +12,14 @@ import { parsePhoneNumber, phoneNumberValidator } from './phone-number';
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterModule, IconComponent],
+  imports: [CommonModule, ReactiveFormsModule, RouterModule, BrandLogoComponent, IconComponent],
   template: `
     <div class="auth-container" data-cy="register-page">
       <div class="auth-card" data-cy="register-card">
         <div class="auth-header" data-cy="register-header">
-          <h1 class="auth-title" data-cy="register-title">&#9824; TruHoldem</h1>
+          <h1 class="auth-title" data-cy="register-title">
+            <app-brand-logo class="auth-logo" [alt]="brand.name" />
+          </h1>
           <p class="auth-subtitle" data-cy="register-subtitle">Create your account</p>
         </div>
 
@@ -110,8 +114,7 @@ import { parsePhoneNumber, phoneNumberValidator } from './phone-number';
           </div>
 
           <p class="terms-note" data-cy="terms-note">
-            By creating an account you agree to the <a href="#" class="link">Terms of Service</a> and
-            <a href="#" class="link">Privacy Policy</a>.
+            By creating an account you agree to the Terms of Service and Privacy Policy.
           </p>
 
           <button
@@ -143,6 +146,8 @@ export class RegisterComponent {
   private readonly authService = inject(AuthService);
   private readonly errorHandler = inject(ErrorHandlerService);
   private readonly router = inject(Router);
+
+  protected readonly brand = BRAND;
 
   registerForm: FormGroup;
   isLoading = false;

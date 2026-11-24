@@ -75,7 +75,7 @@ A phone's choice of games. Anywhere wider, `/lobby` goes to `/tables`.
 | Selector | Element | Description |
 |----------|---------|-------------|
 | `data-cy=poker-table` | Container | Main game table |
-| `data-cy=loading-overlay` | div | Loading overlay |
+| `data-cy=loading-overlay` | app-loading-screen | The logo, over everything under the header until there is a table |
 | `data-cy=error-notification` | div | Error notification |
 | `data-cy=game-info-bar` | div | Game info bar |
 | `data-cy=game-phase` | div | Phase indicator |
@@ -140,31 +140,23 @@ table, so the badge sits next to the cards and the stack it is talking about.
 
 ---
 
-## Raise Modal
+## Sizing a bet
+Beside the actions on a screen with room for it. On a phone there is none of it until
+Raise is pressed: the keypad and the slider then open over the table, the quick amounts
+take the place of Fold and Call, and Raise becomes the bet itself.
+
 | Selector | Element | Description |
 |----------|---------|-------------|
-| `data-cy=raise-container` | div | Raise container |
-| `data-cy=raise-btn` | button | Open raise modal |
-| `data-cy=raise-overlay` | div | Raise overlay |
-| `data-cy=raise-modal` | div | Raise modal |
-| `data-cy=raise-title` | h4 | Raise title |
-| `data-cy=raise-close-btn` | button | Close button |
-| `data-cy=raise-info` | div | Raise info |
-| `data-cy=min-raise-value` | span | Min raise |
-| `data-cy=max-raise-value` | span | Max raise |
-| `data-cy=pot-info` | span | Pot info |
-| `data-cy=quick-bets` | div | Quick bet buttons |
-| `data-cy=btn-min-raise` | button | Min raise |
-| `data-cy=btn-half-pot` | button | Half pot |
-| `data-cy=btn-full-pot` | button | Full pot |
-| `data-cy=btn-quick-allin` | button | Quick all-in |
-| `data-cy=amount-input-section` | div | Amount input section |
-| `data-cy=raise-input` | input | Raise amount input |
-| `data-cy=raise-slider` | input | Raise slider |
-| `data-cy=raise-error` | div | Error message |
-| `data-cy=raise-actions` | div | Action buttons |
-| `data-cy=confirm-raise-btn` | button | Confirm raise |
-| `data-cy=cancel-raise-btn` | button | Cancel |
+| `data-cy=raise-btn` | button | Makes the bet; on a phone, opens the sizing first |
+| `data-cy=bet-sizing` | div | Quick amounts and the slider (not on a phone) |
+| `data-cy=raise-slider` | input | The slider in it |
+| `data-cy=raise-input` | button | The amount, which opens the keypad (not on a phone) |
+| `data-cy=bet-keypad` | div | Keypad |
+| `data-cy=key-{key}` | button | A key of it |
+| `data-cy=raise-panel` | div | Keypad and slider, over the table (phone) |
+| `data-cy=bet-slider` | app-bet-slider | The least that may be bet at the bottom, the stack at the top (phone) |
+| `data-cy=raise-presets` | div | Quick amounts in place of Fold and Call (phone) |
+| `data-cy=raise-back` | button | Back to Fold and Call (phone) |
 
 ---
 
@@ -208,15 +200,16 @@ table, so the badge sits next to the cards and the stack it is talking about.
 | `data-cy=error-state` | div | Error state |
 | `data-cy=empty-state` | div | Empty state |
 | `data-cy=stats-summary` | div | Stats summary |
-| `data-cy=total-hands-value` | span | Total hands |
-| `data-cy=total-winnings-value` | span | Total winnings |
+| `data-cy=total-hands-value` | span | How many recent hands are listed |
+| `data-cy=total-winnings-value` | span | What those hands came to, won less put in |
 | `data-cy=win-rate-value` | span | Win rate |
 | `data-cy=history-list` | div | History list |
 | `data-cy=hand-card` | a | Hand card |
 | `data-cy=hand-card-{n}` | a | Specific card |
 | `data-cy=hand-info` | div | Hand info |
 | `data-cy=hand-number` | span | Hand number |
-| `data-cy=hand-result` | span | Result |
+| `data-cy=hand-result` | span | Won, lost, or folded for nothing |
+| `data-cy=hand-net` | span | What the hand came to for the player |
 | `data-cy=hand-details` | div | Details |
 | `data-cy=hand-type` | span | Hand type |
 | `data-cy=hand-pot` | span | Pot size |
@@ -236,6 +229,9 @@ table, so the badge sits next to the cards and the stack it is talking about.
 | `data-cy=players-section` | div | Players section |
 | `data-cy=replay-player-card` | div | Player card |
 | `data-cy=replay-player-{n}` | div | Specific player |
+| `data-cy=hole-cards-visible` | div | The viewer's own cards, or cards the table was shown |
+| `data-cy=hole-cards-hidden` | div | Cards face down |
+| `data-cy=player-status-out` | div | A seat that sat the hand out |
 | `data-cy=board-section` | div | Board section |
 | `data-cy=replay-phase` | div | Phase |
 | `data-cy=replay-community-cards` | div | Community cards |
@@ -340,11 +336,11 @@ cy.get('[data-cy=phase-value]').should('contain', 'Flop');
 // Perform fold action
 cy.get('[data-cy=fold-btn]').click();
 
-// Open raise modal
+// Bet 200
+cy.get('[data-cy=raise-input]').click();
+cy.get('[data-cy=key-2]').click();
+cy.get('[data-cy=key-0]').click().click();
 cy.get('[data-cy=raise-btn]').click();
-cy.get('[data-cy=raise-modal]').should('be.visible');
-cy.get('[data-cy=raise-input]').clear().type('200');
-cy.get('[data-cy=confirm-raise-btn]').click();
 
 // Check community cards
 cy.get('[data-cy=community-card]').should('have.length', 3);

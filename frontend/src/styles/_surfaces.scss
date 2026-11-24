@@ -74,7 +74,8 @@
 // ----------------------------------------------------------------- modals --
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  // Under the main header on a table's page, which is never covered.
+  inset: var(--shell-top, 0) 0 0;
   z-index: var(--z-modal);
   display: flex;
   align-items: center;
@@ -88,7 +89,7 @@
 .modal-panel {
   width: 100%;
   max-width: 420px;
-  max-height: calc(100vh - var(--space-8));
+  max-height: calc(100vh - var(--shell-top, 0px) - var(--space-8));
   overflow-y: auto;
   background: var(--bg-elevated);
   border: 1px solid var(--border-muted);

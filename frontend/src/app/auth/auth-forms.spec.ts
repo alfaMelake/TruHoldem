@@ -85,6 +85,19 @@ describe('signing in and up', () => {
       expect(auth.login).not.toHaveBeenCalled();
     });
 
+    it('says that a password cannot be reset yet, and goes nowhere', () => {
+      const fixture = open(LoginComponent);
+      const note = () => page.querySelector('[data-cy="forgot-password-note"]');
+      expect(note()).toBeNull();
+
+      page.querySelector<HTMLElement>('[data-cy="forgot-password-link"]')!.click();
+      fixture.detectChanges();
+
+      expect(note()!.textContent).toContain('be reset here yet');
+      expect(auth.login).not.toHaveBeenCalled();
+      expect(page.querySelector('a[href="#"]')).toBeNull();
+    });
+
     it('keeps the number and clears the password when it is refused', () => {
       const refusal = { status: 401, error: { message: 'Invalid phone number or password' } };
       auth.login.mockReturnValue(throwError(() => refusal));
@@ -103,6 +116,7 @@ describe('signing in and up', () => {
       open(RegisterComponent);
       expect(fields().sort()).toEqual(['password', 'phoneNumber', 'username']);
       expect(page.querySelector('[data-cy="terms-note"]')?.textContent).toContain('Terms of Service');
+      expect(page.querySelector('a[href="#"]')).toBeNull();
     });
 
     it('sends those three', () => {

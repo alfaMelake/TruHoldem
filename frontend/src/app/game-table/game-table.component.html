@@ -2,11 +2,6 @@
 	[class.is-tournament]="tournamentMode()" [attr.data-seats]="seatCount()"
 	[attr.data-hand-number]="hasDealtAHand() ? game()?.handNumber ?? null : null">
 
-	<div *ngIf="isLoading()" class="loading-overlay" data-cy="loading-overlay">
-		<div class="spinner"></div>
-		<span class="loading-text">Connecting to the table…</span>
-	</div>
-
 	<div *ngIf="error()" class="error-banner" data-cy="error-notification" role="alert"
 		(click)="clearError()" (keydown.enter)="clearError()" tabindex="0">
 		<app-icon name="warning" [size]="16" />
@@ -401,17 +396,31 @@
 		</ng-template>
 
 		<ng-template #actionBar>
+		<!-- The keys an amount is typed on. -->
+		<ng-template #keys>
+			<button type="button" class="key" *ngFor="let key of keypadKeys"
+				[class.is-clear]="key === 'C'" (click)="pressKey(key)"
+				[attr.aria-label]="key === 'C' ? 'Clear' : key === '.' ? 'Decimal point' : key"
+				[attr.data-cy]="'key-' + key">{{ key }}</button>
+		</ng-template>
+
+		<!-- The quick amounts for this street. -->
+		<ng-template #presets>
+			<button type="button" class="preset" *ngFor="let preset of betPresets()"
+				[class.is-active]="canRaise() && betAmount() === preset.amount" [disabled]="!canRaise()"
+				(click)="setBet(preset.amount)">
+				{{ preset.label }}
+			</button>
+		</ng-template>
+
 		<div class="action-bar" data-cy="actions-section" role="toolbar" aria-label="Player actions">
 
-			<!-- Sizing: quick amounts for this street, and on a wide screen a slider. Always
-			     drawn for a seated player and disabled until there is a bet to size. -->
-			<div class="sizing-strip" *ngIf="humanPlayer()" [class.is-disabled]="!canRaise()" data-cy="bet-sizing">
+			<!-- Sizing: quick amounts for this street, and a slider. Always drawn for a seated
+			     player and disabled until there is a bet to size. On a phone it takes no room
+			     of its own: it comes up over the table when Raise is pressed. -->
+			<div class="sizing-strip" *ngIf="humanPlayer() && !phone()" [class.is-disabled]="!canRaise()" data-cy="bet-sizing">
 				<div class="sizing-presets">
-					<button type="button" class="preset" *ngFor="let preset of betPresets()"
-						[class.is-active]="canRaise() && betAmount() === preset.amount" [disabled]="!canRaise()"
-						(click)="setBet(preset.amount)">
-						{{ preset.label }}
-					</button>
+					<ng-container [ngTemplateOutlet]="presets"></ng-container>
 				</div>
 
 				<input type="range" class="sizing-slider"
@@ -424,16 +433,22 @@
 					data-cy="raise-slider" />
 			</div>
 
+			<!-- A phone's sizing: the keypad, and beside it a slider as tall, over the table. -->
+			<div class="raise-panel" *ngIf="raising()" data-cy="raise-panel">
+				<div class="keypad" role="group" aria-label="Bet amount keypad" data-cy="bet-keypad">
+					<ng-container [ngTemplateOutlet]="keys"></ng-container>
+				</div>
+				<app-bet-slider [min]="betMin()" [max]="betMax()" [step]="game()?.bigBlind || 1" [value]="betShown()"
+					(changed)="setBet($event)"></app-bet-slider>
+			</div>
+
 			<!-- The amount, right over the Bet button that commits it. Tapping it opens a
 			     keypad rather than the phone's keyboard. -->
-			<div class="bet-entry" *ngIf="humanPlayer()" [class.is-disabled]="!canRaise()">
+			<div class="bet-entry" *ngIf="humanPlayer() && !phone()" [class.is-disabled]="!canRaise()">
 				<!-- Floats up over the table from the amount field: the table never changes
 				     size for it, whether it is open or not. -->
 				<div class="keypad" *ngIf="keypadOpen()" role="group" aria-label="Bet amount keypad" data-cy="bet-keypad">
-					<button type="button" class="key" *ngFor="let key of keypadKeys"
-						[class.is-clear]="key === 'C'" (click)="pressKey(key)"
-						[attr.aria-label]="key === 'C' ? 'Clear' : key === '.' ? 'Decimal point' : key"
-						[attr.data-cy]="'key-' + key">{{ key }}</button>
+					<ng-container [ngTemplateOutlet]="keys"></ng-container>
 				</div>
 
 				<div class="sizing-amount" [class.is-editing]="keypadOpen()">
@@ -456,8 +471,18 @@
 			</div>
 
 			<div class="action-slot">
+				<!-- How much, in place of Fold and Call while a phone's bet is being sized, and
+				     the way back to them. -->
+				<div class="raise-presets" *ngIf="raising()" role="group" aria-label="Quick bets" data-cy="raise-presets">
+					<button type="button" class="preset raise-back" (click)="closeKeypad()" aria-label="Back to fold and call"
+						data-cy="raise-back">
+						<app-icon name="chevron-left" [size]="16" />
+					</button>
+					<ng-container [ngTemplateOutlet]="presets"></ng-container>
+				</div>
+
 				<ng-container *ngIf="canPlayerAct(); else notYourTurn">
-					<div class="action-buttons" data-cy="action-buttons">
+					<div class="action-buttons" *ngIf="!raising()" data-cy="action-buttons">
 						<button class="act act-fold" (click)="fold()" data-cy="fold-btn" type="button">
 							Fold
 						</button>
@@ -554,11 +579,15 @@
 				All-In <span class="act-sub numeric">{{ humanChips() | chips: chipUnit() }}</span>
 			</button>
 			<ng-template #betButton>
-				<button class="act act-raise bet-btn" *ngIf="humanPlayer()" (click)="confirmBet()"
-					[disabled]="!canRaise()" data-cy="raise-btn" type="button">
-					<ng-container *ngIf="canRaise() && betIsAllIn(); else betLabel">All-In</ng-container>
-					<ng-template #betLabel>Bet</ng-template>
-					<span class="act-sub numeric">{{ !canRaise() ? '—' : keypadOpen() ? betDisplay() : (betAmount() | number) }}</span>
+				<!-- A phone's says Raise until there is an amount to say. -->
+				<button class="act act-raise bet-btn" *ngIf="humanPlayer()" (click)="phone() ? pressRaise() : confirmBet()"
+					[disabled]="!canRaise()" [attr.aria-expanded]="phone() ? raising() : null" data-cy="raise-btn" type="button">
+					<ng-container *ngIf="!phone() || raising(); else raiseLabel">
+						<ng-container *ngIf="canRaise() && betIsAllIn(); else betLabel">All-In</ng-container>
+						<ng-template #betLabel>Bet</ng-template>
+						<span class="act-sub numeric">{{ !canRaise() ? '—' : betDraft() !== null || (keypadOpen() && !phone()) ? betDisplay() : (betAmount() | number) }}</span>
+					</ng-container>
+					<ng-template #raiseLabel>Raise</ng-template>
 				</button>
 			</ng-template>
 		</div>

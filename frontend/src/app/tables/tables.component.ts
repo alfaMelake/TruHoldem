@@ -14,7 +14,7 @@ import {
 import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
-import { Subject, interval, switchMap, takeUntil, startWith, catchError, of } from 'rxjs';
+import { Subject, interval, map, switchMap, takeUntil, startWith, catchError, of, throwError } from 'rxjs';
 
 import { Game } from '../model/game';
 import { TableService, TableSummary } from '../services/table.service';
@@ -22,6 +22,7 @@ import { AuthService } from '../services/auth.service';
 import { ScreenService } from '../services/screen.service';
 import { WalletService } from '../services/wallet.service';
 import { count } from '../shared/count';
+import { describeHttpError } from '../shared/http-error';
 import { IconComponent } from '../shared/icon/icon.component';
 import { goUp } from '../shared/page-bar/go-up';
 import { PageBarComponent } from '../shared/page-bar/page-bar.component';
@@ -370,22 +371,29 @@ export class TablesComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     // The lobby is shared state, so poll rather than show a stale list. The WebSocket
     // feed is per-table, not lobby-wide, so there is nothing to subscribe to here.
+    // Tables are for accounts, so there is nothing to ask for with nobody signed in.
     interval(5000)
       .pipe(
         startWith(0),
         switchMap(() =>
-          this.tableService.listTables().pipe(
-            catchError((err) => {
-              this.error.set(this.messageFor(err));
-              return of([] as TableSummary[]);
-            })
+          (this.auth.isAuthenticated() ? this.tableService.listTables() : throwError(() => ({ status: 401 }))).pipe(
+            map((tables) => ({ tables, failure: null as unknown })),
+            catchError((failure: unknown) => of({ tables: null, failure }))
           )
         ),
         takeUntil(this.destroy$)
       )
-      .subscribe((tables) => {
-        this.tables.set(tables);
+      .subscribe(({ tables, failure }) => {
         this.loading.set(false);
+        if (tables) {
+          this.error.set(null);
+          this.needsSignIn.set(false);
+          this.tables.set(tables);
+        } else {
+          // One failed look does not mean the tables are gone.
+          this.error.set(this.messageFor(failure));
+          if (this.needsSignIn()) this.tables.set([]);
+        }
       });
   }
 
@@ -465,13 +473,12 @@ export class TablesComponent implements OnInit, OnDestroy {
 
   /** Surfaces the backend's message rather than a generic failure string. */
   private messageFor(err: unknown): string {
-    const httpErr = err as { status?: number; error?: { message?: string } };
-    // Seats are bound to a user account, so the table API is authenticated. The
-    // backend answers 403 for an anonymous caller, not 401.
-    if (httpErr?.status === 401 || httpErr?.status === 403) {
+    const failure = err as { status?: number; error?: unknown };
+    // Seats are bound to a user account, so the table API is authenticated.
+    if (failure?.status === 401 || failure?.status === 403) {
       this.needsSignIn.set(true);
       return 'Sign in to see and join tables.';
     }
-    return httpErr?.error?.message ?? 'Something went wrong. Please try again.';
+    return describeHttpError(failure);
   }
 }

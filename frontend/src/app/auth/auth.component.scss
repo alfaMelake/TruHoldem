@@ -30,10 +30,12 @@
   text-align: center;
 
   .auth-title {
-    font-size: var(--text-xl);
-    font-weight: var(--weight-bold);
-    letter-spacing: -0.02em;
-    color: var(--text-primary);
+    display: grid;
+    justify-items: center;
+  }
+
+  .auth-logo {
+    width: min(100%, 220px);
   }
 
   .auth-subtitle {
@@ -72,14 +74,6 @@
     margin: 0;
     color: var(--text-secondary);
     font-size: var(--text-sm);
-
-    a {
-      color: var(--accent);
-
-      &:hover {
-        text-decoration: underline;
-      }
-    }
   }
 
   .form-options {
@@ -100,13 +94,24 @@
       cursor: pointer;
     }
 
-    a {
+    .forgot-password {
+      padding: 0;
+      background: none;
+      border: 0;
       color: var(--accent);
+      font: inherit;
+      cursor: pointer;
 
       &:hover {
         text-decoration: underline;
       }
     }
+  }
+
+  .reset-note {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
   }
 }
 

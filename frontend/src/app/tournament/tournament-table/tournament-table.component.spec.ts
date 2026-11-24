@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, forwardRef, input, output, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 
@@ -9,13 +9,18 @@ import { FakeTournamentStore } from '../testing/fake-tournament-store';
 import { detail, me, standing } from '../testing/tournament-fixtures';
 import { TournamentTable } from '../../model/tournament';
 
-/** Stands in for the real table, which needs a live server. */
+/** Whether the tables made are still on their way. */
+const opening = signal(false);
+
+/** Stands in for the real table, which needs a live server -- and for the page's query for it. */
 @Component({
   selector: 'app-game-table',
   standalone: true,
   template: '<div data-cy="game-table" [attr.data-table]="tableId()"></div>',
+  providers: [{ provide: GameTableComponent, useExisting: forwardRef(() => StubGameTableComponent) }],
 })
 class StubGameTableComponent {
+  readonly opening = opening;
   readonly tableId = input<string | null>(null);
   readonly tournamentMode = input(false);
   readonly exitTable = output<void>();
@@ -69,10 +74,41 @@ describe('TournamentTableComponent', () => {
   };
 
   beforeEach(() => {
+    opening.set(false);
     store = new FakeTournamentStore();
     queryTable = null;
     store.detail$.next(detail({ status: 'RUNNING', tables, tableCount: 2, playersRemaining: 10, registeredPlayers: 12, paidPositions: 3 }));
     store.me$.next(me({ registered: true, status: 'PLAYING', tableId: 'table-1', tableNumber: 1, gameId: 'game-1', playerId: 'player-2' }));
+  });
+
+  it('is a loading screen until there is a tournament, and the table of it, to show', async () => {
+    const loaded = { detail: store.detail$.value, me: store.me$.value };
+    store.detail$.next(null);
+    store.me$.next(null);
+    opening.set(true);
+    await create();
+    expect(el('loading-overlay')).toBeTruthy();
+
+    store.detail$.next(loaded.detail);
+    store.me$.next(loaded.me);
+    fixture.detectChanges();
+    expect(shownTable()).toBe('game-1');
+    expect(el('loading-overlay')).toBeTruthy();
+
+    opening.set(false);
+    fixture.detectChanges();
+    expect(el('loading-overlay')).toBeNull();
+  });
+
+  it('does not go on loading a tournament that could not be had', async () => {
+    store.detail$.next(null);
+    store.me$.next(null);
+    await create();
+    store.error$.next('The server could not be reached.');
+    fixture.detectChanges();
+
+    expect(el('loading-overlay')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('The server could not be reached.');
   });
 
   it('follows the tournament and shows the viewer\'s own table', async () => {

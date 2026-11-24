@@ -34,7 +34,7 @@
   align-items: stretch;
   gap: 0;
   padding: 0 var(--space-2);
-  background: var(--bg-raised);
+  background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-bottom: 0;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
@@ -60,14 +60,14 @@
     box-shadow var(--duration-fast) var(--ease-out);
 
   app-icon {
-    color: var(--text-secondary);
+    color: var(--accent);
   }
 
   &:hover:not(.is-disabled) {
     color: #fff;
 
     app-icon {
-      color: var(--text-primary);
+      color: var(--accent-hover);
     }
   }
 
@@ -75,10 +75,6 @@
     box-shadow: inset 0 -2px 0 var(--accent);
     color: #fff;
     font-weight: var(--weight-semibold);
-
-    app-icon {
-      color: var(--accent);
-    }
   }
 
   // Variants the server does not run. Dimmed and inert rather than carrying a
@@ -138,7 +134,7 @@
   gap: var(--space-2);
   margin-bottom: var(--space-3);
   padding: var(--space-3);
-  background: var(--bg-secondary);
+  background: var(--table-card);
   border: 1px solid var(--border-subtle);
   border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
@@ -159,6 +155,7 @@
   app-icon {
     position: absolute;
     right: var(--space-3);
+    color: var(--accent);
     pointer-events: none;
   }
 
@@ -167,7 +164,7 @@
     padding-right: calc(var(--space-3) * 2 + 15px);
     // Fields sit a shade lighter than the bar they are on. The global default
     // is an inset fill, which is darker and made them disappear into it.
-    background: var(--bg-surface);
+    background: var(--bg-elevated);
     border-color: var(--border-subtle);
     border-radius: var(--radius-sm);
   }
@@ -179,7 +176,9 @@
   width: auto;
   min-width: 150px;
   min-height: 36px;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-elevated);
+  // The chevron every select has (_forms.scss), in the accent.
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%230d82fd' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
   border-color: var(--border-subtle);
   border-radius: var(--radius-sm);
 }
@@ -227,7 +226,7 @@
 }
 
 .switch-field input:checked + .switch {
-  background: var(--success);
+  background: var(--accent);
 
   &::after {
     background: #fff;
@@ -277,7 +276,7 @@
   }
 
   &.is-sorted {
-    background: var(--bg-raised);
+    background: var(--accent-dim);
     color: var(--text-primary);
   }
 }
@@ -354,7 +353,7 @@
   box-sizing: border-box;
   height: calc(16 * var(--u));
   padding: 0 calc(2.4 * var(--u)) 0 calc(3 * var(--u));
-  background: var(--game-nlh);
+  background: var(--game-tag);
   border-radius: calc(2 * var(--u));
   color: var(--game-ink);
   font-size: calc(10 * var(--u));
@@ -381,15 +380,15 @@
   // Closer to the game than the other figures are to one another.
   margin-left: calc(5.3 * var(--u) - var(--gap));
   padding: 0 calc(2 * var(--u)) calc(1.8 * var(--u));
-  background: var(--table-card-mark);
-  color: var(--table-card-mark-ink);
+  background: var(--table-card-tag);
+  color: var(--table-card-tag-ink);
 }
 
 // Yours, or already open in a tab.
 .card-mark {
   padding: 0 calc(3 * var(--u)) calc(1.4 * var(--u));
-  border: 1px solid var(--table-card-mark);
-  color: var(--table-card-mark);
+  border: 1px solid var(--border-accent);
+  color: var(--game-ink);
   text-transform: uppercase;
 }
 
@@ -411,7 +410,7 @@
   overflow: hidden;
   background: transparent;
   border: 0;
-  color: #fff;
+  color: var(--text-primary);
   font: inherit;
   font-size: calc(14 * var(--u));
   line-height: calc(20 * var(--u));
@@ -451,7 +450,7 @@
   align-items: center;
 
   app-icon {
-    color: var(--table-card-mark);
+    color: var(--table-card-icon);
   }
 }
 
@@ -496,24 +495,22 @@
   padding: 0 calc(4 * var(--u)) calc(3.8 * var(--u));
   border: 0;
   border-radius: calc(3 * var(--u));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%);
-  color: #fff;
+  box-shadow: none;
+  color: var(--accent-ink);
   font: inherit;
   line-height: calc(14.1 * var(--u));
 
-  // Lit the same hovered as not: a finger leaves a button hovered.
+  // The same hovered as not: a finger leaves a button hovered.
   &,
   &:hover:not(:disabled),
   &:active:not(:disabled) {
-    background:
-      radial-gradient(60% 55% at 50% 0%, var(--buyin-shine), transparent),
-      linear-gradient(var(--buyin-top), var(--buyin-foot));
+    background: var(--accent);
   }
 
   // A mouse is told it is over it all the same.
   @media (hover: hover) {
     &:hover:not(.is-full) {
-      filter: brightness(1.12);
+      background: var(--accent-hover);
     }
   }
 
@@ -625,7 +622,7 @@
   min-height: 0;
   background: transparent;
   border: 0;
-  color: inherit;
+  color: var(--accent);
   cursor: pointer;
 
   &:active {
@@ -692,7 +689,7 @@
   padding: 0 0 0 calc(16.3 * var(--u));
   background: transparent;
   border: 0;
-  color: inherit;
+  color: var(--table-card-icon);
   cursor: pointer;
 
   &.is-end {
@@ -743,7 +740,7 @@
   right: calc(10 * var(--u));
   width: 8px;
   height: 8px;
-  background: var(--accent-hover);
+  background: #fff;
   border: 1.5px solid var(--bg-primary);
   border-radius: 50%;
 }
@@ -795,7 +792,7 @@
   cursor: pointer;
 
   + .filter-row {
-    border-top: 1px solid rgb(0 0 0 / 22%);
+    border-top: 1px solid var(--border-subtle);
   }
 
   &:active {
@@ -816,7 +813,7 @@
 
 .filter-note {
   margin-left: auto;
-  color: #a9b3c4;
+  color: var(--table-card-mark);
   font-size: var(--text-sm);
   font-weight: var(--weight-normal);
 }
@@ -826,7 +823,7 @@
   flex: none;
   width: 20px;
   height: 20px;
-  border: 2px solid #7f8ca0;
+  border: 2px solid #52637a;
   border-radius: 50%;
 }
 
@@ -836,7 +833,7 @@
 }
 
 .filter-row input:checked + .switch {
-  background: var(--success);
+  background: var(--accent);
 
   &::after {
     background: #fff;
@@ -885,15 +882,11 @@
   z-index: 1;
   width: 100%;
   min-height: 48px;
-  background:
-    radial-gradient(60% 55% at 50% 0%, var(--buyin-shine), transparent),
-    linear-gradient(var(--buyin-top), var(--buyin-foot));
+  background: var(--accent);
   border: 0;
   border-radius: var(--radius-md);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 18%),
-    0 6px 16px rgb(0 0 0 / 45%);
-  color: #fff;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 45%);
+  color: var(--accent-ink);
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   cursor: pointer;

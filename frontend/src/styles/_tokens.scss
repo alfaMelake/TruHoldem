@@ -28,24 +28,32 @@
   --fill-strong: rgb(255 255 255 / 11%);
 
   // ------------------------------------------------------------- lobby cards --
-  // A table in the lobby, with the game dealt there in colour down its leading edge and
-  // behind the game's name.
-  --game-nlh: #7450d0;
-  --game-tournament: #d9a52c;
-  --game-ink: #e8e3fc;
-  --table-card: #25364a;
-  --table-card-active: #2e425a;
-  --table-card-ink: #d7dae0;
-  --table-card-mark: #c0c2c5;
-  --table-card-mark-ink: #15171b;
-  // Lit from above, as a raised key is.
-  --buyin-top: #1972d2;
-  --buyin-foot: #0e4177;
-  --buyin-shine: rgb(255 255 255 / 34%);
-  // The bar across the top of a phone's page, lit from above its heading.
-  --bar-top: #0d3763;
-  --bar-foot: #08192b;
-  --bar-shine: 28 112 202;
+  // A table in the lobby, on the page's own navy a shade up, with the accent down its leading
+  // edge and in its icons, and a tint of it behind the name of the game dealt there.
+  --game-nlh: var(--accent);
+  --game-tag: #11355c;
+  --game-ink: #86c1ff;
+  --table-card: #131f2c;
+  --table-card-active: #1a2a3a;
+  --table-card-ink: #a9b5c4;
+  --table-card-mark: #8595a8;
+  --table-card-icon: var(--accent);
+  --table-card-tag: #223242;
+  --table-card-tag-ink: #b9c6d4;
+  // The bar across the top of a phone's page, hardly lit.
+  --bar-top: #111d2a;
+  --bar-foot: #0e1823;
+  --bar-shine: 24 43 64;
+
+  // -------------------------------------------------------------- table pages --
+  // The light in the room a table stands in, over its dark wallpaper: some everywhere, and
+  // more in the middle.
+  --room-lift: rgb(214 226 245 / 5.5%);
+  --room-light: rgb(255 255 255 / 6%);
+  // The page a table's is until the table is there: the app's own ground, hardly lit.
+  --loading-top: #0d1825;
+  --loading-foot: #09111a;
+  --loading-glow: #112233;
 
   // -------------------------------------------------------------- table felt --
   --table-felt: #0a5038;
@@ -56,12 +64,14 @@
   --table-rim-edge: #241a11;
 
   // ------------------------------------------------------------------ accent --
-  // The interface accent: primary actions, active states, focus, selection.
-  --accent: #1f7fe5;
-  --accent-hover: #3d95ec;
-  --accent-active: #1668c0;
-  --accent-dim: rgb(31 127 229 / 16%);
-  --accent-glow: rgb(31 127 229 / 34%);
+  // The interface accent: primary actions, active states, focus, selection. The logo's own
+  // blue, measured off it (assets/brand), and the same as three numbers to fade it with.
+  --accent: #0d82fd;
+  --accent-rgb: 13 130 253;
+  --accent-hover: #3999fe;
+  --accent-active: #0a6bd2;
+  --accent-dim: rgb(var(--accent-rgb) / 16%);
+  --accent-glow: rgb(var(--accent-rgb) / 34%);
   // Text placed on an accent fill. White reads correctly on this blue, where
   // it did not on the gold this palette replaced.
   --accent-ink: #ffffff;
@@ -83,7 +93,7 @@
   --border-subtle: rgb(255 255 255 / 6%);
   --border-muted: rgb(255 255 255 / 10%);
   --border-strong: rgb(255 255 255 / 16%);
-  --border-accent: rgb(31 127 229 / 55%);
+  --border-accent: rgb(var(--accent-rgb) / 55%);
   --border-chip: rgb(245 197 66 / 35%);
 
   // ---------------------------------------------------------------- status --

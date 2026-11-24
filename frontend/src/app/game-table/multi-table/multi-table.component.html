@@ -124,11 +124,6 @@
 			[attr.aria-hidden]="table.id !== open.activeId() ? 'true' : null"
 			(closeTab)="onTableClosed(table, $event)"></app-game-table>
 
-		<div class="mt-restoring" *ngIf="restoring()" role="status" data-cy="restoring-tables">
-			<span class="mt-spinner" aria-hidden="true"></span>
-			Opening your tables…
-		</div>
-
 		<!-- The table's particulars, slid over the felt from the right: the table never
 		     moves for it. The header stays usable, and switching tables switches this. -->
 		<ng-container *ngIf="infoOpen()">
@@ -189,6 +184,11 @@
 				(joined)="onPickerJoined($event)"></app-tables>
 		</div>
 	</div>
+
+	<!-- Over all of it, header included, until there is a table to show. -->
+	<app-loading-screen *ngIf="loading()" animate.leave="is-leaving"
+		[label]="restoring() ? 'Opening your tables…' : 'Opening the table…'"
+		[reached]="restoring() ? 0.3 : 0.55"></app-loading-screen>
 
 	<!-- Quick Join's buy-in: the same dialog as an empty seat's, for the table it found. -->
 	<app-buy-in-dialog *ngIf="quickJoinTable() as table" [table]="table" heading="Quick Join"

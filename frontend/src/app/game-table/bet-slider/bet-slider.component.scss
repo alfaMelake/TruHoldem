@@ -1,0 +1,68 @@
+// A thin panel of its own, beside the keypad and as tall as it.
+:host {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  width: 34px;
+  padding: 7px 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  // The finger that slides it does not scroll the page.
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+:host:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.end {
+  color: var(--text-muted);
+  font-size: 9px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 6px;
+  // Room at either end for the half of the knob that goes past it.
+  margin: 15px 0;
+  background: var(--bg-inset);
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 0 0 1px var(--border-muted);
+}
+
+.fill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(0deg, var(--accent-active), var(--accent-hover));
+  border-radius: inherit;
+}
+
+.knob {
+  position: absolute;
+  left: 50%;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, 50%);
+  background: radial-gradient(circle at 50% 32%, #fff, #d5deea);
+  border: 5.5px solid var(--accent);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 35%),
+    0 2px 6px rgb(0 0 0 / 55%);
+}

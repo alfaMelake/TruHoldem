@@ -6,6 +6,7 @@ import { RouterTestingModule } from '@angular/router/testing';
 import { Card } from '../model/card';
 import { Game } from '../model/game';
 import { Player } from '../model/player';
+import { ScreenService } from '../services/screen.service';
 import { SoundService } from '../services/sound.service';
 import { UiStateService } from '../services/ui-state.service';
 import { GameTableComponent } from './game-table.component';
@@ -571,6 +572,138 @@ describe('GameTableComponent', () => {
         expect(component.betDraft()).toBeNull();
       }));
     });
+
+    describe('on a phone', () => {
+      const at = (cy: string) => fixture.nativeElement.querySelector(`[data-cy="${cy}"]`) as HTMLElement | null;
+      /** What is on a button, part by part. */
+      const words = (cy: string) =>
+        Array.from(at(cy)!.childNodes)
+          .filter(part => part.nodeType !== Node.COMMENT_NODE)
+          .map(part => part.textContent!.trim())
+          .join(' ');
+      const raiseButton = () => at('raise-btn') as HTMLButtonElement;
+
+      /** One of the quick amounts, by what it says. */
+      const quick = (label: string) =>
+        Array.from(at('raise-presets')!.querySelectorAll('button')).find(e => e.textContent!.trim() === label)!;
+
+      const raise = () => {
+        raiseButton().click();
+        fixture.detectChanges();
+      };
+
+      const myTurnOnAPhone = (overrides: Partial<Game> = {}) => {
+        TestBed.inject(ScreenService)['_phone'].set(true);
+        seatPlayersWithChips(myTurn('FLOP', { minRaiseAmount: 40, currentPot: 300, ...overrides }));
+        fixture.detectChanges();
+      };
+
+      it('has Fold, Check and Raise, and no amounts until one is asked for', fakeAsync(() => {
+        myTurnOnAPhone();
+
+        expect(words('raise-btn')).toBe('Raise');
+        expect(at('fold-btn')).not.toBeNull();
+        expect(at('check-btn')).not.toBeNull();
+        expect(at('bet-sizing')).toBeNull();
+        expect(at('raise-input')).toBeNull();
+        expect(at('raise-panel')).toBeNull();
+      }));
+
+      it('sizes the bet over the table, with the quick amounts where Fold and Check were', fakeAsync(() => {
+        myTurnOnAPhone();
+        raise();
+
+        expect(at('bet-keypad')).not.toBeNull();
+        expect(at('bet-slider')!.getAttribute('aria-valuemin')).toBe(String(component.betMin()));
+        expect(at('bet-slider')!.getAttribute('aria-valuemax')).toBe(String(component.betMax()));
+        expect(at('fold-btn')).toBeNull();
+        expect(at('check-btn')).toBeNull();
+        expect(words('raise-btn')).toBe('Bet 40');
+
+        quick('50%').click();
+        fixture.detectChanges();
+        expect(words('raise-btn')).toBe('Bet 150');
+        expect(at('bet-slider')!.getAttribute('aria-valuenow')).toBe('150');
+      }));
+
+      it('says what is being typed, and the slider follows it', fakeAsync(() => {
+        myTurnOnAPhone();
+        raise();
+        for (const key of ['2', '5', '0']) component.pressKey(key);
+        fixture.detectChanges();
+
+        expect(words('raise-btn')).toBe('Bet 250');
+        expect(at('bet-slider')!.getAttribute('aria-valuenow')).toBe('250');
+      }));
+
+      it('starts a new amount with the first key after a slide', fakeAsync(() => {
+        myTurnOnAPhone();
+        raise();
+        component.pressKey('7');
+        component.setBet(500);
+        component.pressKey('9');
+        component.pressKey('0');
+
+        expect(component.betDisplay()).toBe('90');
+      }));
+
+      it('says All-In at the top', fakeAsync(() => {
+        myTurnOnAPhone();
+        raise();
+        component.setBet(component.betMax());
+        fixture.detectChanges();
+
+        expect(words('raise-btn')).toBe('All-In 1,000');
+      }));
+
+      it('makes the bet with the same button, and puts the sizing away', fakeAsync(() => {
+        const act = spyOn(gameStore, 'playerAction');
+        myTurnOnAPhone();
+        raise();
+        component.setBet(120);
+        raise();
+
+        expect(act).toHaveBeenCalledTimes(1);
+        expect(act.calls.mostRecent().args[0]).toEqual(expect.objectContaining({ amount: 120 }));
+        expect(component.raising()).toBe(false);
+      }));
+
+      it('goes back to Fold and Check without betting', fakeAsync(() => {
+        const act = spyOn(gameStore, 'playerAction');
+        myTurnOnAPhone();
+        raise();
+        at('raise-back')!.click();
+        fixture.detectChanges();
+
+        expect(at('raise-panel')).toBeNull();
+        expect(at('fold-btn')).not.toBeNull();
+        expect(act).not.toHaveBeenCalled();
+      }));
+
+      it('puts the sizing away when the turn is over', fakeAsync(() => {
+        myTurnOnAPhone();
+        raise();
+        seatPlayersWithChips(myTurn('FLOP', { currentPlayerIndex: 1 }));
+        fixture.detectChanges();
+
+        expect(at('raise-panel')).toBeNull();
+        expect(component.raising()).toBe(false);
+      }));
+    });
+
+    it('keeps the amounts beside the actions on a screen with room for them', fakeAsync(() => {
+      seatPlayersWithChips(myTurn('FLOP', { minRaiseAmount: 40 }));
+      fixture.detectChanges();
+      const at = (cy: string) => fixture.nativeElement.querySelector(`[data-cy="${cy}"]`);
+
+      expect(at('bet-sizing')).not.toBeNull();
+      expect(at('raise-input')).not.toBeNull();
+      component.toggleKeypad();
+      fixture.detectChanges();
+      expect(at('bet-keypad')).not.toBeNull();
+      expect(at('raise-panel')).toBeNull();
+      expect(at('fold-btn')).not.toBeNull();
+    }));
   });
 
   describe('Away mode', () => {

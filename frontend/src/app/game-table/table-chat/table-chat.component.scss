@@ -10,7 +10,7 @@
 
   position: absolute;
   top: var(--space-2);
-  bottom: var(--space-2);
+  bottom: var(--chat-foot, var(--space-2));
   left: 0;
   z-index: var(--z-drawer);
   width: max(50%, 210px);

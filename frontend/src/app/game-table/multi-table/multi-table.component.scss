@@ -24,7 +24,8 @@
   // The room, all the way up behind the header: charcoal with a faint wallpaper, lit from
   // the middle. The tables in it are drawn straight on to it.
   background:
-    radial-gradient(80% 65% at 50% 45%, rgb(255 255 255 / 4%) 0%, transparent 70%),
+    radial-gradient(80% 65% at 50% 45%, var(--room-light) 0%, transparent 70%),
+    linear-gradient(var(--room-lift), var(--room-lift)),
     url('../../../assets/table/backdrop.png') 0 0 / 64px 64px,
     #1b1e22;
 }
@@ -448,31 +449,6 @@
   font-size: var(--text-xs);
 }
 
-// ---------------------------------------------------------------- restoring --
-.mt-restoring {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
-.mt-spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid rgb(255 255 255 / 15%);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: mt-spin 0.8s linear infinite;
-}
-
-@keyframes mt-spin {
-  to { transform: rotate(360deg); }
-}
-
 // ------------------------------------------------------------------ notice --
 .mt-notice {
   position: absolute;
@@ -719,3 +695,25 @@
     --card-width: 18px;
   }
 }
+
+// ------------------------------------------------------------ short windows --
+// With the main header above it, this one gives the table what it can.
+@media (width <= 680px) {
+  .mt-bar {
+    padding-block: 2px;
+  }
+}
+
+@media (width > 680px) and (height <= 820px) {
+  .mt-bar {
+    padding-block: 2px;
+  }
+}
+
+@media (height <= 500px) and (orientation: landscape) {
+  .mt {
+    --mt-btn: 32px;
+    --mt-strip-pad: 4px;
+  }
+}
+// (end of short windows)

@@ -2,7 +2,7 @@ import { Component, input, output, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
 
 import { BuyInDialogComponent, BuyInTable } from '../game-table/buy-in-dialog/buy-in-dialog.component';
 import { Game } from '../model/game';
@@ -27,8 +27,14 @@ describe('TablesComponent', () => {
   let navigate: jest.Mock;
   let tables: TableSummary[];
   const phone = signal(false);
+  let signedIn = true;
+  const listTables = jest.fn((): Observable<TableSummary[]> => of(tables));
 
-  beforeEach(() => phone.set(false));
+  beforeEach(() => {
+    phone.set(false);
+    signedIn = true;
+    listTables.mockClear();
+  });
 
   const summary = (id: string, name: string, overrides: Partial<TableSummary> = {}): TableSummary => ({
     id, name, status: 'WAITING', seatedPlayers: 1, maxSeats: 6, openSeats: 5, joinable: true,
@@ -51,8 +57,15 @@ describe('TablesComponent', () => {
       imports: [TablesComponent],
       providers: [
         { provide: ScreenService, useValue: { phone } },
-        { provide: TableService, useValue: { listTables: () => of(tables) } },
-        { provide: AuthService, useValue: { getCurrentUserValue: () => ({ username: 'alfa' }), currentUser$: new BehaviorSubject(null) } },
+        { provide: TableService, useValue: { listTables } },
+        {
+          provide: AuthService,
+          useValue: {
+            isAuthenticated: () => signedIn,
+            getCurrentUserValue: () => ({ username: 'alfa' }),
+            currentUser$: new BehaviorSubject(null),
+          },
+        },
         provideRouter([]),
       ],
     })
@@ -70,6 +83,41 @@ describe('TablesComponent', () => {
   }
 
   afterEach(() => component?.ngOnDestroy());
+
+  describe('when the tables cannot be had', () => {
+    const alert = () => (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]')?.textContent ?? '';
+
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => {
+      jest.useRealTimers();
+      listTables.mockImplementation(() => of(tables));
+    });
+
+    it('asks nothing of the server with nobody signed in, and says to sign in', async () => {
+      signedIn = false;
+      await setup();
+      jest.advanceTimersByTime(20_000);
+      fixture.detectChanges();
+
+      expect(listTables).not.toHaveBeenCalled();
+      expect(alert()).toContain('Sign in to see and join tables.');
+      expect(rows()).toEqual([]);
+    });
+
+    it('keeps the tables it has through a failed look, and drops the message at the next', async () => {
+      await setup();
+      listTables.mockImplementationOnce(() => throwError(() => ({ status: 0 })));
+      jest.advanceTimersByTime(5000);
+      fixture.detectChanges();
+      expect(alert()).toContain('The server could not be reached.');
+      expect(rows().length).toBe(4);
+
+      jest.advanceTimersByTime(5000);
+      fixture.detectChanges();
+      expect(alert()).toBe('');
+      expect(rows().length).toBe(4);
+    });
+  });
 
   it('lists the tables with no way to make or remove one', async () => {
     await setup();

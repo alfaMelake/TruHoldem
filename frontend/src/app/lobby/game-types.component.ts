@@ -9,7 +9,7 @@ import { ScreenService } from '../services/screen.service';
 import { TableService, TableSummary } from '../services/table.service';
 import { TournamentService } from '../services/tournament.service';
 import { count } from '../shared/count';
-import { cardImageSrc } from '../shared/playing-card/playing-card.component';
+import { IconComponent } from '../shared/icon/icon.component';
 
 /** How often the figures on the boxes are brought up to date. */
 const REFRESH_MS = 15_000;
@@ -21,7 +21,7 @@ const REFRESH_MS = 15_000;
 @Component({
   selector: 'app-game-types',
   standalone: true,
-  imports: [RouterModule],
+  imports: [RouterModule, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './game-types.component.html',
   styleUrls: ['./game-types.component.scss'],
@@ -58,12 +58,6 @@ export class GameTypesComponent {
     const running = tournaments.filter(t => isInProgress(t.status)).length;
     return [`${open} open`, `${running} in progress`];
   });
-
-  /** Two good hole cards, from the deck the tables deal. */
-  protected readonly holeCards = [
-    { src: cardImageSrc({ suit: 'SPADES', value: 'ACE' }) },
-    { src: cardImageSrc({ suit: 'HEARTS', value: 'KING' }) },
-  ];
 
   constructor() {
     const screen = inject(ScreenService);

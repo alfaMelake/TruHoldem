@@ -1,4 +1,4 @@
-import { DecimalPipe, NgClass, NgFor, NgIf } from '@angular/common';
+import { DecimalPipe, NgClass, NgFor, NgIf, NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   OnInit,
@@ -24,6 +24,7 @@ import { labelBestHand } from '../model/hand-strength';
 import { Player } from '../model/player';
 import { ErrorHandlerService } from '../services/error-handler.service';
 import { GameSettingsService } from '../services/game-settings.service';
+import { ScreenService } from '../services/screen.service';
 import { TableService } from '../services/table.service';
 import { UiStateService } from '../services/ui-state.service';
 import { SoundService } from '../services/sound.service';
@@ -36,6 +37,7 @@ import { ChipsPipe } from '../shared/chips.pipe';
 import { ConnectionStatus, GameStore, GameViewModel } from '../store/game.store';
 import { IconComponent } from '../shared/icon/icon.component';
 import { BRAND } from '../shared/brand';
+import { BetSliderComponent } from './bet-slider/bet-slider.component';
 import { TableChatComponent } from './table-chat/table-chat.component';
 import { TableChatService } from './table-chat/table-chat.service';
 import { TableCanvasComponent } from './table-canvas/table-canvas.component';
@@ -184,8 +186,8 @@ interface FlyingChip {
   templateUrl: './game-table.component.html',
   styleUrls: ['./game-table.component.scss'],
   imports: [
-    NgFor, NgIf, NgClass, DecimalPipe, PlayingCardComponent, IconComponent, TableChatComponent, BuyInDialogComponent,
-    TableCanvasComponent, TableFxComponent, ChipsPipe,
+    NgFor, NgIf, NgClass, NgTemplateOutlet, DecimalPipe, PlayingCardComponent, IconComponent, TableChatComponent,
+    BuyInDialogComponent, TableCanvasComponent, TableFxComponent, ChipsPipe, BetSliderComponent,
   ],
   providers: [GameStore, TableChatService, TableReactionsService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -211,6 +213,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private readonly statistics = inject(StatisticsService);
   private readonly wallet = inject(WalletService);
   private readonly openTables = inject(OpenTablesService);
+
+  /** A phone's table, whose bet is sized over the table rather than in a row of the dock. */
+  protected readonly phone = inject(ScreenService).phone;
 
   /** This table's chat room, which lives and dies with the page. */
   protected readonly chat = inject(TableChatService);
@@ -282,6 +287,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
   
   readonly game = computed(() => this.vm().game);
   readonly isLoading = computed(() => this.vm().isLoading);
+
+  /** There is no table to show yet. The page it is on shows its loading screen instead. */
+  readonly opening = computed(() => this.vm().isLoading && !this.vm().game);
   readonly error = computed(() => this.vm().error);
   readonly currentPlayer = computed(() => this.vm().currentPlayer);
   readonly humanPlayer = computed(() => this.vm().humanPlayer);
@@ -844,7 +852,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
       .subscribe(stats => {
         // A second click may have opened someone else's card in the meantime.
         if (this.profilePlayer()?.id !== player.id) return;
-        this.profileStats.set(stats);
+        // Somebody who has not played yet has a record of nothing.
+        this.profileStats.set(stats && stats.handsPlayed > 0 ? stats : null);
         this.profileStatsLoading.set(false);
       });
   }
@@ -1551,8 +1560,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
     if (this.emoteTrayOpen() && !target?.closest('.emote-menu')) {
       this.emoteTrayOpen.set(false);
     }
-    // A tap anywhere outside the keypad and its amount field puts the keypad away.
-    if (this.keypadOpen() && !target?.closest('.bet-entry')) {
+    // A tap anywhere outside the keypad and what goes with it puts the keypad away.
+    if (this.keypadOpen() && !target?.closest('.bet-entry, .raise-panel, .raise-presets, .bet-btn')) {
       this.closeKeypad();
     }
   }
@@ -1655,6 +1664,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   setBet(amount: number | string): void {
     this.betDraft.set(null);
+    this.keypadFresh = true;
     this.betAmount.set(this.clampBet(Number(amount) || 0));
   }
 
@@ -1736,6 +1746,27 @@ export class GameTableComponent implements OnInit, OnDestroy {
     if (!this.keypadOpen()) return;
     this.commitDraft();
     this.keypadOpen.set(false);
+  }
+
+  /**
+   * A phone, with the keypad up: the bet is being sized. The quick amounts are where Fold
+   * and Call were, and the button that asked for all this now makes the bet.
+   */
+  readonly raising = computed(() => this.phone() && this.keypadOpen());
+
+  /** What the slider shows: what is being typed, as far as it goes, or the amount. */
+  readonly betShown = computed(() => {
+    const typed = Number(this.betDraft() ?? '');
+    return typed > 0 ? this.clampBet(typed) : this.betAmount();
+  });
+
+  /** A phone's Raise: first how much, then the bet itself. */
+  pressRaise(): void {
+    if (this.raising()) {
+      this.confirmBet();
+    } else {
+      this.toggleKeypad();
+    }
   }
 
   /** The keypad goes with the turn: a draft for a decision that has passed is dropped. */

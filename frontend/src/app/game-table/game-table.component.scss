@@ -23,9 +23,10 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  // Stake's room: charcoal with a faint fleur-de-lis wallpaper, lit from the middle.
+  // The room: charcoal with a faint fleur-de-lis wallpaper, lit from the middle.
   background:
-    radial-gradient(80% 65% at 50% 45%, rgb(255 255 255 / 4%) 0%, transparent 70%),
+    radial-gradient(80% 65% at 50% 45%, var(--room-light) 0%, transparent 70%),
+    linear-gradient(var(--room-lift), var(--room-lift)),
     url('../../assets/table/backdrop.png') 0 0 / 64px 64px,
     #1b1e22;
 
@@ -37,7 +38,7 @@
   // In a tournament on a phone the tournament's bar is the only one, and the room is drawn
   // behind it. All that is left of this one is the mark that the connection is down, over
   // the corner of the table.
-  @media (width <= 900px) {
+  @media (width <= 900px), (height <= 500px) {
     &.is-tournament {
       background: none;
 
@@ -63,24 +64,6 @@
 }
 
 // --------------------------------------------------------------- overlays --
-.loading-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: var(--z-modal);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-4);
-  background: rgb(8 10 18 / 82%);
-  backdrop-filter: blur(3px);
-}
-
-.loading-text {
-  color: var(--text-secondary);
-  font-size: var(--text-base);
-}
-
 .error-banner {
   position: absolute;
   top: calc(var(--space-4) + 48px);
@@ -320,7 +303,9 @@
   border-image-slice: 202 205 fill;
   border-image-width: calc(202 * var(--art-scale)) calc(205 * var(--art-scale));
   border-image-repeat: stretch;
-  filter: drop-shadow(0 22px 34px rgb(0 0 0 / 55%));
+  // Cast down and to the right: one soft and wide, one close in, which is what shows along
+  // the table's foot and its lower right side.
+  filter: drop-shadow(7px 13px 13px rgb(0 0 0 / 36%)) drop-shadow(0 22px 34px rgb(0 0 0 / 55%));
   pointer-events: none;
 }
 
@@ -429,13 +414,13 @@
   position: relative;
   display: flex;
   justify-content: center;
-  gap: clamp(3px, 0.5cqw, 8px);
+  gap: calc(var(--avatar-size) * 0.1);
 }
 
-// Board cards are sized from the table, not from the viewport: height binds on
-// a wide screen and width on a phone, so min() takes whichever applies.
+// A little narrower than a player's picture, which is what they are seen beside. The
+// table's own size only holds them back where it is small.
 .board app-playing-card {
-  --card-width: clamp(36px, min(13cqh, 7.6cqw), 92px);
+  --card-width: clamp(28px, min(var(--avatar-size) * 0.86, 6.4cqw), 64px);
 }
 
 .table-empty {
@@ -468,7 +453,7 @@
 
   position: absolute;
   top: calc(var(--y) * 1%);
-  left: calc(var(--x) * 1%);
+  left: calc(var(--x) * 1% - var(--shift));
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -481,14 +466,20 @@
   --pod-h: calc(var(--seat-w) * 0.417);
   --pod-lap: calc(var(--seat-w) * 0.045);
   --seat-h: calc(var(--avatar-size) + var(--pod-h) - var(--pod-lap));
-  // Width of each of your own two cards.
-  --hero-card-w: clamp(52px, 6.6cqw, 86px);
+  // Width of each of your own two cards, and how far your seat stands to the left of its
+  // point so that it and the cards beside it are centred there.
+  --hero-card-w: calc(var(--avatar-size) * 0.77);
+  --shift: 0px;
 
   // +1 for a seat on the left half of the table, -1 on the right: which way is in.
   --side: clamp(-1, (50.01 - var(--x)) * 1000, 1);
 
   width: var(--seat-w);
   transform: translate(-50%, calc(var(--avatar-size) / -2));
+
+  &.hero {
+    --shift: calc(var(--hero-card-w) - 2.5px);
+  }
 
   // Out of the hand: the picture fades and the writing dims, but the nameplate stays whole
   // and the tag that says why stays bright.
@@ -524,6 +515,33 @@
 .seat-6 { --x: 91; --y: 18; }
 .seat-7 { --x: 97; --y: 57; }
 .seat-8 { --x: 81; --y: 87; }
+
+// The pair along the top of a full table bet down it, rather than at each other, and those
+// either side of your own up it.
+.table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) {
+  .seat-4,
+  .seat-5 {
+    --bet-squash: 1.25;
+  }
+
+  .seat-1,
+  .seat-8 {
+    --bet-squash: 1;
+  }
+
+  :is(.seat-3, .seat-6) .bet-stack {
+    --lift: 3px;
+  }
+
+  :is(.seat-4, .seat-5) .bet-stack {
+    --lift: -5px;
+  }
+
+  // Clear of the dealer button as they are.
+  :is(.seat-1, .seat-4, .seat-5, .seat-8).is-dealer .bet-stack {
+    --dealer-room: 0px;
+  }
+}
 
 .table-screen[data-seats='2'] {
   .seat-0 { --x: 50; --y: 96; }
@@ -663,19 +681,17 @@
   pointer-events: none;
 }
 
-// Hole cards: an opponent's pair is tucked behind the top-right of the
-// avatar, fanned; yours, and any shown at showdown, sit across it
-// at full size.
-// An opponent's cards are tucked against the side of the avatar that faces the
-// middle of the table -- right of it on the left of the table, left of it on the right --
-// so the seats down the right-hand side never push their cards off the screen.
+// Hole cards. An opponent's pair is fanned and tucked against the foot of the avatar, on
+// the side of it that faces the middle of the table -- right of it on the left of the
+// table, left of it on the right -- so the seats down the right-hand side never push their
+// cards off the screen. All of them go by the size of the picture they belong to.
 .hole-cards {
-  // How far past the avatar's edge the cards reach, and how far above its top.
-  --hole-reach: 38px;
-  --hole-rise: 8px;
+  --hole-card-w: calc(var(--avatar-size) * 0.46);
+  // How far past the avatar's edge the cards reach.
+  --hole-reach: calc(var(--avatar-size) * 0.34);
 
   position: absolute;
-  top: calc(var(--hole-rise) * -1);
+  bottom: calc(var(--avatar-size) * 0.01);
   left: calc(50% + var(--side) * (var(--avatar-size) / 2 + var(--hole-reach)));
   z-index: 1;
   transform: translateX(calc(-50% - var(--side) * 50%));
@@ -684,7 +700,7 @@
   pointer-events: none;
 
   app-playing-card {
-    --card-width: 40px;
+    --card-width: var(--hole-card-w);
   }
 
   app-playing-card:first-child {
@@ -692,38 +708,33 @@
   }
 
   app-playing-card:nth-child(2) {
-    margin-left: -18px;
+    margin-left: calc(var(--hole-card-w) * -0.45);
     transform: rotate(10deg);
   }
 
   &.is-hero,
   &.is-revealed {
-    top: auto;
-    right: auto;
-    bottom: 22%;
-    left: 50%;
-    gap: 3px;
-    transform: translateX(-50%);
+    gap: 0;
 
     app-playing-card {
-      --card-width: var(--hero-card-w);
-
       margin-left: 0;
       transform: none;
     }
   }
 
-  // Your own two cards are held as a hand: slightly fanned, overlapping a touch.
+  // Your own two, upright beside your picture, their foot behind the nameplate's end.
   &.is-hero {
-    gap: 0;
+    top: calc(var(--avatar-size) * 0.12);
+    bottom: auto;
+    left: calc(50% + var(--seat-w) / 2 - 3px);
+    transform: none;
 
-    app-playing-card:first-child {
-      transform: rotate(-5deg) translateY(2px);
+    app-playing-card {
+      --card-width: var(--hero-card-w);
     }
 
     app-playing-card:nth-child(2) {
-      margin-left: -10px;
-      transform: rotate(5deg) translateY(2px);
+      margin-left: -2px;
     }
   }
 
@@ -731,10 +742,11 @@
   // nameplate, so a seat with its cards up takes no more room than one without.
   &.is-revealed {
     bottom: calc(var(--seat-w) * -0.065);
-    gap: 0;
+    left: 50%;
+    transform: translateX(-50%);
 
     app-playing-card {
-      --card-width: calc(var(--seat-w) * 0.4);
+      --card-width: calc(var(--seat-w) * 0.34);
     }
   }
 }
@@ -861,14 +873,9 @@
   }
 }
 
-// Your own line goes over your cards rather than across them, and over your bet too
-// when there is one, which sits just above the cards.
-.seat.hero:has(.hole-cards.is-hero app-playing-card) .chat-bubble {
-  bottom: calc(100% + var(--hero-card-w) * 1.56 - var(--avatar-size) * 0.78 + 8px);
-}
-
-.seat.hero:has(.hole-cards.is-hero app-playing-card):has(.bet-stack) .chat-bubble {
-  bottom: calc(100% + var(--hero-card-w) * 1.56 - var(--avatar-size) * 0.78 + 38px);
+// Your own line goes over your bet when there is one, which is just above your seat.
+.seat.hero:has(.bet-stack) .chat-bubble {
+  bottom: calc(100% + 40px);
 }
 
 @keyframes bubble-in {
@@ -1021,7 +1028,7 @@
   --uy: calc(var(--dy) / var(--len));
   // The seat box plus the pill's half size, and room for the dealer button on the
   // one seat that has it beside its nameplate.
-  --half-w: calc(var(--seat-w) / 2 + var(--pill-half-w, 34px) + var(--dealer-room, 0px));
+  --half-w: calc(var(--seat-w) / 2 + var(--pill-half-w, 44px) + var(--dealer-room, 0px));
   --half-h: calc(var(--seat-h) / 2 + 12px);
   // A seat in the lower half lifts its bet a little, clear of your own cards.
   --lift: calc(min(0, 50 - var(--y)) * var(--bet-lift, 0.6px));
@@ -1047,9 +1054,10 @@
   --dealer-room: 26px;
 }
 
-// Your own bet sits just above your cards, between them and the pot.
+// Your own bet sits just above your picture and your cards, between them and the pot.
 .seat.hero .bet-stack {
-  top: calc(var(--avatar-size) * 0.78 - var(--hero-card-w) * 1.56 - 6px);
+  top: -5px;
+  left: calc(50% + var(--shift));
   transform: translate(-50%, -100%);
 }
 
@@ -1123,6 +1131,13 @@
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
+
+  // Nobody is beside you at the foot of the table, so yours is one line however long.
+  .seat.hero & {
+    width: max-content;
+    min-width: calc(var(--seat-w) * 1.18);
+    white-space: nowrap;
+  }
 }
 
 // The dealer button, beside the nameplate on whichever side faces the middle
@@ -1146,6 +1161,11 @@
   color: #14161f;
   font-size: 10px;
   font-weight: 900;
+}
+
+// Your cards are on that side of you.
+.seat.hero .dealer-button {
+  --side: -1;
 }
 
 // The note under the board while an all-in hand is run out.
@@ -1916,7 +1936,7 @@ app-table-fx {
 .act-raise {
   background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: 0 2px 10px rgb(31 127 229 / 28%);
+  box-shadow: 0 2px 10px rgb(var(--accent-rgb) / 28%);
 
   &:hover:not(:disabled) {
     background: var(--accent-hover);
@@ -2360,50 +2380,59 @@ app-table-fx {
 @media (width <= 680px) and (orientation: portrait), (width <= 680px) and (height > 500px) {
   // Phones get Stake's mobile table: the oval stands upright and the seats
   // run down its two long sides.
-  .table-stage {
-    --felt-ratio: 0.64;
-    --avatar-size: 54px;
-    // What the top and bottom seats stick out beyond the oval, VPIP stars included.
-    --seat-reserve: 68px;
-
-    padding: var(--space-2) var(--space-2);
+  //
+  // The buttons over the foot of the table take no room from it: they are at either side,
+  // where the table is not (.dock-tools).
+  .table-screen {
+    --tool-size: 42px;
+    --tools-room: calc(var(--tool-size) + 6px);
   }
 
-  // The box the table is drawn in, as big as the phone allows: as tall as the space
-  // between the bar and the dock lets it, and between 0.58 and 0.72 wide for each unit of
-  // height. The table in it keeps the proportions of its own picture (.felt-art), which is
-  // narrower, and the seats stand round the picture.
-  //
-  // The bottom seat's nameplate hangs 30px further below the oval than the top seat's
-  // avatar rises above it, so a centred oval left a band of empty felt-coloured space
-  // under the bar and crowded the dock. It sits half that difference higher instead, and a
-  // little more, for the box a face-up hand has under its nameplate.
-  .felt {
-    --felt-w: min(100cqw - 34px, (100cqh - var(--seat-reserve)) * 0.72);
-    // How wide the picture comes out: this box's height at felt-tall.webp's proportions.
-    // Only for what is inside the felt, where 100cqw is the felt itself -- so the height
-    // below, as they see it.
-    --table-w: calc(min(100cqh - var(--seat-reserve), 100cqw / 0.58) * 404 / 746);
+  .table-stage {
+    --felt-ratio: 0.66;
+    --avatar-size: 54px;
+    // Kept under the bottom seat's nameplate, for what the viewer is holding, on the rail.
+    --foot-room: 15px;
 
-    top: -18px;
-    width: var(--felt-w);
-    height: min(100cqh - var(--seat-reserve), var(--felt-w) / 0.58);
+    align-items: start;
+    padding: 0;
+  }
+
+  // All the room there is. As tall as the space between the bar and the buttons, the
+  // pictures along the top just clear of the bar; and as wide as leaves the nameplates down
+  // its sides on the screen. The picture is stretched to it: the room comes before the
+  // picture's own proportions, up to a point.
+  .felt {
+    // Where the highest seat is, as a share of the table's height. Its picture's top is 5px
+    // under the bar, however tall the table comes out.
+    --top-seat: 0.03;
+    --top-room: max(4px, (var(--avatar-size) / 2 + 5px - 100cqh * var(--top-seat)) / (1 - var(--top-seat)));
+    --felt-h: calc(100cqh - var(--top-room) - 1px);
+    // For what is inside the felt, where 100cqw is the felt itself.
+    --table-w: 100cqw;
+
+    top: var(--top-room);
+    width: min((100cqw - var(--avatar-size) * 1.455 - 6px) / 0.88, var(--felt-h) * 0.8);
+    height: var(--felt-h);
     aspect-ratio: auto;
   }
 
-  // --x is a share of the table's own width, so a seat down the side keeps to its edge
-  // whatever the phone's shape. On a narrow table, where two bets would not fit between
-  // the nameplates facing each other, the sides move out until they do, but never so far
-  // that a seat's middle leaves the table (0.44 of the ring is 0.5 of the table) -- unless
-  // the table is too small to seat anybody along its edge, as under a tournament's details
-  // on a short phone, where they keep the room there is.
-  .seat {
-    --hero-card-w: 50px;
-    --ring-w: max(
-      var(--table-w),
-      min((var(--seat-w) + 122px) / 0.88, max(var(--table-w) * 0.5 / 0.44, min(100cqw, 196px))));
+  .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .felt {
+    --top-seat: 0.04;
+  }
 
-    left: calc(50% + (var(--x) - 50) / 100 * var(--ring-w));
+  .table-screen[data-seats='5'] .felt {
+    --top-seat: 0.09;
+  }
+
+  .table-screen[data-seats='3'] .felt {
+    --top-seat: 0.26;
+  }
+
+  // The bottom seat stands on the rail at the foot of the table, all of it.
+  .seat-0,
+  .table-screen[data-seats] .seat-0 {
+    top: calc(100% - var(--avatar-size) / 2 - var(--pod-h) + var(--pod-lap) - var(--foot-room));
   }
 
   // The seats along the top of the upright table (all sit above 10% of its height) have
@@ -2413,23 +2442,19 @@ app-table-fx {
   }
 
   .table-centre {
-    top: 52%;
+    top: 49%;
     width: 92%;
   }
 
-  // The upright table, felt-tall.webp (404 x 746), the full height of the felt and never
-  // out of its own proportions: drawn whole, with nothing between its ends to stretch.
+  // The upright table, felt-tall.webp (404 x 746), drawn whole.
   .felt-art {
-    width: var(--table-w);
-    margin-inline: auto;
     background: url('../../assets/table/felt-tall.webp') center / 100% 100% no-repeat;
     border-image: none;
   }
 
-  // Five across the cloth. On a short phone that would make them too small to read, so
-  // there they may reach over the rail, but not past it.
+  // Five across the cloth.
   .board app-playing-card {
-    --card-width: clamp(28px, max(var(--table-w) * 0.16, min(40px, var(--table-w) * 0.178)), 56px);
+    --card-width: clamp(28px, min(var(--avatar-size) * 0.76, var(--table-w) * 0.14), 64px);
   }
 
   // Wraps inside the cloth, which is four fifths of the picture.
@@ -2439,15 +2464,6 @@ app-table-fx {
 
   .table-empty-title {
     font-size: clamp(12px, var(--table-w) * 0.07, var(--text-md));
-  }
-
-  .hole-cards {
-    --hole-reach: 24px;
-    --hole-rise: 4px;
-
-    app-playing-card {
-      --card-width: 30px;
-    }
   }
 
   // Sized to sit inside the cloth: at the old 22cqw the name ran off both sides.
@@ -2468,30 +2484,57 @@ app-table-fx {
     }
   }
 
-  // The caption sits low on the cloth, clear of the board, as on Stake mobile -- and
-  // below the bets of the two lower side seats, which used to sit on top of it.
+  // The name is behind the board, and the caption under the pot, above the bets of the
+  // lower seats.
   .felt-print {
-    gap: 52cqw;
-    transform: translate(-50%, -30%);
+    inset: 0;
+    display: block;
+    transform: none;
   }
 
-  .seat-0 { --x: 50; --y: 97; }
-  .seat-1 { --x: 10; --y: 83; }
-  .seat-2 { --x: 6; --y: 62; }
-  .seat-3 { --x: 6; --y: 26; }
-  .seat-4 { --x: 24; --y: 6; }
-  .seat-5 { --x: 76; --y: 6; }
-  .seat-6 { --x: 94; --y: 26; }
-  .seat-7 { --x: 94; --y: 62; }
-  .seat-8 { --x: 90; --y: 83; }
+  .felt-logo,
+  .felt-caption {
+    position: absolute;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  .felt-logo {
+    top: 46%;
+  }
+
+  .felt-caption {
+    top: 62.5%;
+  }
+
+  // The note under the pot is where it is, and what a table with no hand yet has to say is
+  // where the name is.
+  .felt:has(.runout-note) .felt-caption,
+  .felt:has(.table-empty) .felt-logo {
+    visibility: hidden;
+  }
+
+  .seat-0 { --x: 50; --y: 90; }
+  .seat-1 { --x: 8; --y: 76; }
+  .seat-2 { --x: 6; --y: 54; }
+  .seat-3 { --x: 6; --y: 27; }
+  .seat-4 { --x: 27; --y: 4; }
+  .seat-5 { --x: 73; --y: 4; }
+  .seat-6 { --x: 94; --y: 27; }
+  .seat-7 { --x: 94; --y: 54; }
+  .seat-8 { --x: 92; --y: 76; }
 
   // Where the table is narrow, seats near one another bet up or down the table rather than
   // towards each other: the pair along the top, and those either side of your own bet.
-  .seat-1,
-  .seat-8 { --bet-squash: 0.7; }
+  .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) {
+    .seat-1,
+    .seat-8 { --bet-squash: 0.7; }
 
-  .seat-4,
-  .seat-5 { --bet-squash: 0.6; }
+    .seat-4,
+    .seat-5 { --bet-squash: 0.6; }
+
+    :is(.seat-3, .seat-4, .seat-5, .seat-6) .bet-stack { --lift: 0px; }
+  }
 
   // Smaller tables put these seats elsewhere, with room to bet the usual way.
   .table-screen:is([data-seats='2'], [data-seats='3'], [data-seats='4'], [data-seats='5'], [data-seats='6']) .seat {
@@ -2499,18 +2542,18 @@ app-table-fx {
   }
 
   .table-screen[data-seats='2'] {
-    .seat-0 { --x: 50; --y: 97; }
+    .seat-0 { --x: 50; --y: 90; }
     .seat-1 { --x: 50; --y: 3; }
   }
 
   .table-screen[data-seats='3'] {
-    .seat-0 { --x: 50; --y: 97; }
+    .seat-0 { --x: 50; --y: 90; }
     .seat-1 { --x: 6; --y: 26; }
     .seat-2 { --x: 94; --y: 26; }
   }
 
   .table-screen[data-seats='4'] {
-    .seat-0 { --x: 50; --y: 97; }
+    .seat-0 { --x: 50; --y: 90; }
     // Above the board: level with it, their cards lay over the ends of it.
     .seat-1 { --x: 6; --y: 23; }
     .seat-2 { --x: 50; --y: 3; }
@@ -2518,56 +2561,91 @@ app-table-fx {
   }
 
   .table-screen[data-seats='5'] {
-    .seat-0 { --x: 50; --y: 97; }
-    .seat-1 { --x: 6; --y: 72; }
+    .seat-0 { --x: 50; --y: 90; }
+    .seat-1 { --x: 6; --y: 70; }
     .seat-2 { --x: 18; --y: 9; --bet-squash: 1; }
     .seat-3 { --x: 82; --y: 9; --bet-squash: 1; }
-    .seat-4 { --x: 94; --y: 72; }
+    .seat-4 { --x: 94; --y: 70; }
   }
 
   .table-screen[data-seats='6'] {
-    .seat-0 { --x: 50; --y: 97; }
-    .seat-1 { --x: 6; --y: 72; }
-    .seat-2 { --x: 6; --y: 23; }
+    .seat-0 { --x: 50; --y: 90; }
+    .seat-1 { --x: 6; --y: 70; }
+    .seat-2 { --x: 6; --y: 24; }
     .seat-3 { --x: 50; --y: 3; }
-    .seat-4 { --x: 94; --y: 23; }
-    .seat-5 { --x: 94; --y: 72; }
+    .seat-4 { --x: 94; --y: 24; }
+    .seat-5 { --x: 94; --y: 70; }
   }
 
-  // A slimmer dock, so the table gets the height: smaller rows and gaps, no slider
-  // (the presets, the steppers and the keypad cover sizing), and the presets
-  // sharing the row evenly. Buttons stay 44px, a comfortable touch target.
-  // The Fold, Check, Call and Bet buttons are 31px -- 70% of the 44 they were -- and
-  // the room goes to the table.
+  // One row of buttons, so the table gets the height. The Fold, Check, Call and Raise
+  // buttons are 31px -- 70% of the 44 they were.
   .action-dock {
-    --tools-height: 26px;
-    --sizing-height: 30px;
     --slot-height: 31px;
-    --bet-col: 36%;
-    --row-gap: 6px;
-    --key-height: 30px;
 
-    gap: 6px;
-    padding: 6px var(--space-2) var(--space-2);
+    position: relative;
+    padding: 4px var(--space-2) var(--space-2);
   }
 
-  .sizing-slider {
+  // Over the foot of the table rather than under it: chat and emotes at one side, the
+  // options at the other, and between them, on the rail, what the viewer is holding.
+  .dock-tools {
+    --tool-lift: 0px;
+
+    position: absolute;
+    right: var(--space-2);
+    bottom: 100%;
+    left: var(--space-2);
+    width: auto;
+    max-width: none;
+    height: var(--tool-size);
+    margin-bottom: 2px;
+    pointer-events: none;
+
+    > * {
+      pointer-events: auto;
+    }
+
+    > .hand-strength {
+      position: absolute;
+      bottom: -3px;
+      left: 50%;
+      justify-content: center;
+      max-width: calc(100% - 4 * var(--tool-size));
+      height: 15px;
+      padding: 0;
+      transform: translateX(-50%);
+      background: none;
+      border: 0;
+      font-size: 11px;
+      line-height: 15px;
+      pointer-events: none;
+    }
+  }
+
+  .hand-strength-label {
     display: none;
   }
 
-  .sizing-presets {
-    flex: 1;
-    min-width: 0;
+  .hand-strength-value {
+    color: #fff;
+    font-weight: var(--weight-medium);
+    text-shadow: 0 1px 3px #000, 0 0 2px #000;
   }
 
-  .preset {
-    flex: 1;
-    min-width: 0;
-    padding: 0 2px;
+  // Beside your picture rather than your nameplate, whose end is by the emote button.
+  .seat.hero .dealer-button {
+    top: calc(var(--avatar-size) * 0.5);
+    transform: translate(-50%, -50%) translateX(calc(-0.5 * var(--avatar-size) - 13px));
   }
 
-  .amount-step {
-    width: 28px;
+  // The same thing said of a hand that is face up, in the same place.
+  .table-screen:has(.seat.hero .hand-label) .hand-strength {
+    visibility: hidden;
+  }
+
+  // The chat board ends above the buttons over the table's foot.
+  app-table-chat {
+    --chat-foot: calc(var(--tools-room) + 4px);
   }
 
   // A narrow oval leaves little room between the seats, so the bet is a slim pill
@@ -2583,6 +2661,11 @@ app-table-fx {
 
   .chip-stack {
     display: none;
+  }
+
+  // No wider than the screen has room for beside a seat at its edge.
+  .seat:not(.hero) .hand-label {
+    width: calc(var(--seat-w) * 1.05);
   }
 
   .bet-pill {
@@ -2624,13 +2707,89 @@ app-table-fx {
     gap: var(--space-2);
   }
 
-
   .away-back {
     min-width: 140px;
   }
+}
 
-  .hand-strength {
-    font-size: var(--text-2xs);
+// Every phone, upright or on its side: a row of three buttons, each with its amount beside
+// its word. Pressing Raise brings the keypad and the slider up over the table, at the right,
+// and puts the quick amounts where Fold and Call were.
+@media (width <= 680px), (height <= 500px) and (orientation: landscape) {
+  .action-dock {
+    --bar-height: var(--slot-height);
+    --bet-col: calc((100% - 2 * var(--space-2)) / 3);
+    --key-height: 34px;
+  }
+
+  .action-bar {
+    position: relative;
+    grid-template-areas: 'slot bet';
+    grid-template-rows: var(--slot-height);
+  }
+
+  .act:not(.act-pre) {
+    flex-direction: row;
+    gap: 5px;
+  }
+
+  .act-sub {
+    font-size: inherit;
+    opacity: 1;
+  }
+
+  .act-raise .act-sub {
+    opacity: 1;
+  }
+
+  .raise-panel {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6px);
+    z-index: var(--z-drawer);
+    display: flex;
+    align-items: stretch;
+    gap: 5px;
+    animation: keypad-in var(--duration-fast) var(--ease-out);
+
+    .keypad {
+      position: static;
+      width: 156px;
+      max-width: none;
+      animation: none;
+    }
+  }
+
+  .raise-presets {
+    display: flex;
+    gap: 4px;
+    width: 100%;
+    animation: fade-in var(--duration-fast) var(--ease-out);
+
+    // What room there is goes by what each has to say.
+    .preset {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 0 2px;
+      background: var(--bg-raised);
+      border-color: var(--border-muted);
+      border-radius: var(--radius-md);
+      color: var(--text-primary);
+      font-size: var(--text-sm);
+
+      &.is-active {
+        background: var(--accent-dim);
+        border-color: var(--border-accent);
+        color: var(--accent-hover);
+      }
+    }
+
+    .raise-back {
+      display: grid;
+      place-items: center;
+      flex: 0 0 30px;
+      color: var(--text-secondary);
+    }
   }
 }
 
@@ -2643,7 +2802,7 @@ app-table-fx {
     grid-template-areas:
       'bar   bar'
       'stage dock';
-    grid-template-columns: minmax(0, 1fr) minmax(240px, 40%);
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 31%);
     grid-template-rows: auto minmax(0, 1fr);
   }
 
@@ -2654,40 +2813,39 @@ app-table-fx {
 
   .table-stage {
     grid-area: stage;
-    --avatar-size: 46px;
-    --seat-reserve: 84px;
+    --avatar-size: 42px;
+    --felt-ratio: 2;
 
-    padding: var(--space-2);
+    align-items: start;
+    padding: 0;
   }
 
+  // As on an upright phone, all the room there is: the pictures along the top just clear of
+  // the bar, the bottom seat's nameplate at the foot, and those down the sides on the screen.
   .felt {
-    width: min(100% - 96px, 1300px, calc((100cqh - var(--seat-reserve)) * var(--felt-ratio)));
+    --top-room: calc(var(--avatar-size) * 0.47);
+    --pod-room: calc(var(--avatar-size) * 1.07);
+
+    top: var(--top-room);
+    width: calc(100cqw - var(--avatar-size) * 1.455 + 4px);
+    height: calc(100cqh - var(--top-room) - var(--avatar-size) * 0.5);
+    aspect-ratio: auto;
   }
 
-  // As on an upright phone, the picture keeps its own proportions (felt-wide.webp, 882 x
-  // 411): the full width of the felt, and centred on its height.
+  // The table's picture (felt-wide.webp, 882 x 411), drawn whole.
   .felt-art {
-    height: calc(100cqw * 411 / 882);
-    margin-block: auto;
     background: url('../../assets/table/felt-wide.webp') center / 100% 100% no-repeat;
     border-image: none;
   }
 
-  .seat {
-    --hero-card-w: 42px;
-  }
-
-  .hole-cards {
-    --hole-reach: 23px;
-    --hole-rise: 5px;
-
-    app-playing-card {
-      --card-width: 26px;
-    }
+  // Its nameplate just inside the foot of the screen.
+  .seat-0,
+  .table-screen[data-seats] .seat-0 {
+    top: calc(100% - var(--pod-h) + var(--pod-lap) - 14px);
   }
 
   .board app-playing-card {
-    --card-width: clamp(28px, 7cqw, 48px);
+    --card-width: clamp(26px, min(var(--avatar-size) * 0.86, 6.8cqw), 48px);
   }
 
   // The board is right under the seats along the top: their box goes over the stack instead.
@@ -2699,11 +2857,8 @@ app-table-fx {
 
   .action-dock {
     --tools-height: 26px;
-    --sizing-height: 30px;
     --slot-height: 44px;
-    --bet-col: 40%;
-    --row-gap: 6px;
-    --key-height: 28px;
+    --key-height: 32px;
     --tool-size: 36px;
     --tool-lift: -4px;
 
@@ -2713,19 +2868,18 @@ app-table-fx {
     padding: var(--space-2);
   }
 
-  .sizing-slider {
-    display: none;
+  .raise-presets .preset {
+    font-size: 11px;
   }
 
-  .sizing-presets {
-    flex: 1;
-    min-width: 0;
+  // The tray is as wide as the column has room for, from its left edge.
+  .emote-tray {
+    left: calc(-1 * var(--tool-size) - var(--space-2));
+    width: min-content;
   }
 
-  .preset {
-    flex: 1;
-    min-width: 0;
-    padding: 0 2px;
+  .emote-grid {
+    grid-template-columns: repeat(4, 44px);
   }
 
   .act {
@@ -2734,18 +2888,30 @@ app-table-fx {
   }
 
   .act-pre {
-    gap: 4px;
+    gap: 6px;
     padding: 0 4px;
     font-size: var(--text-xs);
     line-height: 1.1;
     white-space: normal;
   }
 
+  .spectate-panel {
+    gap: var(--space-3);
+  }
 
-  // A short oval puts the top seat's nameplate where the pot sits; the middle of
-  // the table moves down into the room between it and your own cards.
-  .table-centre {
-    top: 54%;
+  .spectate-join {
+    flex: 1;
+    min-width: 0;
+  }
+
+  // The column is narrow, and there is nothing to raise while it is somebody else's turn:
+  // the queued actions have the row to themselves.
+  .action-bar:has(.act-pre) {
+    grid-template-areas: 'slot slot';
+
+    .bet-btn {
+      display: none;
+    }
   }
 }
 
@@ -2753,20 +2919,7 @@ app-table-fx {
 // end up covering each other and the pot, so the seats and their cards shrink.
 @media (width <= 360px) and (orientation: portrait) {
   .table-stage {
-    --avatar-size: 46px;
-    --seat-reserve: 62px;
-  }
-
-  .seat {
-    --hero-card-w: 40px;
-  }
-
-  .hole-cards {
-    --hole-reach: 16px;
-
-    app-playing-card {
-      --card-width: 22px;
-    }
+    --avatar-size: 48px;
   }
 }
 
@@ -2778,3 +2931,139 @@ app-table-fx {
   font-weight: var(--weight-semibold);
   opacity: 0.85;
 }
+
+// ------------------------------------------------- what is left of the window --
+// The main header is above the table, and above that a browser's own. Where the window is
+// short the dock and the bar over the table are lower, the seats are smaller, and the table
+// is longer for its height, so that the seats round it stay clear of one another.
+@media (width > 680px) and (height <= 820px) and (height > 500px) {
+  .table-bar {
+    padding-block: 3px;
+  }
+
+  .table-stage {
+    --felt-ratio: 1.95;
+
+    padding-block: 6px;
+  }
+
+  .action-dock {
+    --sizing-height: 30px;
+    --slot-height: 46px;
+    --row-gap: 6px;
+
+    gap: 5px;
+    padding-block: 4px 10px;
+  }
+}
+
+@media (width > 680px) and (height <= 720px) and (height > 500px) {
+  .table-stage {
+    --felt-ratio: 2.25;
+    --avatar-size: 50px;
+    --seat-reserve: 100px;
+
+    padding-block: 2px;
+  }
+
+  .action-dock {
+    --tools-height: 24px;
+    --sizing-height: 28px;
+    --slot-height: 40px;
+    --tool-size: 38px;
+
+    gap: 4px;
+    padding-block: 2px 8px;
+  }
+}
+
+// ...too short for nine full-size seats, or for any.
+@media (width <= 680px) and (orientation: portrait) and (height <= 740px) {
+  .table-screen[data-seats='7'],
+  .table-screen[data-seats='8'],
+  .table-screen[data-seats='9'] {
+    .table-stage {
+      --avatar-size: 46px;
+    }
+  }
+}
+
+// Nine round an upright table: the bets level with the pot go under it, beside it as it is.
+@media (width <= 680px) and (orientation: portrait) and (height <= 820px) {
+  .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) {
+    .pot {
+      padding: 1px 10px;
+      font-size: 13px;
+    }
+
+    .seat-2 .bet-stack,
+    .seat-7 .bet-stack {
+      --lift: 14px;
+    }
+  }
+}
+
+// The narrowest: the buttons over the table's foot keep off your nameplate.
+@media (width <= 340px) and (orientation: portrait) {
+  .table-screen,
+  .action-dock {
+    --tool-size: 38px;
+  }
+}
+
+@media (width <= 680px) and (orientation: portrait) and (height <= 600px) {
+  .table-screen .table-stage,
+  .table-screen[data-seats] .table-stage {
+    --avatar-size: 42px;
+  }
+}
+
+// Phones on their side.
+@media (orientation: landscape) and (height <= 500px) {
+  // The board, the pot and your own bet, one over another with nothing to spare.
+  .table-centre {
+    top: 47%;
+    gap: 0;
+  }
+
+  .board {
+    padding-block: 0;
+  }
+
+  .pot {
+    padding: 0 9px;
+    font-size: 12.5px;
+    line-height: 19px;
+  }
+}
+
+// A bet is a slim pill with just its coin, as on an upright phone.
+@media (orientation: landscape) and (height <= 500px) {
+  .bet-stack {
+    --pill-half-w: 24px;
+  }
+
+  .chip-stack {
+    display: none;
+  }
+
+  .bet-pill {
+    gap: 4px;
+    padding: 0 6px 0 3px;
+  }
+
+  .bet-amount {
+    font-size: var(--text-xs);
+  }
+
+  .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) :is(.seat-3, .seat-6) .bet-stack {
+    --lift: 8px;
+  }
+}
+
+@media (orientation: landscape) and (height <= 360px) {
+  .table-screen .table-stage {
+    --avatar-size: 38px;
+  }
+}
+// (end of what is left)

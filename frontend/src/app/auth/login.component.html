@@ -2,7 +2,7 @@
   <div class="auth-card" data-cy="login-card">
     <div class="auth-header" data-cy="login-header">
       <h1 class="auth-title" data-cy="login-title">
-        TruHoldem
+        <app-brand-logo class="auth-logo" [alt]="brand.name" />
       </h1>
       <p class="auth-subtitle" data-cy="login-subtitle">Sign in to your account</p>
     </div>
@@ -65,8 +65,13 @@
           <span class="checkmark"></span>
           Remember me
         </label>
-        <a href="#" class="forgot-password" data-cy="forgot-password-link">Forgot password?</a>
+        <button type="button" class="forgot-password" (click)="resetAsked = true" data-cy="forgot-password-link">
+          Forgot password?
+        </button>
       </div>
+      <p *ngIf="resetAsked" class="reset-note" role="status" data-cy="forgot-password-note">
+        Passwords can't be reset here yet.
+      </p>
 
       <button
         type="submit"

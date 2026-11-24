@@ -24,6 +24,7 @@ import { MAX_OPEN_TABLES, OpenTable, OpenTablesService, TableTabState } from '..
 import { MyTable, TableService, TableSummary } from '../../services/table.service';
 import { UiStateService } from '../../services/ui-state.service';
 import { IconComponent } from '../../shared/icon/icon.component';
+import { LoadingScreenComponent } from '../../shared/loading-screen/loading-screen.component';
 import { PlayingCardComponent } from '../../shared/playing-card/playing-card.component';
 import { TablesComponent } from '../../tables/tables.component';
 import { BuyInDialogComponent } from '../buy-in-dialog/buy-in-dialog.component';
@@ -79,7 +80,7 @@ interface TurnRing {
   selector: 'app-multi-table',
   standalone: true,
   imports: [NgFor, NgIf, DecimalPipe, IconComponent, PlayingCardComponent, GameTableComponent, TablesComponent,
-    BuyInDialogComponent],
+    BuyInDialogComponent, LoadingScreenComponent],
   templateUrl: './multi-table.component.html',
   styleUrls: ['./multi-table.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -134,6 +135,10 @@ export class MultiTableComponent implements OnInit {
   /** The table view on screen. */
   private readonly activeView = computed(() =>
     this.views().find(view => view.tableId() === this.open.activeId()) ?? null);
+
+  /** The tables are being put back, or the one on screen is still on its way. */
+  readonly loading = computed(() =>
+    this.restoring() || (this.open.activeId() !== null && (this.activeView()?.opening() ?? true)));
 
   private readonly activeState = computed(() => {
     const id = this.open.activeId();

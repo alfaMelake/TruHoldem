@@ -201,6 +201,64 @@ describe('AppComponent', () => {
     });
   });
 
+  describe('header', () => {
+    const header = () => fixture.nativeElement.querySelector('.app-header') as HTMLElement | null;
+
+    it('has the logo, by the brand\'s name', () => {
+      const home = header()!.querySelector('a.brand') as HTMLAnchorElement;
+
+      expect(home.getAttribute('aria-label')).toBe('TruHoldem home');
+      expect(home.querySelector('app-brand-logo img')!.getAttribute('src')).toContain('truholdem-logo');
+      expect(home.textContent!.trim()).toBe('');
+    });
+
+    it('is on a table\'s page too', async () => {
+      const router = TestBed.inject(Router);
+      router.resetConfig([{ path: 'game', children: [] }, { path: 'tournaments/:id/play', children: [] }]);
+
+      for (const url of ['/game?tableId=t1', '/tournaments/t-1/play']) {
+        await router.navigateByUrl(url);
+        fixture.detectChanges();
+        expect(component.isImmersive()).toBe(true);
+        expect(header()).toBeTruthy();
+      }
+    });
+  });
+
+  describe('on the way to a table', () => {
+    const loading = () => fixture.nativeElement.querySelector('[data-cy="loading-overlay"]') as HTMLElement | null;
+
+    it('shows the loading screen until the table\'s page is there, and not from table to table', async () => {
+      const router = TestBed.inject(Router);
+      let arrive!: () => void;
+      const wait = () => new Promise<boolean>(resolve => (arrive = () => resolve(true)));
+      router.resetConfig([
+        { path: 'tables', children: [] },
+        { path: 'game', canActivate: [wait], runGuardsAndResolvers: 'always', children: [] },
+      ]);
+      await router.navigateByUrl('/tables');
+      fixture.detectChanges();
+      expect(loading()).toBeNull();
+
+      const going = router.navigateByUrl('/game?tableId=t1');
+      await new Promise(resolve => setTimeout(resolve));
+      fixture.detectChanges();
+      expect(loading()).toBeTruthy();
+
+      arrive();
+      await going;
+      fixture.detectChanges();
+      expect(loading()).toBeNull();
+
+      const switching = router.navigateByUrl('/game?tableId=t2');
+      await new Promise(resolve => setTimeout(resolve));
+      fixture.detectChanges();
+      expect(loading()).toBeNull();
+      arrive();
+      await switching;
+    });
+  });
+
   describe('phone menu', () => {
     it('leads to the choice of games, and marks it on the tables too', async () => {
       const router = TestBed.inject(Router);

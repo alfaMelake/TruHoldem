@@ -11,6 +11,13 @@ export const BRAND = {
   /** Two-or-three letter mark for the header badge and tight spaces. */
   initials: 'TH',
   tagline: "Texas Hold'em Poker",
+  /** The logo, on a transparent ground for the app's dark one, and how big the larger file is. */
+  logo: {
+    src: 'assets/brand/truholdem-logo-480.webp',
+    src2x: 'assets/brand/truholdem-logo.webp',
+    width: 1032,
+    height: 224,
+  },
 } as const;
 
 /** Builds a document title, e.g. `pageTitle('Poker Room')` -> "Poker Room · TruHoldem". */

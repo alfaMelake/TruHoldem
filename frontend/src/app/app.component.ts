@@ -7,11 +7,13 @@ import { AuthService } from './services/auth.service';
 import { SoundService } from './services/sound.service';
 import { WalletService } from './services/wallet.service';
 import { NotificationComponent } from './shared/notification/notification.component';
+import { BrandLogoComponent } from './shared/brand-logo/brand-logo.component';
 import { IconComponent } from './shared/icon/icon.component';
+import { LoadingScreenComponent } from './shared/loading-screen/loading-screen.component';
 import { BRAND } from './shared/brand';
 
 /**
- * Routes that take over the whole viewport.
+ * Routes that take over everything under the header: a table's.
  *
  * The table is a fixed composition sized against the window, so the shell drops
  * its page padding and stops the page scrolling for these. Everything else keeps
@@ -19,12 +21,16 @@ import { BRAND } from './shared/brand';
  */
 const IMMERSIVE_ROUTES = [/^\/game(\/|\?|$)/, /^\/tournaments\/[^/]+\/play(\/|\?|$)/];
 
+function isTablePage(url: string): boolean {
+  return IMMERSIVE_ROUTES.some((route) => route.test(url));
+}
+
 @Component({
   selector: 'app-root',
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.scss'],
   standalone: true,
-  imports: [RouterModule, NotificationComponent, IconComponent, DecimalPipe],
+  imports: [RouterModule, NotificationComponent, BrandLogoComponent, IconComponent, LoadingScreenComponent, DecimalPipe],
 })
 export class AppComponent implements OnInit, OnDestroy {
   private readonly soundService = inject(SoundService);
@@ -53,9 +59,13 @@ export class AppComponent implements OnInit, OnDestroy {
     { initialValue: this.router.url }
   );
 
-  readonly isImmersive = computed(() =>
-    IMMERSIVE_ROUTES.some((route) => route.test(this.url()))
-  );
+  readonly isImmersive = computed(() => isTablePage(this.url()));
+
+  /** On the way to a table's page from any other. Going from table to table is that page's own. */
+  readonly openingTable = computed(() => {
+    const to = this.router.currentNavigation();
+    return !!to && !this.isImmersive() && isTablePage((to.finalUrl ?? to.extractedUrl).toString());
+  });
 
   /** Choosing a game, or a cash table. */
   readonly inPokerRoom = computed(() => /^\/(lobby|tables)(\/|\?|$)/.test(this.url()));

@@ -1,5 +1,7 @@
 import { Component, OnInit, EventEmitter, Output, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { BRAND } from '../shared/brand';
+import { BrandLogoComponent } from '../shared/brand-logo/brand-logo.component';
 import { IconComponent } from '../shared/icon/icon.component';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
@@ -10,7 +12,7 @@ import { parsePhoneNumber, phoneNumberValidator } from './phone-number';
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterModule, IconComponent],
+  imports: [CommonModule, ReactiveFormsModule, RouterModule, BrandLogoComponent, IconComponent],
   templateUrl: './login.component.html',
   styleUrls: ['./auth.component.scss']
 })
@@ -22,9 +24,14 @@ export class LoginComponent implements OnInit {
   private errorHandler = inject(ErrorHandlerService);
   private router = inject(Router);
 
+  protected readonly brand = BRAND;
+
   loginForm: FormGroup;
   isLoading = false;
   showPassword = false;
+
+  /** "Forgot password?" was pressed. There is no way to reset one yet, and it says so. */
+  resetAsked = false;
 
   constructor() {
     this.loginForm = this.fb.group({
