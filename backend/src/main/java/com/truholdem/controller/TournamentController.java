@@ -4,6 +4,7 @@ import com.truholdem.config.api.ApiV1Config;
 import com.truholdem.dto.*;
 import com.truholdem.model.*;
 import com.truholdem.service.GameAuthorizationService;
+import com.truholdem.service.TournamentActor;
 import com.truholdem.service.TournamentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -59,12 +60,18 @@ public class TournamentController {
     })
     public ResponseEntity<TournamentDetailResponse> createTournament(
             @Valid @RequestBody CreateTournamentRequest request) {
-        UUID userId = currentUserId();
-        String username = currentUsername();
-
-        Tournament tournament = tournamentService.createTournament(request, userId, username);
+        Tournament tournament = tournamentService.createTournament(request, currentActor());
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(TournamentDetailResponse.from(tournamentService.getTournament(tournament.getId())));
+    }
+
+    @PutMapping("/{id}")
+    @Operation(summary = "Edit a tournament before it starts",
+            description = "Replaces every setting. The organiser, or an administrator, before the start.")
+    public ResponseEntity<TournamentDetailResponse> updateTournament(@PathVariable UUID id,
+            @Valid @RequestBody CreateTournamentRequest request) {
+        tournamentService.updateTournament(id, request, currentActor());
+        return ResponseEntity.ok(TournamentDetailResponse.from(tournamentService.getTournament(id)));
     }
 
     // ------------------------------------------------------------------- reading --
@@ -92,7 +99,15 @@ public class TournamentController {
             description = "Whether you are registered, which table to open, and whether you can rebuy or add on")
     public ResponseEntity<MyTournamentStatusDto> getMyStatus(@PathVariable UUID id) {
         UUID userId = authorizationService.getCurrentUserId().orElse(null);
-        return ResponseEntity.ok(MyTournamentStatusDto.of(tournamentService.getTournament(id), userId));
+        boolean admin = userId != null && authorizationService.isAdmin();
+        return ResponseEntity.ok(MyTournamentStatusDto.of(tournamentService.getTournament(id), userId, admin));
+    }
+
+    @GetMapping("/history/me")
+    @Operation(summary = "My tournament record",
+            description = "Every tournament entry of the signed-in player, with places, prizes and totals")
+    public ResponseEntity<TournamentService.PlayerTournamentHistory> getMyHistory() {
+        return ResponseEntity.ok(tournamentService.getPlayerHistory(currentUserId()));
     }
 
     // -------------------------------------------------------------- registration --
@@ -113,6 +128,28 @@ public class TournamentController {
 
         tournamentService.registerPlayer(id, userId, username);
         return ResponseEntity.ok(TournamentDetailResponse.from(tournamentService.getTournament(id)));
+    }
+
+    @PostMapping("/{id}/reenter")
+    @Operation(summary = "Re-enter",
+            description = "A new entry after busting, in a re-entry tournament while late registration is open")
+    public ResponseEntity<TournamentDetailResponse> reenter(@PathVariable UUID id) {
+        tournamentService.reenter(id, currentUserId(), currentUsername());
+        return ResponseEntity.ok(TournamentDetailResponse.from(tournamentService.getTournament(id)));
+    }
+
+    @PostMapping("/{id}/waitlist")
+    @Operation(summary = "Join the waiting list", description = "Queue for a place in a full tournament")
+    public ResponseEntity<TournamentDetailResponse> joinWaitlist(@PathVariable UUID id) {
+        tournamentService.joinWaitlist(id, currentUserId(), currentUsername());
+        return ResponseEntity.ok(TournamentDetailResponse.from(tournamentService.getTournament(id)));
+    }
+
+    @DeleteMapping("/{id}/waitlist")
+    @Operation(summary = "Leave the waiting list")
+    public ResponseEntity<Void> leaveWaitlist(@PathVariable UUID id) {
+        tournamentService.leaveWaitlist(id, currentUserId());
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}/register")
@@ -137,31 +174,38 @@ public class TournamentController {
     // ------------------------------------------------------------------- control --
 
     @PostMapping("/{id}/start")
-    @Operation(summary = "Start tournament", description = "Starts the tournament early (organiser only)")
+    @Operation(summary = "Start tournament",
+            description = "Starts the tournament now: its organiser before the start, or an administrator")
     public ResponseEntity<TournamentDetailResponse> startTournament(@PathVariable UUID id) {
-        tournamentService.startTournament(id, currentUserId());
+        tournamentService.startTournament(id, currentActor());
         return ResponseEntity.ok(TournamentDetailResponse.from(tournamentService.getTournament(id)));
     }
 
     @PostMapping("/{id}/pause")
     @Operation(summary = "Pause tournament",
-            description = "Stops the clock; hands in progress finish, no new ones are dealt (organiser only)")
+            description = "Stops the clock; hands in progress finish, no new ones are dealt (administrators)")
     public ResponseEntity<TournamentDetailResponse> pauseTournament(@PathVariable UUID id) {
-        tournamentService.pauseTournament(id, currentUserId());
+        tournamentService.pauseTournament(id, currentActor());
         return ResponseEntity.ok(TournamentDetailResponse.from(tournamentService.getTournament(id)));
     }
 
     @PostMapping("/{id}/resume")
-    @Operation(summary = "Resume tournament", description = "Restarts the clock where it stopped (organiser only)")
+    @Operation(summary = "Resume tournament", description = "Restarts the clock where it stopped (administrators)")
     public ResponseEntity<TournamentDetailResponse> resumeTournament(@PathVariable UUID id) {
-        tournamentService.resumeTournament(id, currentUserId());
+        tournamentService.resumeTournament(id, currentActor());
         return ResponseEntity.ok(TournamentDetailResponse.from(tournamentService.getTournament(id)));
     }
 
+    /** Why a tournament is being called off. */
+    public record CancelRequest(String reason) {
+    }
+
     @PostMapping("/{id}/cancel")
-    @Operation(summary = "Cancel tournament", description = "Calls the tournament off (organiser only)")
-    public ResponseEntity<TournamentDetailResponse> cancelTournament(@PathVariable UUID id) {
-        tournamentService.cancelTournament(id, currentUserId());
+    @Operation(summary = "Cancel tournament",
+            description = "Calls the tournament off: its organiser before the start, an administrator at any time")
+    public ResponseEntity<TournamentDetailResponse> cancelTournament(@PathVariable UUID id,
+            @RequestBody(required = false) CancelRequest request) {
+        tournamentService.cancelTournament(id, currentActor(), request == null ? null : request.reason());
         return ResponseEntity.ok(TournamentDetailResponse.from(tournamentService.getTournament(id)));
     }
 
@@ -221,6 +265,10 @@ public class TournamentController {
     }
 
     // ------------------------------------------------------------------ helpers --
+
+    private TournamentActor currentActor() {
+        return new TournamentActor(currentUserId(), currentUsername(), authorizationService.isAdmin());
+    }
 
     private UUID currentUserId() {
         return authorizationService.getCurrentUserId()

@@ -17,55 +17,63 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("Tournament seating and payouts")
 class TournamentSeatingTest {
 
-    private static Game tableWithSeats(int maxSeats, int buttonSeat, int... occupied) {
+    /** A table whose last hand had its small blind at {@code lastSmall} and big blind at {@code lastBig}. */
+    private static Game tableWithSeats(int maxSeats, int lastSmall, int lastBig, int... occupied) {
         Game game = new Game();
         game.setMaxSeats(maxSeats);
-        game.setButtonSeatPosition(buttonSeat);
+        game.setLastSmallBlindSeat(lastSmall);
+        game.setLastBigBlindSeat(lastBig);
         for (int seat : occupied) {
             Player p = new Player("seat" + seat, 1000);
             p.setSeatPosition(seat);
             p.setUserId(UUID.randomUUID());
             game.addPlayer(p);
         }
-        game.getPlayers().stream().filter(p -> p.getSeatPosition() == buttonSeat).findFirst()
-                .ifPresent(p -> game.setDealerPosition(game.getPlayers().indexOf(p)));
         return game;
+    }
+
+    private static UUID at(Game game, int seat) {
+        return game.getPlayers().stream().filter(p -> p.getSeatPosition() == seat).findFirst().orElseThrow().getUserId();
     }
 
     @Test
     @DisplayName("the player who moves is the one who would be big blind next")
     void nextBigBlindMoves() {
-        // Button on seat 0: next hand the button is seat 2, small blind 4, big blind 6.
-        Game game = tableWithSeats(9, 0, 0, 2, 4, 6, 8);
-        UUID bigBlind = game.getPlayers().stream().filter(p -> p.getSeatPosition() == 6)
-                .findFirst().orElseThrow().getUserId();
-
-        assertThat(TournamentSeating.nextBigBlind(game)).contains(bigBlind);
+        // Last hand: small blind seat 2, big blind seat 4. The big blind moves on to seat 6.
+        Game game = tableWithSeats(9, 2, 4, 0, 2, 4, 6, 8);
+        assertThat(TournamentSeating.nextBigBlind(game)).contains(at(game, 6));
     }
 
     @Test
-    @DisplayName("heads-up, the big blind is the seat that is not the button")
+    @DisplayName("heads-up, the big blind goes to whoever did not post it last hand")
     void headsUpBigBlind() {
-        Game game = tableWithSeats(6, 1, 1, 3);
-        UUID other = game.getPlayers().stream().filter(p -> p.getSeatPosition() == 1)
-                .findFirst().orElseThrow().getUserId();
-        // The button moves from seat 1 to seat 3, so seat 1 posts the big blind.
-        assertThat(TournamentSeating.nextBigBlind(game)).contains(other);
+        Game game = tableWithSeats(6, 1, 3, 1, 3);
+        assertThat(TournamentSeating.nextBigBlind(game)).contains(at(game, 1));
     }
 
     @Test
-    @DisplayName("a moved player takes the seat that is big blind soonest, never the small blind")
+    @DisplayName("a moved player takes the seat the big blind reaches first")
     void worstSeat() {
-        // Next button seat 2. Seat 3 would be the small blind; seat 5 sits between the
-        // small blind (4) and seat 6, so it would be big blind next.
-        Game game = tableWithSeats(9, 0, 0, 2, 4, 6, 8);
+        // Last big blind on seat 4: free seat 5 is the next big blind's seat.
+        Game game = tableWithSeats(9, 2, 4, 0, 2, 4, 6, 8);
         assertThat(TournamentSeating.worstFreeSeat(game)).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("a moved player avoids the next small blind's seat while another is free")
+    void notTheSmallBlindSeat() {
+        // The big blind (seat 1) has gone: seat 1 is next hand's small blind seat, so seat 4 is taken.
+        Game game = tableWithSeats(6, 0, 1, 0, 2, 3, 5);
+        assertThat(TournamentSeating.worstFreeSeat(game)).isEqualTo(4);
+        // With only that seat free, it is given (the newcomer sits that hand out).
+        Game full = tableWithSeats(4, 0, 1, 0, 2, 3);
+        assertThat(TournamentSeating.worstFreeSeat(full)).isEqualTo(1);
     }
 
     @Test
     @DisplayName("a full table has no seat to offer")
     void fullTable() {
-        Game game = tableWithSeats(3, 0, 0, 1, 2);
+        Game game = tableWithSeats(3, 0, 1, 0, 1, 2);
         assertThat(TournamentSeating.worstFreeSeat(game)).isEqualTo(-1);
     }
 

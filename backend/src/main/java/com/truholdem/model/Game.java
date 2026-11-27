@@ -47,7 +47,10 @@ public class Game {
     public static final int DEFAULT_MAX_SEATS = 6;
 
     /** Seconds to act, when a table is created without being told otherwise. */
-    public static final int DEFAULT_TURN_SECONDS = 30;
+    public static final int DEFAULT_TURN_SECONDS = 40;
+
+    /** Seconds a seat has to decide whether to straddle. */
+    public static final int STRADDLE_SECONDS = 5;
 
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
@@ -186,6 +189,50 @@ public class Game {
     private Instant runoutNextAt;
 
     /**
+     * The seat on the clock is being offered a straddle rather than a betting decision: a
+     * blind raise to {@link #straddleAmount() twice the bet}, made before the hand's first
+     * action. Straddles are blind, so while one is being decided nobody is shown their own
+     * hole cards. Cleared once the straddles are settled, and with the hand.
+     */
+    @Column(name = "straddle_open", columnDefinition = "boolean not null default false")
+    private boolean straddleOpen;
+
+    /**
+     * How the last hand's pots were paid: a row per seat eligible for each pot, with what it
+     * took. Written once, by the settlement, and cleared with the hand.
+     */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "game_pot_shares", joinColumns = @JoinColumn(name = "game_id"))
+    @OrderColumn(name = "share_order")
+    private List<PotShare> potShares = new ArrayList<>();
+
+    /**
+     * Counts the decisions put to the table: it moves on whenever the turn changes hands, a
+     * straddle is offered, a runout starts or a hand is settled. A client sends back the number
+     * it saw with each action, so an action chosen against a table that has since moved on --
+     * delayed in transit, replayed, or racing the turn clock -- is refused instead of applied
+     * to a decision it was never meant for.
+     */
+    @Column(name = "action_sequence", columnDefinition = "integer not null default 0")
+    private int actionSequence;
+
+    /**
+     * The account that made this table through the API, or null for the lobby's own tables,
+     * tournament tables, and tables made before owners were recorded. Only it, or an admin,
+     * may remove the table.
+     */
+    @Column(name = "created_by_user_id")
+    private UUID createdByUserId;
+
+    /** The seat that posted the last hand's small blind, or -1. Marks who it passed. */
+    @Column(name = "last_small_blind_seat", columnDefinition = "integer not null default -1")
+    private int lastSmallBlindSeat = -1;
+
+    /** The seat that posted the last hand's big blind, or -1. Marks who it passed. */
+    @Column(name = "last_big_blind_seat", columnDefinition = "integer not null default -1")
+    private int lastBigBlindSeat = -1;
+
+    /**
      * The tournament this table is part of, or null for a cash table.
      *
      * <p>A tournament table is dealt by the tournament director rather than by the cash
@@ -195,6 +242,13 @@ public class Game {
      */
     @Column(name = "tournament_id")
     private UUID tournamentId;
+
+    /**
+     * When the last hand at this table was settled. A tournament orders players busted at
+     * different tables by it, and deals the next hand a set time after it.
+     */
+    @Column(name = "hand_ended_at")
+    private Instant handEndedAt;
 
     /**
      * Which of the room's lobby tables this is, as configured ({@code app.lobby.tables}),
@@ -550,6 +604,147 @@ public class Game {
         this.runoutNextAt = runoutNextAt;
     }
 
+    public List<PotShare> getPotShares() {
+        return potShares;
+    }
+
+    public int getActionSequence() {
+        return actionSequence;
+    }
+
+    public void setActionSequence(int actionSequence) {
+        this.actionSequence = actionSequence;
+    }
+
+    public UUID getCreatedByUserId() {
+        return createdByUserId;
+    }
+
+    public void setCreatedByUserId(UUID createdByUserId) {
+        this.createdByUserId = createdByUserId;
+    }
+
+    /**
+     * Contradictions in the table's state, which should never exist: checked after every
+     * action (logged as errors if found) and asserted empty by the tests after every step.
+     */
+    @JsonIgnore
+    public List<String> stateViolations() {
+        List<String> violations = new ArrayList<>();
+        if (currentPot < 0) {
+            violations.add("negative pot");
+        }
+        boolean live = isHandInProgress();
+        for (Player p : players) {
+            String who = p.getName();
+            if (p.getChips() < 0) {
+                violations.add(who + " has a negative stack");
+            }
+            if (p.getBetAmount() < 0 || p.getTotalBetInRound() < 0) {
+                violations.add(who + " has a negative bet");
+            }
+            if (p.getBetAmount() > p.getTotalBetInRound()) {
+                violations.add(who + " has more in front of them this round than in the whole hand");
+            }
+            if (!live) {
+                continue;
+            }
+            if (p.isSittingOut() && !p.isFolded()) {
+                violations.add(who + " is sitting out but in the hand");
+            }
+            if (p.isAllIn() && p.getChips() > 0) {
+                violations.add(who + " is all in with chips behind");
+            }
+            if (!p.isFolded() && p.getHand().isEmpty()) {
+                violations.add(who + " is in the hand without cards");
+            }
+            if (!p.isFolded() && p.isWaitingForBigBlind()) {
+                violations.add(who + " is in the hand while waiting for the big blind");
+            }
+        }
+        if (live && runoutNextAt == null) {
+            Player current = getCurrentPlayer();
+            if (current == null || !current.canAct()) {
+                violations.add("nobody able to act is on the clock");
+            }
+        }
+        return violations;
+    }
+
+    /** Whether a hand is being played here: dealt, and not yet settled. */
+    @JsonIgnore
+    public boolean isHandInProgress() {
+        return tableStatus == TableStatus.RUNNING && !isFinished;
+    }
+
+    public int getLastSmallBlindSeat() {
+        return lastSmallBlindSeat;
+    }
+
+    public void setLastSmallBlindSeat(int lastSmallBlindSeat) {
+        this.lastSmallBlindSeat = lastSmallBlindSeat;
+    }
+
+    public int getLastBigBlindSeat() {
+        return lastBigBlindSeat;
+    }
+
+    public void setLastBigBlindSeat(int lastBigBlindSeat) {
+        this.lastBigBlindSeat = lastBigBlindSeat;
+    }
+
+    /** Marks that the decision in front of the table has changed: an older action is stale. */
+    public void nextActionSequence() {
+        this.actionSequence++;
+    }
+
+    /**
+     * Whether this seat may bet or raise now, as opposed to only call or fold.
+     *
+     * <p>It must be able to act and have chips beyond what it would take to call. And either it
+     * has not acted yet in this betting round -- a blind or a straddle is not an action, which is
+     * what gives the big blind its option -- or the bet has gone up by at least a full raise
+     * since it did. An all-in for less than a full raise does not re-open the betting to a seat
+     * that has already acted; several of them adding up to a full raise do (TDA "re-opening the
+     * bet"). A full raise here is the last full raise made in this round, at least the big blind.
+     */
+    public boolean mayRaise(Player player) {
+        if (player == null || !player.canAct()) {
+            return false;
+        }
+        int toCall = Math.max(0, currentBet - player.getBetAmount());
+        if (player.getChips() <= toCall) {
+            return false;
+        }
+        int acted = player.getActedBetLevel();
+        return acted < 0 || currentBet - acted >= minRaiseAmount;
+    }
+
+    /** The smallest total a raise (or, on a new street, a bet) can be made to. */
+    public int minRaiseTo() {
+        return currentBet + Math.max(minRaiseAmount, currentBet == 0 ? bigBlind : 0);
+    }
+
+    public void setPotShares(List<PotShare> potShares) {
+        this.potShares = potShares;
+    }
+
+    public boolean isStraddleOpen() {
+        return straddleOpen;
+    }
+
+    public void setStraddleOpen(boolean straddleOpen) {
+        this.straddleOpen = straddleOpen;
+    }
+
+    /**
+     * What a straddle comes to now, as the straddler's whole bet: twice the bet before it,
+     * so the first is two big blinds and each one after it doubles the last.
+     */
+    public int straddleAmount() {
+        return currentBet * 2;
+    }
+
     /**
      * The board cards that would have come had a hand that ended early been played out:
      * the "rabbit hunt". Empty unless the hand is over, was won without a showdown, and
@@ -634,12 +829,15 @@ public class Game {
         this.sidePots.clear();
         this.cardsExposed = false;
         this.runoutNextAt = null;
+        this.straddleOpen = false;
+        this.potShares.clear();
 
         for (Player player : players) {
             player.clearHand();
             player.setFolded(false);
             player.setBetAmount(0);
             player.setHasActed(false);
+            player.setActedBetLevel(-1);
             player.setAllIn(false);
             player.setTotalBetInRound(0);
         }
@@ -668,10 +866,12 @@ public class Game {
         this.turnEndsAt = null;
         this.cardsExposed = false;
         this.runoutNextAt = null;
+        this.straddleOpen = false;
+        this.potShares.clear();
         this.handNumber++;
 
-        // Advance button position with dead button logic
-        advanceButtonPosition();
+        // The button and blinds are placed by the deal itself (PokerGameService.planPositions),
+        // which knows who is waiting for the big blind and who is posting.
 
         for (Player player : players) {
             player.clearHand();
@@ -680,40 +880,12 @@ public class Game {
             player.setSittingOut(false);
             player.setBetAmount(0);
             player.setHasActed(false);
+            player.setActedBetLevel(-1);
             player.setAllIn(false);
             player.setTotalBetInRound(0);
         }
     }
 
-    /**
-     * Moves the button to the next seat, clockwise, held by a player with chips.
-     *
-     * <p>{@link #buttonSeatPosition} is the seat the button is on; {@link #dealerPosition}
-     * is that player's index in the seat list. The button used to step one seat
-     * <em>number</em> at a time and fall back to the next player when the seat was empty --
-     * which, at any table with a gap in it, handed the same player the button two hands in
-     * a row and stopped the blinds going round. Moving it player to player means each
-     * hand's big blind is the next player along, which is what both the blinds and
-     * tournament balancing (who is big blind next) rely on.
-     */
-    private void advanceButtonPosition() {
-        List<Player> live = players.stream()
-                .filter(Player::isDealable)
-                .sorted(java.util.Comparator.comparingInt(Player::getSeatPosition))
-                .toList();
-        if (live.isEmpty()) {
-            return;
-        }
-
-        Player next = live.stream()
-                .filter(p -> p.getSeatPosition() > buttonSeatPosition)
-                .findFirst()
-                .orElse(live.get(0));
-
-        buttonSeatPosition = next.getSeatPosition();
-        dealerPosition = players.indexOf(next);
-        deadButton = false;
-    }
 
     /**
      * Records where the button is for the very first hand at a table, which is dealt
@@ -796,6 +968,14 @@ public class Game {
     @JsonIgnore
     public boolean isTournamentTable() {
         return tournamentId != null;
+    }
+
+    public Instant getHandEndedAt() {
+        return handEndedAt;
+    }
+
+    public void setHandEndedAt(Instant handEndedAt) {
+        this.handEndedAt = handEndedAt;
     }
 
     public String getLobbyKey() {

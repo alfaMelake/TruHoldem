@@ -146,6 +146,34 @@ public class GameAuthorizationService {
     }
 
     /**
+     * Checks that the signed-in user may remove this table: the account that created it, or
+     * an administrator. Tables with no recorded owner -- made before owners were recorded --
+     * can only be removed by an administrator.
+     */
+    public void validateTableRemoval(UUID tableId) {
+        if (!authorizationEnabled) {
+            return;
+        }
+        User currentUser = getCurrentUser();
+        if (currentUser == null) {
+            throw new AccessDeniedException("You must be signed in to remove a table");
+        }
+        Game game = pokerGameService.loadGame(tableId)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Table not found: " + tableId));
+        boolean owner = game.getCreatedByUserId() != null && game.getCreatedByUserId().equals(currentUser.getId());
+        if (!owner && !isAdmin()) {
+            throw new AccessDeniedException("Only the table's owner or an administrator can remove it");
+        }
+    }
+
+    /** Whether the signed-in user is an administrator. */
+    public boolean isAdmin() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+    }
+
+    /**
      * Gets the current authenticated user.
      */
     private User getCurrentUser() {

@@ -72,7 +72,8 @@ public class GameWebSocketController {
             // client could push an action for a seat it does not own.
             authorizationService.validatePlayerAction(gameId, playerId);
 
-            pokerGameService.playerAct(gameId, playerId, actionRequest.getAction(), actionRequest.getAmount());
+            pokerGameService.playerAct(gameId, playerId, actionRequest.getAction(), actionRequest.getAmount(),
+                    actionRequest.getActionId(), actionRequest.getExpectedSequence());
 
         } catch (Exception e) {
             logger.warn("Rejected action in game {} by {}: {}", gameId, name(principal), e.getMessage());

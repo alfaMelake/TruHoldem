@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Straddles at cash tables.
+
+        straddle_open - the seat on the clock is deciding whether to straddle, rather than
+                        how to bet; nobody sees their own cards until the straddles are settled.
+    -->
+    <changeSet id="23-straddles" author="truholdem">
+        <comment>Whether a table is waiting on a straddle decision</comment>
+        <addColumn tableName="poker_games">
+            <column name="straddle_open" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

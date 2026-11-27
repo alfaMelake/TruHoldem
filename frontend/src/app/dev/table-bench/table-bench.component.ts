@@ -22,6 +22,7 @@ const EMPTY: SceneState = {
   dealerId: null,
   backColor: '#1e3a5f',
   seatCount: BENCH_SEATS,
+  smallBlind: 10,
   bigBlind: 20,
   fourColor: false,
   seats: [],

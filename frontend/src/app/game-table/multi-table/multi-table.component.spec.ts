@@ -100,6 +100,7 @@ describe('MultiTableComponent', () => {
     heroTurn: false,
     turnEndsAt: null,
     turnSeconds: null,
+    straddle: false,
     folded: false,
     unreadChat: 0,
     ...overrides,
@@ -194,17 +195,59 @@ describe('MultiTableComponent', () => {
       expect(tabs()[1].classList).not.toContain('is-folded');
     });
 
+    /** The ring's two stages at a tab: the purple one, if it has one, and the red one. */
+    const stages = (tab: HTMLElement) => {
+      const purple = tab.querySelector('.mt-ring-time:not(.is-final)') as SVGElement | null;
+      const red = tab.querySelector('.mt-ring-time.is-final') as SVGElement;
+      const timing = (el: SVGElement | null) =>
+        el && { duration: el.style.animationDuration, delay: parseFloat(el.style.animationDelay) };
+      return { purple: timing(purple), red: timing(red)! };
+    };
+
     it("draws the turn ring from the server's time left, on a tab not on screen too", () => {
-      open.report('t2', state({ name: 'Bole', heroTurn: true, turnSeconds: 30, turnEndsAt: Date.now() + 12_000 }));
+      open.report('t2', state({ name: 'Bole', heroTurn: true, turnSeconds: 40, turnEndsAt: Date.now() + 35_000 }));
       fixture.detectChanges();
 
-      const ring = tabs()[1].querySelector('.mt-ring-time') as SVGElement;
-      expect(ring).toBeTruthy();
-      expect(ring.style.animationDuration).toBe('30000ms');
-      // 18 of the 30 seconds were already gone, so it starts that far through.
-      const delay = parseFloat(ring.style.animationDelay);
-      expect(delay).toBeLessThanOrEqual(-17_900);
-      expect(delay).toBeGreaterThanOrEqual(-18_100);
+      const { purple, red } = stages(tabs()[1]);
+      // Purple over the first ten seconds, five of them already gone...
+      expect(purple!.duration).toBe('10000ms');
+      expect(purple!.delay).toBeLessThanOrEqual(-4_900);
+      expect(purple!.delay).toBeGreaterThanOrEqual(-5_100);
+      // ...then red over the last thirty, starting when the purple runs out.
+      expect(red.duration).toBe('30000ms');
+      expect(red.delay).toBeGreaterThanOrEqual(4_900);
+      expect(red.delay).toBeLessThanOrEqual(5_100);
+    });
+
+    it('starts the ring in its red stage when the purple one has already run out', () => {
+      open.report('t1', state({ heroTurn: true, turnSeconds: 40, turnEndsAt: Date.now() + 12_000 }));
+      fixture.detectChanges();
+
+      const { purple, red } = stages(tabs()[0]);
+      // 28 of the 40 seconds were gone: the purple stage is over, and 18 of the red's 30.
+      expect(purple!.delay).toBeLessThanOrEqual(-27_900);
+      expect(red.delay).toBeLessThanOrEqual(-17_900);
+      expect(red.delay).toBeGreaterThanOrEqual(-18_100);
+    });
+
+    it('draws a straddle decision all in purple, over its five seconds', () => {
+      open.report('t1', state({ heroTurn: true, straddle: true, turnSeconds: 5, turnEndsAt: Date.now() + 4_000 }));
+      fixture.detectChanges();
+
+      const { purple, red } = stages(tabs()[0]);
+      expect(purple!.duration).toBe('5000ms');
+      expect(purple!.delay).toBeLessThanOrEqual(-900);
+      expect(purple!.delay).toBeGreaterThanOrEqual(-1_100);
+      expect(red).toBeNull();
+    });
+
+    it('draws a turn no longer than the red stage in red throughout', () => {
+      open.report('t1', state({ heroTurn: true, turnSeconds: 5, turnEndsAt: Date.now() + 5_000 }));
+      fixture.detectChanges();
+
+      const { purple, red } = stages(tabs()[0]);
+      expect(purple).toBeNull();
+      expect(red.duration).toBe('5000ms');
     });
 
     it('keeps a ring running through redraws, and starts a new one for a new deadline', () => {

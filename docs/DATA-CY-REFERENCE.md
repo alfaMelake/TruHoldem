@@ -80,8 +80,12 @@ A phone's choice of games. Anywhere wider, `/lobby` goes to `/tables`.
 | `data-cy=game-info-bar` | div | Game info bar |
 | `data-cy=game-phase` | div | Phase indicator |
 | `data-cy=phase-value` | span | Current phase text |
-| `data-cy=pot-display` | div | Pot display |
+| `data-cy=pot-display` | div | The whole pot, over the board |
 | `data-cy=pot-value` | span | Pot amount |
+| `data-cy=pot-chips` | div | The chips already in the pot, under the board, while there are any |
+| `data-cy=pot-chips-value` | span | What those chips come to: the pot less the bets still in front of the seats |
+| `data-cy=pot-breakdown` | div | The pot divided into main and side pots, shown only when there is more than one |
+| `data-cy=side-pot` | span | One of those pots: its label and amount; hover or long-press says who can win it (after the hand, who did) |
 | `data-cy=hand-number` | div | Hand number |
 | `data-cy=current-bet` | div | Current bet |
 | `data-cy=player-seat` | div | Player seat |
@@ -90,12 +94,15 @@ A phone's choice of games. Anywhere wider, `/lobby` goes to `/tables`.
 | `data-cy=dealer-button` | div | Dealer button |
 | `data-cy=player-cards` | div | Player cards container |
 | `data-cy=player-card` | div | Individual player card |
+| `data-cy=hero-card-slot` | span | One of your own cards; `is-shown` while the table can see it |
+| `data-cy=hero-card-show` | button | The top half of one of your cards: shows it to the table, or hides it again |
+| `data-cy=hero-card-eye` | app-icon | The eye over one of your cards that the table can see |
 | `data-cy=player-info` | div | Player info |
 | `data-cy=player-name` | div | Player name |
 | `data-cy=turn-indicator` | span | Turn indicator |
 | `data-cy=player-chips` | span | Player chips, as plain digits |
 | `data-cy=player-all-in` | span | "All-In", in place of a stack with nothing left in it |
-| `data-cy=player-bet` | div | Player bet |
+| `data-cy=player-bet` | div | Player bet: its chips standing on its amount |
 | `data-cy=player-status` | div | Why a seat is out of the hand, e.g. "Fold", over its picture |
 | `data-cy=hand-label` | div | What a face-up hand comes to so far, under its nameplate |
 | `data-cy=community-cards` | div | Community cards section |
@@ -108,9 +115,16 @@ A phone's choice of games. Anywhere wider, `/lobby` goes to `/tables`.
 | `data-cy=check-btn` | button | Check button |
 | `data-cy=call-btn` | button | Call button |
 | `data-cy=all-in-btn` | button | All-in button |
+| `data-cy=straddle-buttons` | div | In place of the action buttons while the viewer decides whether to straddle |
+| `data-cy=straddle-decline-btn` | button | Declines the straddle, which ends the straddles for this hand |
+| `data-cy=straddle-btn` | button | Straddles, to the amount it shows; in the Bet button's place |
 | `data-cy=raise-input-component` | component | Raise input component |
 | `data-cy=waiting-message` | div | Waiting message |
 | `data-cy=folded-message` | div | Folded message |
+| `data-cy=waiting-for-bb-message` | span | A new or returning seat that waits for the big blind to reach it before it is dealt in |
+| `data-cy=post-blind-now-btn` | button | Posts the big blind (and a missed small blind, dead) to be dealt in next hand |
+| `data-cy=wait-for-bb-btn` | button | Takes back "post now" and waits for the big blind again |
+| `data-cy=sitting-out-message` | span | The viewer is sitting out (hidden while waiting for the big blind) |
 | `data-cy=hand-strength` | div | What the viewer is holding |
 | `data-cy=hand-strength-value` | strong | Named hand, e.g. "Two Pair, Kings and Fives" |
 | `data-cy=next-hand-countdown` | div | Seconds until the next hand |
@@ -216,6 +230,97 @@ take the place of Fold and Call, and Raise becomes the bet itself.
 | `data-cy=hand-date` | span | Date |
 | `data-cy=replay-hint` | span | Replay hint |
 | `data-cy=back-to-home-btn` | a | Back button |
+| `data-cy=scope-cash` | button | Show cash-game hands (the default) |
+| `data-cy=scope-tournament` | button | Show tournament hands, kept apart from cash |
+| `data-cy=my-tournaments-link` | a | To the player's tournament results |
+
+---
+
+## Tournament table (`/tournaments/:id/play`)
+The tournament's own table page, separate from the cash table. The felt, seats and betting
+controls keep the cash table's hooks (`fold-btn`, `raise-btn`, `seat-{n}`, ...).
+
+| Selector | Element | Description |
+|----------|---------|-------------|
+| `data-cy=tournament-table` | div | The page |
+| `data-cy=players-left` | dd | Entries left of entries made |
+| `data-cy=my-stack` | dd | Your stack, in chips and big blinds |
+| `data-cy=my-rank` | dd | Your rank by chips |
+| `data-cy=to-the-money` | dd | Entries to go out before the rest are paid |
+| `data-cy=in-the-money` | dd | Shown once everyone left is paid |
+| `data-cy=tournament-notice` | div | A move, bust or result, for a few seconds |
+| `data-cy=hand-for-hand` | div | Hand-for-hand on the bubble |
+| `data-cy=final-table-pending` | div | The final table forms when every table finishes its hand |
+| `data-cy=rebuy-offer` / `rebuy-btn` | div / button | Out of chips: rebuy within the window |
+| `data-cy=addon-btn` | button | The add-on, at the break |
+| `data-cy=reenter-btn` | button | A new entry while late registration is open |
+| `data-cy=place-pending` | p | Out before the field is final: place settled later |
+| `data-cy=panel-payouts` | section | Payouts; `payouts-provisional` until the field is final |
+| `data-cy=panel-time-bank` | dd | Your time bank |
+| `data-cy=tournament-table-name` | span | "Table N" on the table's own bar |
+| `data-cy=tournament-table-stakes` | span | Blinds and the big blind ante |
+| `data-cy=dead-button` | div | The button on an empty seat (dead) |
+| `data-cy=dead-button-chip` | span | "Dead button" on the table's bar |
+| `data-cy=time-bank-badge` | span | A seat spending its time bank |
+| `data-cy=my-time-bank` | div | Your time bank in the dock |
+
+---
+
+## Tournament lobby and form (`/tournaments/:id`)
+| Selector | Element | Description |
+|----------|---------|-------------|
+| `data-cy=edit-btn` | button | Edit settings (organiser before the start, administrator) |
+| `data-cy=join-waitlist-btn` / `leave-waitlist-btn` | button | The waiting list |
+| `data-cy=waitlist-position` | span | Your place on it |
+| `data-cy=registration-opens` | span | When registration opens |
+| `data-cy=manage-btn` | a | To the admin page (administrators) |
+| `data-cy=cancel-reason` | textarea | Why it is cancelled |
+| `data-cy=payouts-provisional` / `payouts-final` | p | Whether the payouts can still change |
+| `data-cy=tournament-form` | form | Every setting, for creating and editing |
+| `data-cy=preset-{TYPE}` | button | Sit & Go, Freezeout, Rebuy, Re-entry |
+| `data-cy=seats-select` | select | 2 to 9 seats a table |
+| `data-cy=custom-blinds` / `level-editor` / `add-level` | input / div / button | A blind structure of your own, big blind antes |
+| `data-cy=custom-payouts` / `payout-editor` / `payout-total` | input / div / span | Payout percentages of your own |
+| `data-cy=time-bank-input` / `waitlist-toggle` | input | Time bank; waiting list |
+| `data-cy=form-problems` | ul | What is wrong with the settings |
+
+---
+
+## My tournaments (`/tournaments/history/me`)
+| Selector | Element | Description |
+|----------|---------|-------------|
+| `data-cy=tournament-history` | div | The page |
+| `data-cy=history-totals` | dl | Played, cashes, wins, best and average finish, prizes, net |
+| `data-cy=history-row` | a | One entry and its result |
+| `data-cy=history-finish` | span | Its place, or why it has none |
+
+---
+
+## Administration (`/admin`)
+Administrators only: the route is guarded, and the server checks the role on every call.
+
+| Selector | Element | Description |
+|----------|---------|-------------|
+| `data-cy=admin-layout` | div | Navigation rail and section |
+| `data-cy=admin-nav-tournaments` / `admin-nav-audit` | a | Sections |
+| `data-cy=admin-overview` | div | Tournaments by status |
+| `data-cy=count-{STATUS}` | div | How many in that status |
+| `data-cy=admin-section-{group}` | section | in-progress, scheduled, completed, cancelled |
+| `data-cy=admin-tournament-row` | a | One tournament |
+| `data-cy=admin-new-tournament` | a | Create one |
+| `data-cy=admin-detail` | div | One tournament in full |
+| `data-cy=admin-start` / `admin-pause` / `admin-resume` / `admin-cancel` / `admin-run-director` | button | Lifecycle |
+| `data-cy=admin-tab-{tab}` | button | overview, entries, waitlist, tables, results, events, audit |
+| `data-cy=admin-integrity` / `admin-integrity-warning` | section / div | Chips and places checked |
+| `data-cy=admin-close-late-reg` / `admin-extend-late-reg` / `admin-end-rebuys` | button | Periods |
+| `data-cy=admin-entry-{name}` | div | An entry, with `admin-remove-entry` and `admin-disqualify` |
+| `data-cy=admin-add-username` / `admin-add-player` | input / button | Register a player |
+| `data-cy=admin-transfer-from` / `admin-transfer-to` / `admin-transfer` | select / button | Correct a chip error |
+| `data-cy=admin-table-{n}` / `admin-void-hand` | section / button | A live table; void its hand |
+| `data-cy=admin-promote` / `admin-remove-waiting` | button | The waiting list |
+| `data-cy=admin-confirm` | div | Confirm, with `admin-confirm-reason`, `admin-confirm-value`, `admin-confirm-btn` |
+| `data-cy=admin-notice` / `admin-action-error` | div | What happened, or why it was refused |
+| `data-cy=admin-audit-page` / `admin-audit-row` / `admin-audit-filter` | div / div / input | The audit log |
 
 ---
 

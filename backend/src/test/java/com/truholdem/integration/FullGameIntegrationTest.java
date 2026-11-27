@@ -102,19 +102,9 @@ public class FullGameIntegrationTest {
     @Test
     @DisplayName("Should award pot when all but one player folds")
     void shouldAwardPotWhenAllButOneFolds() {
-        Player player1 = game.getPlayers().get(0);
-        Player player2 = game.getPlayers().get(1);
-        Player player3 = game.getPlayers().get(2);
-
-        int initialPot = game.getCurrentPot();
-
-        if (game.getCurrentPlayer().getId().equals(player1.getId())) {
-            game = pokerGameService.playerAct(gameId, player1.getId(), PlayerAction.FOLD, 0);
-        }
-
-        refreshGame();
-        if (game.getCurrentPlayer().getId().equals(player2.getId())) {
-            game = pokerGameService.playerAct(gameId, player2.getId(), PlayerAction.FOLD, 0);
+        // The first button is drawn at random, so fold whoever is to act rather than a fixed seat.
+        for (int folds = 0; folds < 2; folds++) {
+            game = pokerGameService.playerAct(gameId, game.getCurrentPlayer().getId(), PlayerAction.FOLD, 0);
         }
 
         refreshGame();

@@ -44,6 +44,11 @@ public class BlindLevel {
     public static BlindLevel withAnte(int level, int smallBlind, int bigBlind, int ante) {
         return new BlindLevel(level, smallBlind, bigBlind, ante);
     }
+
+    /** A level with a big-blind ante: the big blind pays one ante, equal to the big blind, for the table. */
+    public static BlindLevel withBigBlindAnte(int level, int smallBlind, int bigBlind) {
+        return new BlindLevel(level, smallBlind, bigBlind, bigBlind);
+    }
     
     public int getLevel() {
         return level;

@@ -154,9 +154,25 @@ export class TableService {
     return this.http.post<Game>(`${this.API_URL}/${tableId}/sit-out/${playerId}`, { away }, ownErrors());
   }
 
-  /** Shows hole cards after the hand: bit 1 the first card, bit 2 the second. */
-  showCards(tableId: string, playerId: string, cards: number): Observable<Game> {
-    return this.http.post<Game>(`${this.API_URL}/${tableId}/show/${playerId}`, { cards }, ownErrors());
+  /**
+   * Shows hole cards to the whole table, or with `shown` false hides them again, during
+   * the hand or after it: bit 1 the first card, bit 2 the second.
+   */
+  showCards(tableId: string, playerId: string, cards: number, shown = true): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/show/${playerId}`, { cards, shown }, ownErrors());
+  }
+
+  /**
+   * A player waiting for the big blind: post now (a big blind, plus any small blind missed)
+   * to be dealt into the next hand, or wait for the big blind.
+   */
+  postBlind(tableId: string, playerId: string, post: boolean): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/post-blind/${playerId}`, { post }, ownErrors());
+  }
+
+  /** Answers the straddle on offer to this seat: true straddles, false declines. */
+  straddle(tableId: string, playerId: string, straddle: boolean): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/straddle/${playerId}`, { straddle }, ownErrors());
   }
 
   startHand(tableId: string): Observable<unknown> {

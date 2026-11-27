@@ -1,5 +1,5 @@
 <div class="table-screen" data-cy="poker-table" [class.is-hosted]="hosted()"
-	[class.is-tournament]="tournamentMode()" [attr.data-seats]="seatCount()"
+	[attr.data-seats]="seatCount()"
 	[attr.data-hand-number]="hasDealtAHand() ? game()?.handNumber ?? null : null">
 
 	<div *ngIf="error()" class="error-banner" data-cy="error-notification" role="alert"
@@ -23,7 +23,7 @@
 				<button type="button" role="menuitem" class="table-menu-item is-danger" (click)="leaveFromMenu()"
 					data-cy="leave-table-btn">
 					<app-icon name="logout" [size]="16" />
-					{{ tournamentMode() ? 'Back to tournament' : (isSpectator() ? 'Back to lobby' : 'Leave table') }}
+					{{ isSpectator() ? 'Back to lobby' : 'Leave table' }}
 				</button>
 			</div>
 		</div>
@@ -40,7 +40,7 @@
 			<span class="bar-chip" *ngIf="hasDealtAHand() && game()?.handNumber" data-cy="hand-number">
 				Hand #{{ game()?.handNumber }}
 			</span>
-			<span class="bar-chip is-waiting" *ngIf="waitingForPlayers() && !tournamentMode()" data-cy="waiting-for-players">
+			<span class="bar-chip is-waiting" *ngIf="waitingForPlayers()" data-cy="waiting-for-players">
 				Waiting for players
 			</span>
 			<span class="bar-chip is-next" *ngIf="isGameFinished() && readyPlayerCount() >= 2 && nextHandIn() !== null"
@@ -83,34 +83,39 @@
 			<!-- The table itself: rail, trim and cloth, one picture. -->
 			<div class="felt-art" aria-hidden="true"></div>
 
-			<!-- Brand watermark and table caption printed into the cloth. -->
+			<!-- Brand watermark printed into the cloth, behind the board. -->
 			<div class="felt-print" aria-hidden="true">
 				<span class="felt-logo">{{ brandName }}</span>
-				<span class="felt-caption">{{ tableName() }}, NLHE · <span class="numeric">{{ blinds() }}</span></span>
 			</div>
 
-			<!-- Centre: pot, board -->
+			<!-- Centre: the whole pot over the board, and the chips already in it under the board.
+			     Each has a row of its own that stays when it is empty, so the board never moves. -->
 			<div class="table-centre">
-				<div class="pot" data-cy="pot-display" *ngIf="potSize() > 0">
-					<span class="pot-label">Pot:</span>
-					<span class="coin" aria-hidden="true"></span>
-					<span class="pot-value numeric" data-cy="pot-value">{{ potSize() | chips: chipUnit() }}</span>
+				<div class="pot-row">
+					<div class="pot" data-cy="pot-display" *ngIf="potSize() > 0">
+						<span class="pot-label">Pot:</span>
+						<span class="pot-value numeric" data-cy="pot-value">{{ potSize() | chips: chipUnit() }}</span>
+					</div>
+					<!-- With an all-in, the pot divides: the main pot and each side pot, with who can
+					     win each (and, once settled, who did) on hover or long-press. -->
+					<div class="pot-breakdown" *ngIf="showsPotBreakdown()" data-cy="pot-breakdown">
+						<span class="side-pot" *ngFor="let pot of pots(); let i = index; trackBy: trackByPot"
+							[title]="potDetail(pot)" [attr.aria-label]="potLabel(i) + ' pot ' + pot.amount + '. ' + potDetail(pot)"
+							data-cy="side-pot">
+							<span class="side-pot-label">{{ potLabel(i) }}</span>
+							<span class="numeric">{{ pot.amount | chips: chipUnit() }}</span>
+						</span>
+					</div>
 				</div>
 
 				<!-- An empty table says so rather than drawing a board for a hand that has
 				     not been dealt and cannot be until somebody else sits down. -->
 				<div class="table-empty" *ngIf="!hasDealtAHand()" data-cy="table-empty">
-					<ng-container *ngIf="!tournamentMode(); else tournamentIdle">
-						<span class="table-empty-title" *ngIf="waitingForPlayers()">Waiting for players</span>
-						<span class="table-empty-title" *ngIf="aboutToDeal()">Starting…</span>
-						<span class="table-empty-note" *ngIf="waitingForPlayers()">
-							A hand is dealt as soon as a second player sits down.
-						</span>
-					</ng-container>
-					<ng-template #tournamentIdle>
-						<span class="table-empty-title">Waiting for the first hand</span>
-						<span class="table-empty-note">The tournament deals every table itself.</span>
-					</ng-template>
+					<span class="table-empty-title" *ngIf="waitingForPlayers()">Waiting for players</span>
+					<span class="table-empty-title" *ngIf="aboutToDeal()">Starting…</span>
+					<span class="table-empty-note" *ngIf="waitingForPlayers()">
+						A hand is dealt as soon as a second player sits down.
+					</span>
 				</div>
 
 				<div class="board" *ngIf="hasDealtAHand()" data-cy="community-cards" role="region"
@@ -138,6 +143,20 @@
 							size="board"
 							data-cy="card-placeholder"></app-playing-card>
 					</div>
+				</div>
+
+				<!-- The chips gathered from the betting rounds before this one, and how much. Until
+				     there are any, the table's name and stakes are printed into the cloth there. -->
+				<div class="pile-row">
+					<div class="pot-pile" data-cy="pot-chips" *ngIf="potInMiddle() > 0; else tableCaption">
+						<span class="chip-stack" aria-hidden="true"></span>
+						<span class="pile-amount numeric" data-cy="pot-chips-value">{{ potInMiddle() | chips: chipUnit() }}</span>
+					</div>
+					<!-- Not while a finished hand is on the table: its pot is still going from here to
+					     the winner. -->
+					<ng-template #tableCaption>
+						<span class="felt-caption" [class.is-quiet]="isGameFinished()" aria-hidden="true">{{ tableName() }}, NLHE · <span class="numeric">{{ blinds() }}</span></span>
+					</ng-template>
 				</div>
 
 				<div class="runout-note" *ngIf="runningOut()" data-cy="runout-note">All in · running the board</div>
@@ -174,15 +193,29 @@
 					<div class="hole-cards" data-cy="player-cards"
 						[class.is-hero]="isHero(player)"
 						[class.is-revealed]="!isHero(player) && isFaceUp(player)">
+						<!-- Touching the top half of one of your cards shows it to the whole table, and
+						     touching it again hides it. A card the table can see stands a little
+						     higher, with an eye over it. While straddles are being decided they lie face
+						     down: the server has not turned them over yet. -->
 						<ng-container *ngIf="isHero(player); else opponentCards">
-							<app-playing-card *ngFor="let card of humanHand(); let j = index; trackBy: trackByCard"
-								[card]="card"
-								[faceUp]="!hideOwnCards()"
-								size="hero"
-								[dealDelay]="0.08 * j"
-								[backColor]="cardBackColor()"
-								[highlight]="revealingWinner() && winnerName() === player.name"
-								data-cy="hero-card"></app-playing-card>
+							<span class="hero-card" *ngFor="let card of heroCards(); let j = index; trackBy: trackByHeroCard"
+								[class.is-shown]="isCardShown(j)" data-cy="hero-card-slot">
+								<app-playing-card
+									[card]="card"
+									[faceUp]="!!card && !hideOwnCards()"
+									size="hero"
+									[dealDelay]="0.08 * j"
+									[backColor]="cardBackColor()"
+									[highlight]="revealingWinner() && winnerName() === player.name"
+									data-cy="hero-card"></app-playing-card>
+								<button type="button" class="card-show" *ngIf="canToggleShown()"
+									[attr.aria-pressed]="isCardShown(j)"
+									[attr.aria-label]="cardShowLabel(j)"
+									[title]="isCardShown(j) ? 'Showing to the table: touch to hide' : 'Show this card to the table'"
+									(click)="toggleCardShown(j)" data-cy="hero-card-show"></button>
+								<app-icon class="card-eye" *ngIf="isCardShown(j)" name="eye" [size]="14" [strokeWidth]="2.2"
+									aria-hidden="true" data-cy="hero-card-eye" />
+							</span>
 						</ng-container>
 
 						<!-- An opponent's cards arrive only once they are public -- a showdown, an
@@ -205,7 +238,7 @@
 
 					<!-- What the hand won them, over the cards that won it. -->
 					<div class="win-badge" *ngIf="showsWinAmount(player)" data-cy="win-badge">
-						<span class="win-amount" data-cy="win-amount">+{{ winningAmount() | chips: chipUnit() }}</span>
+						<span class="win-amount" data-cy="win-amount">+{{ wonAmount(player) | chips: chipUnit() }}</span>
 					</div>
 
 					<!-- How the player feels, over their picture for a few seconds. -->
@@ -219,15 +252,22 @@
 					[style.--life]="bubble.ms + 'ms'" aria-hidden="true" data-cy="chat-bubble">{{ bubble.text }}</div>
 
 				<div class="pod" data-cy="player-info">
-					<!-- The turn clock, as Stake draws it: the nameplate fills purple and empties
-					     from the right as the seat's time runs down. Emptied from the server's
-					     clock rather than by a CSS animation, which had no way of starting over
-					     when the action came back round to the same seat and ran at whatever
-					     pace each client happened to think was right. -->
-					<div class="pod-clock" *ngIf="player.id === activeTurnPlayerId()"
-						[class.is-urgent]="(turnProgress() ?? 1) < 0.25"
-						[style.transform]="'scaleX(' + (turnProgress() ?? 1) + ')'"
-						data-cy="turn-indicator"></div>
+					<!-- The turn clock: the nameplate fills purple and empties from the right over
+					     the first ten seconds, then fills red and empties again over the last
+					     thirty. Two bars rather than one recoloured, so the red one starts full
+					     instead of sweeping back across. Emptied from the server's clock rather
+					     than by a CSS animation, which had no way of starting over when the
+					     action came back round to the same seat and ran at whatever pace each
+					     client happened to think was right. -->
+					<ng-container *ngIf="player.id === activeTurnPlayerId()">
+						<div class="pod-clock" *ngIf="!turnStage().final; else finalStage"
+							[style.transform]="'scaleX(' + turnStage().fill + ')'"
+							data-cy="turn-indicator"></div>
+						<ng-template #finalStage>
+							<div class="pod-clock is-final" [style.transform]="'scaleX(' + turnStage().fill + ')'"
+								data-cy="turn-indicator"></div>
+						</ng-template>
+					</ng-container>
 
 					<span class="pod-name" data-cy="player-name">{{ player.name }}</span>
 					<!-- VPIP out of five stars, filled to the fraction. -->
@@ -254,7 +294,6 @@
 				<div class="bet-stack" *ngIf="player.betAmount > 0" data-cy="player-bet">
 					<span class="chip-stack" aria-hidden="true"></span>
 					<span class="bet-pill">
-						<span class="coin" aria-hidden="true"></span>
 						<span class="bet-amount numeric">{{ player.betAmount | chips: chipUnit() }}</span>
 					</span>
 				</div>
@@ -481,6 +520,16 @@
 					<ng-container [ngTemplateOutlet]="presets"></ng-container>
 				</div>
 
+				<!-- The viewer is deciding whether to straddle: Decline here, Straddle where the
+				     Bet button goes. -->
+				<div class="action-buttons" *ngIf="straddleChoice(); else bettingSlot" data-cy="straddle-buttons">
+					<button class="act act-passive" (click)="decideStraddle(false)" [disabled]="straddleSent()"
+						data-cy="straddle-decline-btn" type="button">
+						Decline
+					</button>
+				</div>
+
+				<ng-template #bettingSlot>
 				<ng-container *ngIf="canPlayerAct(); else notYourTurn">
 					<div class="action-buttons" *ngIf="!raising()" data-cy="action-buttons">
 						<button class="act act-fold" (click)="fold()" data-cy="fold-btn" type="button">
@@ -497,6 +546,7 @@
 						</button>
 					</div>
 				</ng-container>
+				</ng-template>
 
 				<ng-template #notYourTurn>
 					<!-- Somebody else is on the clock: the same buttons, as actions queued
@@ -534,6 +584,19 @@
 
 					<ng-template #dockStatus>
 						<div class="dock-status">
+							<!-- New here, back, or owing blinds: dealt in when the big blind reaches this
+							     seat, or now for a big blind (and a missed small blind, dead). -->
+							<ng-container *ngIf="waitingForBigBlind() && !isAway()">
+								<span class="folded-message" data-cy="waiting-for-bb-message">
+									<ng-container *ngIf="!postingBlindNow(); else postingNote">Waiting for the big blind</ng-container>
+									<ng-template #postingNote>You post <span class="numeric">{{ postNowCost() | chips: chipUnit() }}</span> next hand</ng-template>
+								</span>
+								<button type="button" class="text-chip" *ngIf="!postingBlindNow()" (click)="setPostBlindNow(true)"
+									data-cy="post-blind-now-btn">Post <span class="numeric">{{ postNowCost() | chips: chipUnit() }}</span> now</button>
+								<button type="button" class="text-chip" *ngIf="postingBlindNow()" (click)="setPostBlindNow(false)"
+									data-cy="wait-for-bb-btn">Wait for big blind</button>
+							</ng-container>
+
 							<!-- Between hands: show your cards, or look at the rabbit. -->
 							<ng-container *ngIf="isGameFinished()">
 								<button type="button" class="text-chip" *ngIf="canShowCards()" (click)="showCards(3)"
@@ -549,7 +612,7 @@
 								<span class="folded-message" *ngIf="isFolded() && !humanPlayer()?.sittingOut" data-cy="folded-message">
 									You folded this hand.
 								</span>
-								<span class="folded-message" *ngIf="humanPlayer()?.sittingOut && !isAway()" data-cy="sitting-out-message">
+								<span class="folded-message" *ngIf="humanPlayer()?.sittingOut && !isAway() && !waitingForBigBlind()" data-cy="sitting-out-message">
 									You're dealt in from the next hand.
 								</span>
 								<span class="folded-message" *ngIf="isAllIn() && !isFolded()" data-cy="all-in-message">
@@ -559,10 +622,8 @@
 
 							<!-- No hand: no opponent yet, or the table is about to deal. -->
 							<ng-container *ngIf="!handInProgress() && !isGameFinished()">
-								<span class="waiting-message" *ngIf="waitingForPlayers() && !tournamentMode()"
+								<span class="waiting-message" *ngIf="waitingForPlayers()"
 									data-cy="waiting-for-players-message">Waiting for another player to join…</span>
-								<span class="waiting-message" *ngIf="waitingForPlayers() && tournamentMode()"
-									data-cy="tournament-waiting-message">Waiting for the tournament to seat more players…</span>
 								<span class="waiting-message" *ngIf="aboutToDeal()" data-cy="about-to-deal-message">
 									Dealing the first hand…
 								</span>
@@ -573,9 +634,16 @@
 				</ng-template>
 			</div>
 
+			<!-- Straddling takes the Bet button's place while the viewer decides. -->
+			<button *ngIf="straddleChoice(); else betOrAllIn" class="act act-raise bet-btn" (click)="decideStraddle(true)"
+				[disabled]="straddleSent()" data-cy="straddle-btn" type="button">
+				Straddle <span class="act-sub numeric">{{ straddleAmount() | chips: chipUnit() }}</span>
+			</button>
+
 			<!-- With no room to size, all-in is the only aggressive action left, and it takes
 			     the Bet button's place. -->
-			<button *ngIf="canPlayerAct() && betMax() <= betMin() && humanChips() > 0; else betButton"
+			<ng-template #betOrAllIn>
+			<button *ngIf="allInOnly(); else betButton"
 				class="act act-raise bet-btn" (click)="allIn()" data-cy="all-in-btn" type="button">
 				All-In <span class="act-sub numeric">{{ humanChips() | chips: chipUnit() }}</span>
 			</button>
@@ -591,6 +659,7 @@
 					</ng-container>
 					<ng-template #raiseLabel>Raise</ng-template>
 				</button>
+			</ng-template>
 			</ng-template>
 		</div>
 		</ng-template>

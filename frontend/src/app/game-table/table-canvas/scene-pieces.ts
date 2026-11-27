@@ -3,7 +3,7 @@ import { gsap } from 'gsap';
 
 import { CardLike } from '../../shared/playing-card/playing-card.component';
 import { CHIP, CHIP_FACE_Y, SHADOW_CARD, atlasKey, backKey, fourColorKey } from './table-art';
-import { Box, chipColumns } from './table-canvas.model';
+import { Blinds, Box, betColumns, chipColumns } from './table-canvas.model';
 import { Textures } from './scene-textures';
 
 /**
@@ -273,7 +273,20 @@ export class CardView extends Container {
   }
 }
 
-/** A stack of chips: a column per denomination, standing on its origin, growing left. */
+/**
+ * Where a stack's bottom chip goes for the stack to stand on the foot of `box`: the
+ * middle of that chip's face, which is what a {@link ChipStack} is placed by.
+ */
+export function stackFoot(box: Box, chipW: number): number {
+  const scale = chipW / CHIP.width;
+  return box.y + box.h / 2 - (CHIP.ry + CHIP.edge + CHIP.pad) * scale;
+}
+
+/**
+ * A stack of chips standing on its origin. A pile is a column per denomination, the
+ * biggest on the origin and the rest growing left; a bet is laid out as {@link betColumns}
+ * says, its columns side by side across the origin, the biggest on the left.
+ */
 export class ChipStack extends Container {
   amount = 0;
   /** The amount the stack is heading for, while chips are still in the air. */
@@ -282,7 +295,13 @@ export class ChipStack extends Container {
   dest: Destination | null = null;
   private chipW = 0;
 
-  constructor(private readonly tex: Textures, private readonly perColumn: number, private readonly maxColumns: number) {
+  /** @param bet for a bet's stack, the table's blinds, which are drawn as red chips */
+  constructor(
+    private readonly tex: Textures,
+    private readonly perColumn: number,
+    private readonly maxColumns: number,
+    private readonly bet: Blinds | null = null,
+  ) {
     super();
   }
 
@@ -295,14 +314,20 @@ export class ChipStack extends Container {
 
     const scale = chipW / CHIP.width;
     const step = CHIP.edge * scale;
-    chipColumns(amount, this.perColumn, this.maxColumns).forEach((column, i) => {
+    const columns = this.bet
+      ? betColumns(amount, this.bet, this.perColumn)
+      : chipColumns(amount, this.perColumn, this.maxColumns);
+    // Where the first column stands, in columns from the origin.
+    const first = this.bet ? -(columns.length - 1) / 2 : 0;
+    const across = this.bet ? 1 : -1;
+    columns.forEach((column, i) => {
       column.forEach((value, j) => {
         const chip = new Sprite(this.tex.chips.get(value));
         chip.anchor.set(0.5, CHIP_FACE_Y);
         chip.scale.set(scale);
         // A chip or two sits a touch off true, as in a real stack -- the same each time,
         // so the stack does not shuffle whenever it is redrawn.
-        chip.x = -i * chipW * 0.96 + (((i * 7 + j * 13) % 5) - 2) * chipW * 0.012;
+        chip.x = (first + across * i) * chipW * 0.96 + (((i * 7 + j * 13) % 5) - 2) * chipW * 0.012;
         chip.y = -j * step;
         this.addChild(chip);
       });

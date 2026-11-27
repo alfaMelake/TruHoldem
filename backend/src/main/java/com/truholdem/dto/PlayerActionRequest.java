@@ -4,6 +4,7 @@ import com.truholdem.model.PlayerAction;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 
 public class PlayerActionRequest {
@@ -16,6 +17,20 @@ public class PlayerActionRequest {
 
     @Min(value = 0, message = "Amount cannot be negative")
     private int amount;
+
+    /**
+     * The client's id for this action. The same id sent again is the same action retried
+     * (a double click, a resent request) and is not applied twice. Optional.
+     */
+    @Size(max = 64, message = "Action id is at most 64 characters")
+    private String actionId;
+
+    /**
+     * The table's action sequence as the client saw it when the action was chosen. If the
+     * table has moved on since, the action is refused rather than applied to a decision it
+     * was not meant for. Optional.
+     */
+    private Integer expectedSequence;
 
     public PlayerActionRequest() {
     }
@@ -49,6 +64,22 @@ public class PlayerActionRequest {
 
     public void setAmount(int amount) {
         this.amount = amount;
+    }
+
+    public String getActionId() {
+        return actionId;
+    }
+
+    public void setActionId(String actionId) {
+        this.actionId = actionId;
+    }
+
+    public Integer getExpectedSequence() {
+        return expectedSequence;
+    }
+
+    public void setExpectedSequence(Integer expectedSequence) {
+        this.expectedSequence = expectedSequence;
     }
 
     @Override

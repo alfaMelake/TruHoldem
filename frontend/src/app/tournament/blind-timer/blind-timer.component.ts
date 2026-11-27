@@ -36,7 +36,7 @@ import { BlindLevel, formatClock } from '../../model/tournament';
             {{ smallBlind() | number }}/{{ bigBlind() | number }}
           </span>
           @if (ante() > 0) {
-            <span class="ante-value" data-cy="ante">Ante {{ ante() | number }}</span>
+            <span class="ante-value" data-cy="ante">BB ante {{ ante() | number }}</span>
           }
         </div>
       </div>
@@ -61,7 +61,7 @@ import { BlindLevel, formatClock } from '../../model/tournament';
             {{ nextBlinds()!.smallBlind | number }}/{{ nextBlinds()!.bigBlind | number }}
           </span>
           @if (nextBlinds()!.ante > 0) {
-            <span class="next-ante">ante {{ nextBlinds()!.ante | number }}</span>
+            <span class="next-ante">BB ante {{ nextBlinds()!.ante | number }}</span>
           }
         </div>
       }

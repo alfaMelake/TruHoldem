@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 import { gameGuard, replayGuard } from './guards/game.guard';
-import { authGuard } from './guards/auth.guard';
+import { adminGuard, authGuard } from './guards/auth.guard';
 import { lobbyGuard } from './guards/lobby.guard';
 import { environment } from '../environments/environment';
 
@@ -85,6 +85,14 @@ export const routes: Routes = [
   },
 
   {
+    // Administrators only: guarded here, and every call is checked again by the server.
+    path: 'admin',
+    loadChildren: () => import('./admin/admin.routes').then((m) => m.ADMIN_ROUTES),
+    canActivate: [adminGuard],
+    title: 'Admin - TruHoldem',
+  },
+
+  {
     path: 'replay/:handId',
     loadComponent: () =>
       import('./hand-replay/hand-replay.component').then(
@@ -118,6 +126,15 @@ export const routes: Routes = [
   ...(environment.production
     ? []
     : [
+        // The tournament table page with made-up data, to look at and work on its design
+        // without a server or a running tournament. Pick the state in its corner.
+        { path: 'dev/tournament-table', redirectTo: 'dev/tournament-table/preview', pathMatch: 'full' as const },
+        {
+          path: 'dev/tournament-table/:id',
+          loadComponent: () =>
+            import('./dev/tournament-preview/tournament-preview.component').then((m) => m.TournamentPreviewComponent),
+          title: 'Tournament Table Preview - TruHoldem',
+        },
         {
           path: 'dev/table-bench',
           loadComponent: () =>

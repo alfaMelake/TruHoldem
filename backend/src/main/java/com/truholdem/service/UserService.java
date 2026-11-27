@@ -36,6 +36,14 @@ public class UserService implements UserDetailsService {
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
+
+    /** Names the accounts to make administrators; optional so tests can build the service without it. */
+    private AdminRoleService adminRoles;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAdminRoles(AdminRoleService adminRoles) {
+        this.adminRoles = adminRoles;
+    }
     private final PasswordEncoder passwordEncoder;
     private final UserMapper userMapper;
 
@@ -75,6 +83,10 @@ public class UserService implements UserDetailsService {
         Role userRole = roleRepository.findByName("USER")
                 .orElseThrow(() -> new IllegalStateException("Default USER role not found"));
         user.addRole(userRole);
+
+        if (adminRoles != null && adminRoles.isConfiguredAdmin(user.getUsername())) {
+            roleRepository.findByName("ADMIN").ifPresent(user::addRole);
+        }
 
         try {
             User savedUser = userRepository.saveAndFlush(user);

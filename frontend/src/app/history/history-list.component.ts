@@ -5,7 +5,7 @@ import { IconComponent } from '../shared/icon/icon.component';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { describeHttpError } from '../shared/http-error';
-import { HandHistoryService, HandSummary } from '../services/hand-history.service';
+import { HandHistoryService, HandScope, HandSummary } from '../services/hand-history.service';
 
 @Component({
   selector: 'app-history-list',
@@ -16,6 +16,16 @@ import { HandHistoryService, HandSummary } from '../services/hand-history.servic
       <div class="history-header" data-cy="history-header">
         <h1 data-cy="history-title">Hand history</h1>
         <p class="subtitle" data-cy="history-subtitle">Review your past hands and learn from them</p>
+        <div class="scope-tabs" role="tablist" aria-label="Which hands">
+          @for (option of scopes; track option.value) {
+            <button type="button" role="tab" class="scope-tab" [class.is-active]="scope === option.value"
+              [attr.aria-selected]="scope === option.value" (click)="setScope(option.value)"
+              [attr.data-cy]="'scope-' + option.value">{{ option.label }}</button>
+          }
+          @if (scope === 'tournament') {
+            <a routerLink="/tournaments/history/me" class="scope-link" data-cy="my-tournaments-link">My tournament results →</a>
+          }
+        </div>
       </div>
 
       @if (isLoading) {
@@ -110,6 +120,19 @@ import { HandHistoryService, HandSummary } from '../services/hand-history.servic
       color: var(--text-muted);
       font-size: var(--text-base);
     }
+
+    .scope-tabs { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-4); }
+    .scope-tab {
+      padding: 6px var(--space-4);
+      background: var(--fill-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-pill);
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+      cursor: pointer;
+    }
+    .scope-tab.is-active { border-color: var(--accent); color: var(--text-primary); background: var(--accent-dim); }
+    .scope-link { margin-left: auto; color: var(--accent); font-size: var(--text-sm); text-decoration: none; }
 
     .loading-state,
     .error-state {
@@ -294,6 +317,19 @@ export class HistoryListComponent implements OnInit, OnDestroy {
   isLoading = false;
   error: string | null = null;
 
+  /** Cash hands and tournament hands are kept apart, as their statistics are. */
+  scope: HandScope = 'cash';
+  readonly scopes: { value: HandScope; label: string }[] = [
+    { value: 'cash', label: 'Cash games' },
+    { value: 'tournament', label: 'Tournaments' },
+  ];
+
+  setScope(scope: HandScope): void {
+    if (scope === this.scope) return;
+    this.scope = scope;
+    this.loadHistory();
+  }
+
   /** What all these hands came to. */
   get net(): number {
     return this.hands.reduce((sum, hand) => sum + (hand.net ?? 0), 0);
@@ -327,7 +363,7 @@ export class HistoryListComponent implements OnInit, OnDestroy {
     this.isLoading = true;
     this.error = null;
 
-    this.historyService.getOwnHands()
+    this.historyService.getOwnHands(this.scope)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: hands => {

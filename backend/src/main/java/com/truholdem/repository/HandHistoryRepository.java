@@ -45,6 +45,22 @@ public interface HandHistoryRepository extends JpaRepository<HandHistory, UUID> 
             + "ORDER BY h.playedAt DESC")
     List<HandHistory> findDealtTo(@Param("userId") UUID userId, @Param("username") String username, Pageable page);
 
+    /** The cash-table hands an account was dealt, newest first: tournament hands are kept apart. */
+    @Query("SELECT h FROM HandHistory h JOIN h.players p "
+            + "WHERE h.tournamentId IS NULL AND p.holeCard1Value IS NOT NULL "
+            + "AND (p.userId = :userId OR (p.userId IS NULL AND p.playerName = :username)) "
+            + "ORDER BY h.playedAt DESC")
+    List<HandHistory> findCashDealtTo(@Param("userId") UUID userId, @Param("username") String username, Pageable page);
+
+    /** The tournament hands an account was dealt, newest first; one tournament's when it is given. */
+    @Query("SELECT h FROM HandHistory h JOIN h.players p "
+            + "WHERE h.tournamentId IS NOT NULL AND (:tournamentId IS NULL OR h.tournamentId = :tournamentId) "
+            + "AND p.holeCard1Value IS NOT NULL "
+            + "AND (p.userId = :userId OR (p.userId IS NULL AND p.playerName = :username)) "
+            + "ORDER BY h.playedAt DESC")
+    List<HandHistory> findTournamentDealtTo(@Param("userId") UUID userId, @Param("username") String username,
+                                            @Param("tournamentId") UUID tournamentId, Pageable page);
+
     
     List<HandHistory> findByPlayedAtBetween(LocalDateTime start, LocalDateTime end);
 

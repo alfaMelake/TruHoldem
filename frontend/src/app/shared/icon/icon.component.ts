@@ -103,6 +103,8 @@ const ICON_PATHS: Record<string, string> = {
   back: '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
   refresh:
     '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>',
+  clock:
+    '<circle cx="12" cy="12" r="8.6"/><path d="M12 7.2V12l3.2 2.1"/>',
 
   // -- replay transport --
   pause: '<path d="M9 5v14"/><path d="M15 5v14"/>',

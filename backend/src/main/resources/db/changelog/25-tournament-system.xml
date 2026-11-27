@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        The tournament system's corrections: finishing places assigned once the field is
+        final, re-entries, a dead button, time banks, a waiting list, an event log every
+        client update is numbered from, and an audit trail of what administrators did.
+
+        Formats no longer offered (knockout and the redundant multi-table type) are folded
+        into freezeouts; their columns are left in place, unread, so old rows stay valid.
+    -->
+
+    <changeSet id="25-tournament-settings" author="truholdem">
+        <comment>New tournament settings and the state the director keeps between rounds</comment>
+        <addColumn tableName="tournaments">
+            <column name="description" type="VARCHAR(500)"/>
+            <column name="max_reentries" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="registration_opens_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="waitlist_enabled" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="time_bank_seconds" type="INTEGER" defaultValueNumeric="30">
+                <constraints nullable="false"/>
+            </column>
+            <column name="late_registration_closed" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="rebuy_period_closed" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="field_finalized_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="final_entries" type="INTEGER"/>
+            <column name="final_prize_pool" type="INTEGER"/>
+            <column name="clock_checked_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="paused_on_break" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="final_table_pending" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="hand_for_hand_round" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="event_sequence" type="BIGINT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="25-tournament-formats" author="truholdem">
+        <comment>Knockout and multi-table tournaments become freezeouts; their extra settings go unread</comment>
+        <update tableName="tournaments">
+            <column name="tournament_type" value="FREEZEOUT"/>
+            <where>tournament_type IN ('BOUNTY', 'MULTI_TABLE')</where>
+        </update>
+        <update tableName="tournament_registrations">
+            <column name="status" value="ELIMINATED"/>
+            <where>status = 'WITHDRAWN'</where>
+        </update>
+    </changeSet>
+
+    <changeSet id="25-big-blind-antes" author="truholdem">
+        <comment>Tournaments not yet started take the big-blind ante equal to the big blind</comment>
+        <sql>
+            UPDATE tournament_blind_levels SET ante = big_blind
+            WHERE ante &gt; 0 AND ante &lt;&gt; big_blind
+              AND tournament_id IN (SELECT id FROM tournaments WHERE status = 'REGISTERING')
+        </sql>
+    </changeSet>
+
+    <changeSet id="25-tournament-entries" author="truholdem">
+        <comment>Entries: a number per player (re-entries), one active entry per player, and how each went out</comment>
+        <addColumn tableName="tournament_registrations">
+            <column name="entry_number" type="INTEGER" defaultValueNumeric="1">
+                <constraints nullable="false"/>
+            </column>
+            <column name="active_entry" type="INTEGER"/>
+            <column name="busted_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="bust_stack" type="INTEGER"/>
+            <column name="bust_table_id" type="UUID"/>
+            <column name="bust_hand_number" type="INTEGER"/>
+            <column name="bust_round" type="INTEGER"/>
+            <column name="time_bank_seconds" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="disqualified_reason" type="VARCHAR(500)"/>
+            <column name="prize_withheld" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="chips_removed" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <update tableName="tournament_registrations">
+            <column name="active_entry" valueNumeric="1"/>
+            <where>status IN ('REGISTERED', 'PLAYING', 'AWAITING_REBUY')</where>
+        </update>
+        <addUniqueConstraint tableName="tournament_registrations"
+                             columnNames="tournament_id, player_id, entry_number"
+                             constraintName="uk_registration_entry"/>
+        <!-- NULLs never clash in a unique key: only one row per player can hold active_entry = 1. -->
+        <addUniqueConstraint tableName="tournament_registrations"
+                             columnNames="tournament_id, player_id, active_entry"
+                             constraintName="uk_registration_active"/>
+    </changeSet>
+
+    <changeSet id="25-tournament-waitlist" author="truholdem">
+        <comment>Players waiting for a place in a full tournament, in the order they asked</comment>
+        <createTable tableName="tournament_waitlist">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="tournament_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="player_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="player_name" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="joined_at" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint baseTableName="tournament_waitlist" baseColumnNames="tournament_id"
+                                 constraintName="fk_waitlist_tournament"
+                                 referencedTableName="tournaments" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
+        <addUniqueConstraint tableName="tournament_waitlist" columnNames="tournament_id, player_id"
+                             constraintName="uk_waitlist_player"/>
+    </changeSet>
+
+    <changeSet id="25-tournament-events" author="truholdem">
+        <comment>Every tournament event, numbered per tournament: the feed clients order updates by</comment>
+        <createTable tableName="tournament_events">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="tournament_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sequence" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="type" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="data" type="VARCHAR(4000)"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addUniqueConstraint tableName="tournament_events" columnNames="tournament_id, sequence"
+                             constraintName="uk_tournament_event_sequence"/>
+    </changeSet>
+
+    <changeSet id="25-admin-audit" author="truholdem">
+        <comment>Who did what, to what, when, and why: every administrative action</comment>
+        <createTable tableName="admin_audit_log">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="actor_user_id" type="UUID"/>
+            <column name="actor_name" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="action" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="target_type" type="VARCHAR(32)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="target_id" type="UUID"/>
+            <column name="tournament_id" type="UUID"/>
+            <column name="reason" type="VARCHAR(500)"/>
+            <column name="details" type="VARCHAR(4000)"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="admin_audit_log" indexName="idx_audit_tournament">
+            <column name="tournament_id"/>
+        </createIndex>
+        <createIndex tableName="admin_audit_log" indexName="idx_audit_created">
+            <column name="created_at"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="25-tournament-tables-round" author="truholdem">
+        <comment>The hand-for-hand round a tournament table's current hand was dealt in (0 outside hand-for-hand)</comment>
+        <addColumn tableName="tournament_tables">
+            <column name="dealt_round" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="25-tables-and-seats" author="truholdem">
+        <comment>When each table's last hand ended; time banks and newcomers at a seat</comment>
+        <addColumn tableName="poker_games">
+            <column name="hand_ended_at" type="TIMESTAMP WITH TIME ZONE"/>
+        </addColumn>
+        <addColumn tableName="players">
+            <column name="time_bank_seconds" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="time_bank_started_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="new_to_table" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="25-hand-history-tournament" author="truholdem">
+        <comment>Which tournament a recorded hand belongs to, so tournament and cash histories stay apart</comment>
+        <addColumn tableName="hand_histories">
+            <column name="tournament_id" type="UUID"/>
+        </addColumn>
+        <createIndex tableName="hand_histories" indexName="idx_hand_history_tournament">
+            <column name="tournament_id"/>
+        </createIndex>
+        <sql>
+            UPDATE hand_histories SET tournament_id =
+                (SELECT g.tournament_id FROM poker_games g WHERE g.id = hand_histories.game_id)
+            WHERE tournament_id IS NULL
+        </sql>
+    </changeSet>
+
+    <changeSet id="25-sit-and-go-six-seats" author="truholdem">
+        <comment>A Sit and Go is one table of six at most: one not yet started, with room, is cut to six.
+            One already running, or with more than six registered, is left as it is.</comment>
+        <sql>
+            UPDATE tournaments SET seats_per_table = 6,
+                   max_players = LEAST(max_players, 6),
+                   min_players = LEAST(min_players, 6)
+            WHERE tournament_type = 'SIT_AND_GO' AND status = 'REGISTERING'
+              AND (seats_per_table &gt; 6 OR max_players &gt; 6)
+              AND (SELECT COUNT(*) FROM tournament_registrations r WHERE r.tournament_id = tournaments.id) &lt;= 6
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

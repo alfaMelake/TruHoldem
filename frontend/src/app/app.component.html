@@ -71,6 +71,18 @@
                 <app-icon name="history" [size]="16" />
                 Hand history
               </a>
+              <a routerLink="/tournaments/history/me" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()"
+                data-cy="account-tournament-history">
+                <app-icon name="trophy" [size]="16" />
+                My tournaments
+              </a>
+              @if (isAdmin()) {
+                <a routerLink="/admin" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()"
+                  data-cy="account-admin">
+                  <app-icon name="lock" [size]="16" />
+                  Admin
+                </a>
+              }
               <a routerLink="/settings" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()">
                 <app-icon name="settings" [size]="16" />
                 Settings
@@ -114,6 +126,12 @@
       <a routerLink="/history" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
         <app-icon name="history" [size]="18" /> Hand history
       </a>
+      @if (isAdmin()) {
+        <a routerLink="/admin" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()"
+          data-cy="mobile-nav-admin">
+          <app-icon name="lock" [size]="18" /> Admin
+        </a>
+      }
       <a routerLink="/settings" routerLinkActive="is-active" class="mobile-nav-item" (click)="closeMobileNav()">
         <app-icon name="settings" [size]="18" /> Settings
       </a>

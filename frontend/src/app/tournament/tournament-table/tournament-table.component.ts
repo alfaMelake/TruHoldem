@@ -1,43 +1,50 @@
-import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy, computed, signal, viewChild } from '@angular/core';
+import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy, computed, effect, signal, untracked, viewChild } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { interval, map } from 'rxjs';
 
 import { UiStateService } from '../../services/ui-state.service';
+import { describeNotice } from '../../services/tournament-notices.service';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { LoadingScreenComponent } from '../../shared/loading-screen/loading-screen.component';
 import { TournamentStore } from '../../store/tournament.store';
 import { BlindTimerComponent } from '../blind-timer/blind-timer.component';
 import { TournamentLeaderboardComponent } from '../tournament-leaderboard/tournament-leaderboard.component';
-import { GameTableComponent } from '../../game-table/game-table.component';
+import { TournamentGameTableComponent } from '../tournament-game-table/tournament-game-table.component';
 import {
   MyTournamentStatus,
   TournamentDetail,
+  TournamentMessage,
   isInProgress,
   ordinal,
   secondsLeftSince,
 } from '../../model/tournament';
 
+/** How long a move or elimination stays on the page's notice line. */
+const NOTICE_MS = 8_000;
+
 /**
- * Playing (or watching) a tournament.
+ * Playing (or watching) a tournament: its own page, separate from the cash game's.
  *
- * The cards are played at an ordinary table -- the same table component the cash game
- * uses -- embedded under the tournament's own bar: the clock, the field, your place in
- * it, and whatever the tournament needs from you (a rebuy, the add-on). When the
+ * The cards are played at the tournament's table component -- the cash table's felt,
+ * seats and betting controls, without what only a cash table has -- under the tournament's
+ * own bar: the clock, the field, your stack and place in it, the distance to the money and
+ * whatever the tournament needs from you (a rebuy, the add-on, a re-entry). When the
  * tournament moves you to another table, the page follows you there by itself.
  *
  * Phones and tablets have no room to spare beside the table, and the page does not scroll:
- * there the bar is one thin row, and everything else -- the standings, the other tables,
- * the rest of the figures -- is in a panel the bar's last button slides over the table.
+ * there the bar is one thin row, and everything else -- the standings, the payouts, the
+ * other tables, the rest of the figures -- is in a panel the bar's last button slides over
+ * the table.
  *
  * `?table=<gameId>` watches a particular table instead of your own.
  */
 @Component({
   selector: 'app-tournament-table',
   standalone: true,
-  imports: [DecimalPipe, RouterLink, BlindTimerComponent, TournamentLeaderboardComponent, GameTableComponent, IconComponent,
-    LoadingScreenComponent],
+  imports: [DecimalPipe, RouterLink, BlindTimerComponent, TournamentLeaderboardComponent, TournamentGameTableComponent,
+    IconComponent, LoadingScreenComponent],
   providers: [TournamentStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.escape)': 'closePanel()' },
@@ -73,13 +80,19 @@ import {
 
           <dl class="stats">
             <div><dt>Left</dt><dd class="numeric" data-cy="players-left">{{ t.playersRemaining }}/{{ t.registeredPlayers }}</dd></div>
-            <div class="wide-only"><dt>Avg stack</dt><dd class="numeric">{{ t.averageStack | number }}</dd></div>
+            @if (myStack() !== null) {
+              <div class="wide-only"><dt>Your stack</dt><dd class="numeric" data-cy="my-stack">{{ myStack() | number }}
+                <span class="bb">{{ myStackInBlinds() }} BB</span></dd></div>
+            }
             @if (myRank()) {
               <div><dt><span class="wide-only">Your </span>rank</dt><dd class="numeric rank" data-cy="my-rank">{{ myRank() }}</dd></div>
             }
-            <div class="wide-only"><dt>Prize pool</dt><dd class="numeric money">{{ t.prizePool | number }}</dd></div>
+            <div class="wide-only"><dt>Avg stack</dt><dd class="numeric">{{ t.averageStack | number }}</dd></div>
+            <div class="wide-only"><dt>Prize pool</dt><dd class="numeric money" data-cy="prize-pool">{{ t.prizePool | number }}</dd></div>
             @if (toTheMoney() > 0) {
-              <div class="wide-only"><dt>To the money</dt><dd class="numeric">{{ toTheMoney() }}</dd></div>
+              <div class="wide-only"><dt>To the money</dt><dd class="numeric" data-cy="to-the-money">{{ toTheMoney() }}</dd></div>
+            } @else if (inTheMoney()) {
+              <div class="wide-only"><dt>Payouts</dt><dd class="money" data-cy="in-the-money">In the money</dd></div>
             }
           </dl>
         }
@@ -92,7 +105,11 @@ import {
       </header>
 
       <!-- What the tournament needs from you, or wants you to know. -->
-      <div class="notices">
+      <div class="notices" aria-live="polite">
+        @if (notice(); as note) {
+          <div class="notice" [class.success]="note.tone === 'success'" [class.warning]="note.tone === 'warning'"
+            data-cy="tournament-notice">{{ note.text }}</div>
+        }
         @if (t()?.status === 'PAUSED') {
           <div class="notice" data-cy="paused-notice">The tournament is paused. Hands in progress finish; the clock is stopped.</div>
         }
@@ -107,7 +124,10 @@ import {
           </div>
         }
         @if (t()?.handForHand) {
-          <div class="notice warning" data-cy="hand-for-hand">Hand-for-hand on the bubble: every table waits for the others between hands.</div>
+          <div class="notice warning" data-cy="hand-for-hand">Hand-for-hand on the bubble: every table plays one hand at a time, together.</div>
+        }
+        @if (t()?.finalTablePending) {
+          <div class="notice" data-cy="final-table-pending">Final table: it forms as soon as every table finishes its hand.</div>
         }
         @if (me()?.awaitingRebuy) {
           <div class="notice warning" data-cy="rebuy-offer">
@@ -122,8 +142,10 @@ import {
             <button type="button" class="btn btn-secondary btn-sm" (click)="store.rebuy(tournamentId)" [disabled]="busy()" data-cy="rebuy-btn">
               Rebuy {{ t()?.startingChips | number }} for {{ t()?.rebuyAmount | number }}
             </button>
-            @if ((me()?.pendingChips ?? 0) > 0) { <span class="muted">+{{ me()!.pendingChips | number }} arrives next hand</span> }
           </div>
+        }
+        @if ((me()?.pendingChips ?? 0) > 0) {
+          <div class="notice" data-cy="pending-chips">+{{ me()!.pendingChips | number }} chips join your stack after this hand.</div>
         }
         @if (error()) {
           <div class="notice danger" role="alert">{{ error() }}
@@ -134,9 +156,9 @@ import {
       <div class="play-area">
         <main class="table-area">
           @for (tableId of watchedTable(); track tableId) {
-            <app-game-table
+            <app-tournament-game-table
               [tableId]="tableId"
-              [tournamentMode]="true"
+              [tableNumber]="watchedTableNumber()"
               (exitTable)="toLobby()"
               (tableClosed)="onTableClosed()" />
           } @empty {
@@ -152,17 +174,28 @@ import {
                 }
                 <a class="btn btn-primary" [routerLink]="['/tournaments', tournamentId]">Results</a>
               } @else if (eliminated()) {
-                <h2 data-cy="eliminated-overlay">You finished {{ ordinal(me()!.finishPosition) }}</h2>
-                @if ((me()?.prizeWon ?? 0) > 0) {
-                  <p class="prize-won">You won <strong class="money">{{ me()!.prizeWon | number }}</strong>.</p>
+                @if (me()?.status === 'DISQUALIFIED') {
+                  <h2 data-cy="eliminated-overlay">Your entry was disqualified</h2>
+                } @else if (me()?.finishPosition) {
+                  <h2 data-cy="eliminated-overlay">You finished {{ ordinal(me()!.finishPosition) }}</h2>
+                  @if ((me()?.prizeWon ?? 0) > 0) {
+                    <p class="prize-won">You won <strong class="money">{{ me()!.prizeWon | number }}</strong>.</p>
+                  } @else {
+                    <p>Out of the money this time.</p>
+                  }
                 } @else {
-                  <p>Out of the money this time.</p>
+                  <h2 data-cy="eliminated-overlay">You're out</h2>
+                  <p data-cy="place-pending">Your place is settled when late registration closes and the field is final.</p>
                 }
                 <div class="row">
+                  @if (me()?.canReenter) {
+                    <button type="button" class="btn btn-primary" (click)="store.reenter(tournamentId)" [disabled]="busy()"
+                      data-cy="reenter-btn">Re-enter for {{ t()!.buyIn | number }}</button>
+                  }
                   @if (featureTableId()) {
                     <button type="button" class="btn btn-secondary" (click)="watch(featureTableId()!)" data-cy="watch-btn">Keep watching</button>
                   }
-                  <a class="btn btn-primary" [routerLink]="['/tournaments', tournamentId]">Back to the lobby</a>
+                  <a class="btn btn-secondary" [routerLink]="['/tournaments', tournamentId]">Back to the lobby</a>
                 </div>
               } @else if (me()?.awaitingRebuy) {
                 <h2>Waiting for your rebuy</h2>
@@ -205,21 +238,47 @@ import {
           </div>
 
           @if (t(); as t) {
-            <dl class="facts narrow-only">
+            <dl class="facts">
               @if (t.currentBlinds; as now) {
                 <div><dt>Level {{ now.level }}</dt><dd class="numeric" data-cy="panel-blinds">{{ now.smallBlind | number }}/{{ now.bigBlind | number }}
-                  @if (now.ante > 0) { · ante {{ now.ante | number }} }</dd></div>
+                  @if (now.ante > 0) { · BB ante {{ now.ante | number }} }</dd></div>
               }
               @if (t.nextBlinds; as next) {
                 <div><dt>Next level</dt><dd class="numeric">{{ next.smallBlind | number }}/{{ next.bigBlind | number }}
-                  @if (next.ante > 0) { · ante {{ next.ante | number }} }</dd></div>
+                  @if (next.ante > 0) { · BB ante {{ next.ante | number }} }</dd></div>
               }
-              <div><dt>Avg stack</dt><dd class="numeric">{{ t.averageStack | number }}</dd></div>
-              <div><dt>Prize pool</dt><dd class="numeric money">{{ t.prizePool | number }}</dd></div>
+              @if (myStack() !== null) {
+                <div class="narrow-only"><dt>Your stack</dt><dd class="numeric">{{ myStack() | number }} · {{ myStackInBlinds() }} BB</dd></div>
+              }
+              <div class="narrow-only"><dt>Avg stack</dt><dd class="numeric">{{ t.averageStack | number }}</dd></div>
               @if (toTheMoney() > 0) {
-                <div><dt>To the money</dt><dd class="numeric">{{ toTheMoney() }}</dd></div>
+                <div class="narrow-only"><dt>To the money</dt><dd class="numeric">{{ toTheMoney() }}</dd></div>
+              }
+              @if (me()?.registered && me()?.status !== 'ELIMINATED') {
+                <div><dt>Time bank</dt><dd class="numeric" data-cy="panel-time-bank">{{ me()!.timeBankSeconds }}s</dd></div>
+              }
+              @if (t.lateRegistrationOpen) {
+                <div><dt>Late registration</dt><dd data-cy="panel-late-reg">open to level {{ t.lateRegistrationLevels }}</dd></div>
               }
             </dl>
+
+            <section class="payouts" data-cy="panel-payouts">
+              <header>
+                <h3>Payouts</h3>
+                <span class="money numeric">{{ t.prizePool | number }}</span>
+              </header>
+              @if (!t.payoutsFinal) {
+                <p class="muted provisional" data-cy="payouts-provisional">Provisional until the field is final.</p>
+              }
+              <ol>
+                @for (payout of t.payouts; track payout.position) {
+                  <li [class.mine]="me()?.finishPosition === payout.position">
+                    <span>{{ ordinal(payout.position) }}</span>
+                    <span class="numeric">{{ payout.amount | number }}</span>
+                  </li>
+                }
+              </ol>
+            </section>
           }
 
           @if ((t()?.tables?.length ?? 0) > 1) {
@@ -281,6 +340,7 @@ import {
     .stats div { display: flex; flex-direction: column; align-items: center; }
     dt { font-size: var(--text-2xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
     dd { margin: 0; color: var(--text-primary); font-weight: var(--weight-semibold); }
+    .bb { color: var(--text-muted); font-size: var(--text-2xs); font-weight: var(--weight-medium); }
     .rank { color: var(--accent); }
     .money { color: var(--success); }
     .muted { color: var(--text-muted); }
@@ -318,6 +378,29 @@ import {
       overflow-y: auto;
       display: flex; flex-direction: column; gap: var(--space-4);
     }
+    .facts { margin: 0; font-size: var(--text-sm); }
+    .facts div {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--space-2);
+      padding: 5px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .facts div:last-child { border-bottom: 0; }
+    .facts dt { text-transform: none; letter-spacing: 0; font-size: var(--text-xs); }
+
+    .payouts header { display: flex; align-items: baseline; justify-content: space-between; }
+    .payouts h3 { margin: 0; font-size: var(--text-md); color: var(--text-primary); }
+    .payouts ol { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+    .payouts li {
+      display: flex; justify-content: space-between;
+      padding: 4px var(--space-2); border-radius: var(--radius-sm);
+      background: var(--fill-subtle); font-size: var(--text-sm); color: var(--text-primary);
+    }
+    .payouts li.mine { outline: 1px solid var(--success); }
+    .provisional { margin: var(--space-1) 0 0; font-size: var(--text-xs); }
+
     .table-switch { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; font-size: var(--text-xs); }
     .chip {
       padding: 2px var(--space-2); border-radius: var(--radius-pill);
@@ -449,8 +532,7 @@ import {
 
       .play-area { position: relative; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
 
-      /* Over the table, never beside it. Above a table's away screen, so it stays usable
-         while sitting out. */
+      /* Over the table, never beside it. */
       .panel-backdrop {
         position: absolute;
         inset: 0;
@@ -482,16 +564,6 @@ import {
       .side-panel ::ng-deep .compact .player-list { max-height: none; }
 
       .panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-      .facts { margin: 0; font-size: var(--text-sm); }
-      .facts div {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: var(--space-2);
-        padding: 5px 0;
-        border-bottom: 1px solid rgb(255 255 255 / 5%);
-      }
-      .facts div:last-child { border-bottom: 0; }
       .sound {
         display: flex;
         align-items: center;
@@ -516,7 +588,6 @@ import {
       .identity { flex-direction: row; align-items: baseline; gap: var(--space-2); }
       .identity .sub { white-space: nowrap; }
     }
-    /* (end of short windows) */
 
     @media (prefers-reduced-motion: reduce) {
       .side-panel { transition: none; }
@@ -541,6 +612,7 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
   readonly receivedAt = toSignal(this.store.receivedAt$, { initialValue: 0 });
   readonly busy = toSignal(this.store.busy$, { initialValue: false });
   readonly error = toSignal(this.store.error$, { initialValue: null as string | null });
+  private readonly lastNotice = toSignal(this.store.lastNotice$, { initialValue: null as TournamentMessage | null });
 
   private readonly now = toSignal(interval(1000).pipe(map(() => Date.now())), { initialValue: Date.now() });
 
@@ -549,6 +621,24 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
 
   readonly isInProgress = isInProgress;
   readonly ordinal = ordinal;
+
+  /**
+   * The latest move or elimination for this player, on the page's notice line for a few
+   * seconds (the app shows it as a toast too, wherever the player is).
+   */
+  readonly notice = signal<{ text: string; tone: string } | null>(null);
+  private noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly showNotice = effect(() => {
+    const notice = this.lastNotice();
+    untracked(() => {
+      const said = notice && ['MOVED', 'BUSTED', 'REBUY_OFFERED', 'YOUR_RESULT', 'DISQUALIFIED'].includes(notice.type)
+        ? describeNotice(notice) : null;
+      if (!said) return;
+      this.notice.set(said);
+      if (this.noticeTimer) clearTimeout(this.noticeTimer);
+      this.noticeTimer = setTimeout(() => this.notice.set(null), NOTICE_MS);
+    });
+  });
 
   /**
    * The table on screen, as a one-element list so the table component is rebuilt from
@@ -564,7 +654,7 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
     return mine ? [mine] : [];
   });
 
-  private readonly tableView = viewChild(GameTableComponent);
+  private readonly tableView = viewChild(TournamentGameTableComponent);
 
   /** The tournament, or the table of it to be on screen, is still on its way. */
   readonly loading = computed(() =>
@@ -582,7 +672,21 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
 
   readonly eliminated = computed(() => {
     const status = this.me()?.status;
-    return status === 'ELIMINATED' || status === 'FINISHED';
+    return status === 'ELIMINATED' || status === 'FINISHED' || status === 'DISQUALIFIED';
+  });
+
+  /** The viewer's chips while they are in, or null. */
+  readonly myStack = computed(() => {
+    const me = this.me();
+    return me?.registered && (me.status === 'PLAYING' || me.status === 'REGISTERED') && isInProgress(this.t()?.status)
+      ? me.chips : null;
+  });
+
+  /** The viewer's stack in big blinds, to one decimal. */
+  readonly myStackInBlinds = computed(() => {
+    const bb = this.t()?.currentBlinds?.bigBlind ?? 0;
+    const stack = this.myStack() ?? 0;
+    return bb > 0 ? Math.round((stack / bb) * 10) / 10 : 0;
   });
 
   /** The chip leader's table: the obvious one to watch. */
@@ -596,15 +700,21 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
   readonly myRank = computed(() => {
     const me = this.me();
     if (!me?.registered || !this.t()) return null;
-    const row = this.t()!.players.find(p => p.playerId === me.playerId);
-    if (!row) return null;
-    return row.finishPosition ? null : row.rank;
+    const row = this.t()!.players.find(p => p.playerId === me.playerId && !p.finishPosition
+      && p.status !== 'ELIMINATED' && p.status !== 'DISQUALIFIED');
+    return row ? row.rank : null;
   });
 
+  /** Entries still to go out before the rest are all paid. */
   readonly toTheMoney = computed(() => {
     const t = this.t();
     if (!t || !isInProgress(t.status)) return 0;
     return Math.max(0, t.playersRemaining - t.paidPositions);
+  });
+
+  readonly inTheMoney = computed(() => {
+    const t = this.t();
+    return !!t && isInProgress(t.status) && t.paidPositions > 0 && t.playersRemaining <= t.paidPositions;
   });
 
   readonly clockSeconds = computed(() => {
@@ -645,6 +755,7 @@ export class TournamentTableComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.store.stopFollowing();
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
   }
 
   watch(gameId: string): void {

@@ -31,6 +31,9 @@ public class TableSummaryDto {
     private Instant createdAt;
     private List<String> playerNames;
 
+    /** The account that made the table, which may remove it; null for the lobby's own tables. */
+    private UUID createdByUserId;
+
     /**
      * @param averagePot the average pot lately at the table; 0 when nothing has been played
      */
@@ -54,11 +57,16 @@ public class TableSummaryDto {
         summary.averagePot = averagePot;
         summary.createdAt = game.getCreatedAt();
         summary.playerNames = seated.stream().map(Player::getName).toList();
+        summary.createdByUserId = game.getCreatedByUserId();
         return summary;
     }
 
     public UUID getId() {
         return id;
+    }
+
+    public UUID getCreatedByUserId() {
+        return createdByUserId;
     }
 
     public String getName() {

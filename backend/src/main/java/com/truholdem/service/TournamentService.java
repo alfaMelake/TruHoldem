@@ -1,16 +1,25 @@
 package com.truholdem.service;
 
-import com.truholdem.domain.event.*;
+import com.truholdem.domain.event.TournamentCreated;
+import com.truholdem.domain.event.TournamentPlayerRegistered;
 import com.truholdem.dto.CreateTournamentRequest;
 import com.truholdem.exception.ResourceNotFoundException;
-import com.truholdem.model.*;
+import com.truholdem.model.BlindLevel;
+import com.truholdem.model.BlindStructure;
+import com.truholdem.model.RegistrationStatus;
+import com.truholdem.model.Tournament;
+import com.truholdem.model.TournamentRegistration;
+import com.truholdem.model.TournamentSettings;
+import com.truholdem.model.TournamentStatus;
+import com.truholdem.model.TournamentTable;
+import com.truholdem.model.TournamentType;
+import com.truholdem.model.TournamentWaitlistEntry;
 import com.truholdem.repository.TournamentRegistrationRepository;
 import com.truholdem.repository.TournamentRepository;
 import com.truholdem.repository.TournamentTableRepository;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -18,20 +27,34 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.UUID;
 import java.util.function.Supplier;
 
-
 /**
- * What players and tournament creators can do to a tournament.
+ * What players, organisers and administrators can do to a tournament.
+ *
+ * <p><b>Who may do what.</b>
+ * <ul>
+ *   <li>A <em>player</em> acts only for themselves -- register, unregister before the start,
+ *       join or leave the waiting list, re-enter, rebuy, take the add-on. The account always
+ *       comes from the signed-in user, never from the request.</li>
+ *   <li>The <em>organiser</em> (whoever created the tournament) may edit its settings, start
+ *       it, or cancel it -- but only before it starts. Once a tournament is running nobody
+ *       but an administrator can change its course.</li>
+ *   <li>An <em>administrator</em> may do all of that at any time, and pause, resume or cancel
+ *       a running tournament. A tournament with no recorded organiser is an administrator's.</li>
+ * </ul>
  *
  * <p>Running the tournament once it has started -- dealing, settling hands, moving players
  * -- is the {@link TournamentDirectorService}'s job. Everything here that changes a tournament
- * does so under the tournament's lock, so it never races the director.
- *
- * <p>A player always acts as themselves: the account comes from the signed-in user, never
- * from the request, so nobody can register, rebuy or unregister on somebody else's behalf.
- * Starting, pausing, resuming and cancelling are for the tournament's creator.
+ * locks its row in the database first (and takes the in-process lock), so it never races the
+ * director or another request, on this server or another.
  */
 @Service
 public class TournamentService {
@@ -41,7 +64,7 @@ public class TournamentService {
     private final TournamentRepository tournamentRepository;
     private final TournamentRegistrationRepository registrationRepository;
     private final TournamentTableRepository tableRepository;
-    private final ApplicationEventPublisher eventPublisher;
+    private final TournamentEvents events;
     private final TournamentDirectorService director;
     private final TournamentLocks locks;
     private final TransactionTemplate transaction;
@@ -49,30 +72,39 @@ public class TournamentService {
     public TournamentService(TournamentRepository tournamentRepository,
                              TournamentRegistrationRepository registrationRepository,
                              TournamentTableRepository tableRepository,
-                             ApplicationEventPublisher eventPublisher,
+                             TournamentEvents events,
                              TournamentDirectorService director,
                              TournamentLocks locks,
                              PlatformTransactionManager transactionManager) {
         this.tournamentRepository = tournamentRepository;
         this.registrationRepository = registrationRepository;
         this.tableRepository = tableRepository;
-        this.eventPublisher = eventPublisher;
+        this.events = events;
         this.director = director;
         this.locks = locks;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
     // =====================================================================
-    // Creating
+    // Creating and editing
     // =====================================================================
 
     public Tournament createTournament(CreateTournamentRequest request, UUID creatorId, String creatorName) {
-        log.info("Creating tournament: {} (type: {}) for {}", request.name(), request.type(), creatorName);
-        validateCreateRequest(request);
+        return createTournament(request, TournamentActor.player(creatorId, creatorName));
+    }
+
+    public Tournament createTournament(CreateTournamentRequest request, TournamentActor actor) {
+        log.info("Creating tournament: {} (type: {}) for {}", request.name(), request.type(), actor.username());
+        TournamentSettings settings = toSettings(request);
 
         return transaction.execute(status -> {
-            Tournament tournament = tournamentRepository.save(buildTournament(request, creatorId, creatorName));
-            publishEvent(new TournamentCreated(
+            Tournament tournament = Tournament.builder(settings.name())
+                    .type(settings.type())
+                    .createdBy(actor.userId(), actor.username())
+                    .build();
+            tournament.applySettings(settings);
+            tournament = tournamentRepository.save(tournament);
+            events.publish(tournament, new TournamentCreated(
                 tournament.getId(),
                 tournament.getName(),
                 tournament.getTournamentType(),
@@ -85,8 +117,26 @@ public class TournamentService {
         });
     }
 
+    /** Replaces a tournament's settings before it starts: its organiser, or an administrator. */
+    public Tournament updateTournament(UUID tournamentId, CreateTournamentRequest request, TournamentActor actor) {
+        TournamentSettings settings = toSettings(request);
+        return locked(tournamentId, () -> {
+            Tournament tournament = findForUpdate(tournamentId);
+            requireControl(tournament, actor);
+            if (tournament.getStatus() != TournamentStatus.REGISTERING) {
+                throw new IllegalStateException("Settings can only be changed before the tournament starts");
+            }
+            tournament.applySettings(settings);
+            List<TournamentRegistration> promoted = tournament.promoteFromWaitlist();
+            Tournament saved = tournamentRepository.save(tournament);
+            events.notice(saved, "TOURNAMENT_UPDATED", Map.of("name", saved.getName()));
+            promoted.forEach(reg -> events.notifyPlayer(saved, reg.getPlayerName(), "REGISTERED_FROM_WAITLIST", Map.of()));
+            return saved;
+        });
+    }
+
     // =====================================================================
-    // Registration
+    // Registration, the waiting list, re-entry
     // =====================================================================
 
     /**
@@ -95,28 +145,23 @@ public class TournamentService {
      */
     public TournamentRegistration registerPlayer(UUID tournamentId, UUID playerId, String playerName) {
         return locked(tournamentId, () -> {
-            Tournament tournament = findTournamentOrThrow(tournamentId);
+            Tournament tournament = findForUpdate(tournamentId);
             if (tournament.isPlayerRegistered(playerId)) {
-                throw new IllegalStateException("You are already registered for this tournament");
+                boolean active = tournament.findRegistration(playerId).map(TournamentRegistration::isActive).orElse(false);
+                throw new IllegalStateException(active
+                        ? "You are already registered for this tournament"
+                        : "You have already entered this tournament" + (tournament.getTournamentType() == TournamentType.REENTRY
+                                ? ": re-enter instead" : ""));
             }
-            if (!tournament.canRegister()) {
-                throw new IllegalStateException(tournament.getRegistrations().size() >= tournament.getMaxPlayers()
-                        ? "Tournament is full"
-                        : "Tournament is not accepting registrations");
-            }
+            tournament.registrationProblem(Instant.now()).ifPresent(problem -> {
+                throw new IllegalStateException(problem);
+            });
 
             // Persisted directly, so the registration in hand is the managed one: saving the
             // tournament would merge it and leave this instance a detached copy.
             TournamentRegistration registration = registrationRepository.save(
                     tournament.registerPlayer(playerId, playerName));
-
-            publishEvent(new TournamentPlayerRegistered(
-                tournamentId,
-                playerId,
-                playerName,
-                tournament.getRegistrations().size(),
-                tournament.getMaxPlayers()
-            ));
+            announceEntry(tournament, registration);
 
             if (shouldAutoStart(tournament)) {
                 log.info("Tournament {} is full, starting", tournamentId);
@@ -126,64 +171,127 @@ public class TournamentService {
         });
     }
 
+    /** A new entry for a player who is out, in a re-entry tournament while late registration is open. */
+    public TournamentRegistration reenter(UUID tournamentId, UUID playerId, String playerName) {
+        return locked(tournamentId, () -> {
+            Tournament tournament = findForUpdate(tournamentId);
+            TournamentRegistration entry = registrationRepository.save(tournament.reenter(playerId, playerName));
+            announceEntry(tournament, entry);
+            events.notice(tournament, "PLAYER_REENTERED", Map.of(
+                    "playerId", playerId, "playerName", playerName, "entryNumber", entry.getEntryNumber(),
+                    "prizePool", tournament.getPrizePool()));
+            log.info("{} re-entered tournament {} (entry {})", playerName, tournamentId, entry.getEntryNumber());
+            return entry;
+        });
+    }
+
+    private void announceEntry(Tournament tournament, TournamentRegistration registration) {
+        events.publish(tournament, new TournamentPlayerRegistered(
+                tournament.getId(),
+                registration.getPlayerId(),
+                registration.getPlayerName(),
+                tournament.getEntryCount(),
+                tournament.getMaxPlayers()
+        ));
+        events.notifyPlayer(tournament, registration.getPlayerName(), "REGISTERED", Map.of(
+                "entryNumber", registration.getEntryNumber(),
+                "startsAt", String.valueOf(tournament.getScheduledStartTime()),
+                "lateEntry", tournament.getStatus().isInProgress()));
+    }
+
     public void unregisterPlayer(UUID tournamentId, UUID playerId) {
-        locks.run(tournamentId, () -> transaction.executeWithoutResult(status -> {
-            Tournament tournament = findTournamentOrThrow(tournamentId);
+        locked(tournamentId, () -> {
+            Tournament tournament = findForUpdate(tournamentId);
             if (!tournament.unregisterPlayer(playerId)) {
                 throw new IllegalStateException("You are not registered for this tournament");
             }
-            tournamentRepository.save(tournament);
-            publishEvent(new TournamentNotice(tournamentId, "PLAYER_UNREGISTERED", Map.of(
+            List<TournamentRegistration> promoted = tournament.promoteFromWaitlist();
+            Tournament saved = tournamentRepository.save(tournament);
+            events.notice(saved, "PLAYER_UNREGISTERED", Map.of(
                     "playerId", playerId,
-                    "currentCount", tournament.getRegistrations().size())));
-        }));
+                    "currentCount", saved.getEntryCount()));
+            for (TournamentRegistration reg : promoted) {
+                announceEntry(saved, reg);
+                events.notifyPlayer(saved, reg.getPlayerName(), "REGISTERED_FROM_WAITLIST", Map.of());
+            }
+            return null;
+        });
+    }
+
+    public TournamentWaitlistEntry joinWaitlist(UUID tournamentId, UUID playerId, String playerName) {
+        return locked(tournamentId, () -> {
+            Tournament tournament = findForUpdate(tournamentId);
+            TournamentWaitlistEntry entry = tournament.joinWaitlist(playerId, playerName);
+            Tournament saved = tournamentRepository.save(tournament);
+            events.notice(saved, "WAITLIST_JOINED", Map.of("playerId", playerId, "playerName", playerName,
+                    "waiting", saved.getWaitlist().size()));
+            return entry;
+        });
+    }
+
+    public void leaveWaitlist(UUID tournamentId, UUID playerId) {
+        locked(tournamentId, () -> {
+            Tournament tournament = findForUpdate(tournamentId);
+            if (!tournament.leaveWaitlist(playerId)) {
+                throw new IllegalStateException("You are not on the waiting list");
+            }
+            Tournament saved = tournamentRepository.save(tournament);
+            events.notice(saved, "WAITLIST_LEFT", Map.of("playerId", playerId, "waiting", saved.getWaitlist().size()));
+            return null;
+        });
     }
 
     // =====================================================================
-    // Control -- the creator's
+    // Control
     // =====================================================================
 
     public void startTournament(UUID tournamentId, UUID requesterId) {
-        locks.run(tournamentId, () -> transaction.executeWithoutResult(status -> {
-            Tournament tournament = findTournamentOrThrow(tournamentId);
-            requireCreator(tournament, requesterId);
+        startTournament(tournamentId, TournamentActor.player(requesterId, null));
+    }
+
+    public void startTournament(UUID tournamentId, TournamentActor actor) {
+        locked(tournamentId, () -> {
+            Tournament tournament = findForUpdate(tournamentId);
+            requireControl(tournament, actor);
             if (!tournament.canStart()) {
                 throw new IllegalStateException(String.format(
                         "Tournament cannot start: %d of the %d players needed are registered",
                         tournament.getRegistrations().size(), tournament.getMinPlayers()));
             }
             director.start(tournament);
-        }));
+            return null;
+        });
     }
 
-    public void pauseTournament(UUID tournamentId, UUID requesterId) {
-        locks.run(tournamentId, () -> transaction.executeWithoutResult(status -> {
-            Tournament tournament = findTournamentOrThrow(tournamentId);
-            requireCreator(tournament, requesterId);
+    public void pauseTournament(UUID tournamentId, TournamentActor actor) {
+        locked(tournamentId, () -> {
+            Tournament tournament = findForUpdate(tournamentId);
+            requireAdmin(actor, "Only an administrator can pause a running tournament");
             tournament.pause();
             tournamentRepository.save(tournament);
-            publishEvent(new TournamentNotice(tournamentId, "TOURNAMENT_PAUSED", Map.of(
-                    "level", tournament.getCurrentLevel())));
-        }));
+            events.notice(tournament, "TOURNAMENT_PAUSED", Map.of("level", tournament.getCurrentLevel()));
+            return null;
+        });
     }
 
-    public void resumeTournament(UUID tournamentId, UUID requesterId) {
-        locks.run(tournamentId, () -> transaction.executeWithoutResult(status -> {
-            Tournament tournament = findTournamentOrThrow(tournamentId);
-            requireCreator(tournament, requesterId);
+    public void resumeTournament(UUID tournamentId, TournamentActor actor) {
+        locked(tournamentId, () -> {
+            Tournament tournament = findForUpdate(tournamentId);
+            requireAdmin(actor, "Only an administrator can resume a tournament");
             tournament.resume(tournament.getActiveTables().size());
             tournamentRepository.save(tournament);
-            publishEvent(new TournamentNotice(tournamentId, "TOURNAMENT_RESUMED", Map.of(
-                    "level", tournament.getCurrentLevel())));
-        }));
+            events.notice(tournament, "TOURNAMENT_RESUMED", Map.of("level", tournament.getCurrentLevel()));
+            return null;
+        });
     }
 
-    public void cancelTournament(UUID tournamentId, UUID requesterId) {
-        locks.run(tournamentId, () -> transaction.executeWithoutResult(status -> {
-            Tournament tournament = findTournamentOrThrow(tournamentId);
-            requireCreator(tournament, requesterId);
-            director.cancel(tournament, "Cancelled by the organiser");
-        }));
+    public void cancelTournament(UUID tournamentId, TournamentActor actor, String reason) {
+        locked(tournamentId, () -> {
+            Tournament tournament = findForUpdate(tournamentId);
+            requireControl(tournament, actor);
+            director.cancel(tournament, reason == null || reason.isBlank() ? "Cancelled by the organiser" : reason);
+            return null;
+        });
     }
 
     // =====================================================================
@@ -192,7 +300,7 @@ public class TournamentService {
 
     public TournamentRegistration processRebuy(UUID tournamentId, UUID playerId) {
         return locked(tournamentId, () -> {
-            Tournament tournament = findTournamentOrThrow(tournamentId);
+            Tournament tournament = findForUpdate(tournamentId);
             TournamentRegistration registration = tournament.findRegistration(playerId)
                 .orElseThrow(() -> new ResourceNotFoundException("You are not in this tournament"));
 
@@ -204,11 +312,11 @@ public class TournamentService {
             registration.rebuy(tournament.getStartingChips());
             tournamentRepository.save(tournament);
 
-            publishEvent(new TournamentNotice(tournamentId, "PLAYER_REBOUGHT", Map.of(
+            events.notice(tournament, "PLAYER_REBOUGHT", Map.of(
                     "playerId", playerId,
                     "playerName", registration.getPlayerName(),
                     "rebuysUsed", registration.getRebuysUsed(),
-                    "prizePool", tournament.getPrizePool())));
+                    "prizePool", tournament.getPrizePool()));
             log.info("{} rebought (#{}) in tournament {}", registration.getPlayerName(),
                     registration.getRebuysUsed(), tournamentId);
             return registration;
@@ -217,7 +325,7 @@ public class TournamentService {
 
     public TournamentRegistration processAddOn(UUID tournamentId, UUID playerId) {
         return locked(tournamentId, () -> {
-            Tournament tournament = findTournamentOrThrow(tournamentId);
+            Tournament tournament = findForUpdate(tournamentId);
             TournamentRegistration registration = tournament.findRegistration(playerId)
                 .orElseThrow(() -> new ResourceNotFoundException("You are not in this tournament"));
 
@@ -228,10 +336,10 @@ public class TournamentService {
             registration.addOn(tournament.getAddOnChips());
             tournamentRepository.save(tournament);
 
-            publishEvent(new TournamentNotice(tournamentId, "PLAYER_ADDED_ON", Map.of(
+            events.notice(tournament, "PLAYER_ADDED_ON", Map.of(
                     "playerId", playerId,
                     "playerName", registration.getPlayerName(),
-                    "prizePool", tournament.getPrizePool())));
+                    "prizePool", tournament.getPrizePool()));
             return registration;
         });
     }
@@ -245,6 +353,7 @@ public class TournamentService {
         Tournament tournament = findTournamentOrThrow(tournamentId);
         // Touch the lazy collections so the caller can read them after the transaction.
         tournament.getRegistrations().size();
+        tournament.getWaitlist().size();
         tournament.getTables().forEach(t -> t.getPlayerIds().size());
         return tournament;
     }
@@ -252,16 +361,6 @@ public class TournamentService {
     @Transactional(readOnly = true)
     public List<Tournament> getOpenTournaments() {
         return tournamentRepository.findOpenTournaments();
-    }
-
-    @Transactional(readOnly = true)
-    public List<Tournament> getRunningTournaments() {
-        return tournamentRepository.findRunningTournaments();
-    }
-
-    @Transactional(readOnly = true)
-    public List<Tournament> getPlayerTournaments(UUID playerId) {
-        return tournamentRepository.findByPlayerId(playerId);
     }
 
     /** Standings: players still in by chips, then everybody out by where they finished. */
@@ -298,51 +397,219 @@ public class TournamentService {
             case "RUNNING", "ACTIVE" -> tournamentRepository.findRunningTournaments();
             case "PAUSED" -> tournamentRepository.findPausedTournaments();
             case "COMPLETED" -> tournamentRepository.findRecentlyCompleted();
+            case "CANCELLED" -> tournamentRepository.findCancelled();
             default -> tournamentRepository.findTop20ByOrderByCreatedAtDesc();
         };
+    }
+
+    /** One of a player's entries, with how it ended. */
+    public record EntryResult(UUID tournamentId, String tournamentName, TournamentType type,
+                              TournamentStatus tournamentStatus, int entryNumber, RegistrationStatus status,
+                              Integer finishPosition, int prizeWon, int entries, int buyIn,
+                              Instant startTime, Instant endTime) {
+    }
+
+    /** A player's tournament record: every entry, and the totals. */
+    public record PlayerTournamentHistory(int tournamentsPlayed, int entries, int cashes, int wins,
+                                          Integer bestFinish, Double averageFinish, long totalPrizes,
+                                          long totalBuyIns, List<EntryResult> results) {
+    }
+
+    /** Everything a player has entered: results and totals. Separate from cash-game statistics. */
+    @Transactional(readOnly = true)
+    public PlayerTournamentHistory getPlayerHistory(UUID playerId) {
+        List<TournamentRegistration> regs = registrationRepository.findByPlayerIdOrderByRegisteredAtDesc(playerId);
+        List<EntryResult> results = new ArrayList<>();
+        for (TournamentRegistration r : regs) {
+            Tournament t = r.getTournament();
+            int entries = t.getFinalEntries() != null ? t.getFinalEntries() : t.getEntryCount();
+            results.add(new EntryResult(t.getId(), t.getName(), t.getTournamentType(), t.getStatus(),
+                    r.getEntryNumber(), r.getStatus(), r.getFinishPosition(), r.getPrizeWon(), entries,
+                    t.getBuyIn(), t.getStartTime(), t.getEndTime()));
+        }
+        List<EntryResult> finished = results.stream().filter(e -> e.finishPosition() != null).toList();
+        int tournaments = (int) results.stream().map(EntryResult::tournamentId).distinct().count();
+        int cashes = (int) finished.stream().filter(e -> e.prizeWon() > 0).count();
+        int wins = (int) finished.stream().filter(e -> e.finishPosition() == 1).count();
+        Integer best = finished.stream().map(EntryResult::finishPosition).min(Comparator.naturalOrder()).orElse(null);
+        OptionalDouble average = finished.stream().mapToInt(EntryResult::finishPosition).average();
+        long prizes = results.stream().mapToLong(EntryResult::prizeWon).sum();
+        long buyIns = regs.stream().mapToLong(r -> (long) r.getTournament().getBuyIn()
+                + (long) r.getRebuysUsed() * r.getTournament().getRebuyAmount()
+                + (long) r.getAddOnsUsed() * r.getTournament().getAddOnAmount()).sum();
+        return new PlayerTournamentHistory(tournaments, results.size(), cashes, wins, best,
+                average.isPresent() ? Math.round(average.getAsDouble() * 10) / 10.0 : null, prizes, buyIns, results);
+    }
+
+    // =====================================================================
+    // Permissions
+    // =====================================================================
+
+    /**
+     * The organiser before the start, or an administrator at any time. A tournament with no
+     * recorded organiser is an administrator's alone.
+     */
+    void requireControl(Tournament tournament, TournamentActor actor) {
+        if (actor.admin()) {
+            return;
+        }
+        if (tournament.getCreatedByUserId() == null || !tournament.isCreatedBy(actor.userId())) {
+            throw new AccessDeniedException("Only the tournament's organiser or an administrator can do that");
+        }
+        if (tournament.getStatus() != TournamentStatus.REGISTERING) {
+            throw new AccessDeniedException("Once a tournament has started only an administrator can change it");
+        }
+    }
+
+    private static void requireAdmin(TournamentActor actor, String message) {
+        if (!actor.admin()) {
+            throw new AccessDeniedException(message);
+        }
+    }
+
+    /** Whether this actor may control the tournament now (shown to the client). */
+    public static boolean canControl(Tournament tournament, TournamentActor actor) {
+        return actor != null && tournament.isControllableBy(actor.userId(), actor.admin());
+    }
+
+    // =====================================================================
+    // Settings
+    // =====================================================================
+
+    /** Checks a request and turns it into settings, filling each format's defaults. */
+    public TournamentSettings toSettings(CreateTournamentRequest r) {
+        if (r.minPlayers() > r.maxPlayers()) {
+            throw new IllegalArgumentException("Min players cannot exceed max players");
+        }
+        TournamentType type = r.type();
+        boolean sitAndGo = type == TournamentType.SIT_AND_GO;
+        Instant now = Instant.now();
+        Instant scheduled = sitAndGo ? null : r.scheduledStartTime();
+        if (scheduled != null && scheduled.isBefore(now)) {
+            throw new IllegalArgumentException("The start time must be in the future");
+        }
+        if (r.registrationOpensAt() != null && scheduled != null && !r.registrationOpensAt().isBefore(scheduled)) {
+            throw new IllegalArgumentException("Registration must open before the start time");
+        }
+        if (r.payoutStructure() != null && !r.payoutStructure().isEmpty()) {
+            int total = r.payoutStructure().stream().mapToInt(Integer::intValue).sum();
+            if (total != 100 || r.payoutStructure().stream().anyMatch(p -> p <= 0)) {
+                throw new IllegalArgumentException("Payout percentages must be positive and add up to 100");
+            }
+            if (r.payoutStructure().size() > r.maxPlayers()) {
+                throw new IllegalArgumentException("More places paid than players allowed");
+            }
+        }
+
+        BlindStructure structure;
+        if (r.blindLevels() != null && !r.blindLevels().isEmpty()) {
+            List<BlindLevel> levels = new ArrayList<>();
+            for (int i = 0; i < r.blindLevels().size(); i++) {
+                CreateTournamentRequest.BlindLevelRequest level = r.blindLevels().get(i);
+                levels.add(new BlindLevel(i + 1, level.smallBlind(), level.bigBlind(), level.ante()));
+            }
+            int minutes = r.levelDurationMinutes() != null ? r.levelDurationMinutes() : 15;
+            structure = BlindStructure.custom(levels, minutes);
+        } else {
+            String preset = r.blindStructureType() == null
+                    ? (sitAndGo ? "TURBO" : "STANDARD")
+                    : r.blindStructureType().toUpperCase();
+            structure = switch (preset) {
+                case "TURBO" -> BlindStructure.turbo();
+                case "DEEP" -> BlindStructure.deep();
+                default -> BlindStructure.standard();
+            };
+            if (r.levelDurationMinutes() != null && r.levelDurationMinutes() > 0) {
+                structure = structure.withLevelDuration(r.levelDurationMinutes());
+            }
+        }
+
+        // Nine seats a table at most; a Sit & Go, one table, six.
+        int maxSeats = Tournament.maxSeatsFor(type);
+        int seats = r.seatsPerTable() != null
+                ? r.seatsPerTable()
+                : Math.min(sitAndGo ? maxSeats : Tournament.DEFAULT_SEATS_PER_TABLE, Math.max(2, r.maxPlayers()));
+        if (seats > maxSeats) {
+            throw new IllegalArgumentException(sitAndGo
+                    ? "A Sit & Go table has at most " + maxSeats + " seats"
+                    : "A tournament table has at most " + maxSeats + " seats");
+        }
+        if (sitAndGo && r.maxPlayers() > seats) {
+            throw new IllegalArgumentException("A Sit & Go is one table: at most " + seats + " players");
+        }
+        int lateLevels = sitAndGo ? 0 : (r.lateRegistrationLevels() != null ? r.lateRegistrationLevels() : 0);
+
+        int rebuyAmount = 0;
+        int rebuyDeadline = 0;
+        int maxRebuys = 0;
+        int addOnAmount = 0;
+        int addOnChips = 0;
+        int maxReentries = 0;
+        switch (type) {
+            case REBUY -> {
+                rebuyAmount = r.rebuyAmount() != null && r.rebuyAmount() > 0 ? r.rebuyAmount() : r.buyIn();
+                if (rebuyAmount <= 0) {
+                    throw new IllegalArgumentException("A rebuy tournament needs a rebuy price");
+                }
+                rebuyDeadline = r.rebuyDeadlineLevel() != null ? r.rebuyDeadlineLevel() : 6;
+                maxRebuys = r.maxRebuys() != null ? r.maxRebuys() : 3;
+                addOnAmount = r.addOnAmount() != null ? r.addOnAmount() : 0;
+                addOnChips = r.addOnChips() != null && r.addOnChips() > 0 ? r.addOnChips() : r.startingChips();
+            }
+            case REENTRY -> {
+                maxReentries = r.maxReentries() != null ? r.maxReentries() : 1;
+                if (lateLevels <= 0) {
+                    throw new IllegalArgumentException(
+                            "A re-entry tournament needs late registration: re-entries are made while it is open");
+                }
+            }
+            default -> {
+            }
+        }
+
+        return new TournamentSettings(
+                r.name().trim(),
+                r.description() == null || r.description().isBlank() ? null : r.description().trim(),
+                type,
+                r.startingChips(),
+                r.minPlayers(),
+                r.maxPlayers(),
+                seats,
+                r.buyIn(),
+                structure,
+                scheduled,
+                r.registrationOpensAt(),
+                lateLevels,
+                r.breakEveryLevels() != null ? r.breakEveryLevels() : 0,
+                r.breakDurationMinutes() != null ? r.breakDurationMinutes() : 5,
+                rebuyAmount,
+                rebuyDeadline,
+                maxRebuys,
+                addOnAmount,
+                addOnChips,
+                maxReentries,
+                r.payoutStructure() == null ? List.of() : List.copyOf(r.payoutStructure()),
+                Boolean.TRUE.equals(r.waitlistEnabled()),
+                r.timeBankSeconds() != null ? r.timeBankSeconds() : Tournament.DEFAULT_TIME_BANK_SECONDS);
     }
 
     // =====================================================================
     // Helpers
     // =====================================================================
 
-    private <T> T locked(UUID tournamentId, Supplier<T> work) {
+    <T> T locked(UUID tournamentId, Supplier<T> work) {
         return locks.withLock(tournamentId, () -> transaction.execute(status -> work.get()));
+    }
+
+    /** The tournament with its database row locked for the rest of the transaction. */
+    Tournament findForUpdate(UUID tournamentId) {
+        return tournamentRepository.findByIdForUpdate(tournamentId)
+            .orElseThrow(() -> new ResourceNotFoundException("Tournament not found: " + tournamentId));
     }
 
     private Tournament findTournamentOrThrow(UUID tournamentId) {
         return tournamentRepository.findById(tournamentId)
             .orElseThrow(() -> new ResourceNotFoundException("Tournament not found: " + tournamentId));
-    }
-
-    private void requireCreator(Tournament tournament, UUID requesterId) {
-        // A tournament nobody owns (created before tournaments had owners) is anybody's.
-        if (tournament.getCreatedByUserId() != null && !tournament.isCreatedBy(requesterId)) {
-            throw new AccessDeniedException("Only the tournament's organiser can do that");
-        }
-    }
-
-    private void validateCreateRequest(CreateTournamentRequest request) {
-        if (request.minPlayers() > request.maxPlayers()) {
-            throw new IllegalArgumentException("Min players cannot exceed max players");
-        }
-        if (request.scheduledStartTime() != null && request.scheduledStartTime().isBefore(Instant.now())) {
-            throw new IllegalArgumentException("The start time must be in the future");
-        }
-        if (request.type() == TournamentType.REBUY && (request.rebuyAmount() == null || request.rebuyAmount() <= 0)
-                && request.buyIn() <= 0) {
-            throw new IllegalArgumentException("A rebuy tournament needs a rebuy price");
-        }
-        if (request.type() == TournamentType.BOUNTY && request.bountyAmount() != null
-                && request.bountyAmount() > request.buyIn()) {
-            throw new IllegalArgumentException("The bounty cannot be more than the buy-in");
-        }
-        if (request.payoutStructure() != null && !request.payoutStructure().isEmpty()) {
-            int total = request.payoutStructure().stream().mapToInt(Integer::intValue).sum();
-            if (total != 100 || request.payoutStructure().stream().anyMatch(p -> p <= 0)) {
-                throw new IllegalArgumentException("Payout percentages must be positive and add up to 100");
-            }
-        }
     }
 
     private boolean shouldAutoStart(Tournament tournament) {
@@ -351,74 +618,12 @@ public class TournamentService {
             && tournament.getRegistrations().size() >= tournament.getMaxPlayers();
     }
 
-    private Tournament buildTournament(CreateTournamentRequest request, UUID creatorId, String creatorName) {
-        Tournament.TournamentBuilder builder = Tournament.builder(request.name())
-            .type(request.type())
-            .startingChips(request.startingChips())
-            .players(request.minPlayers(), request.maxPlayers())
-            .buyIn(request.buyIn())
-            .createdBy(creatorId, creatorName);
-
-        BlindStructure structure = switch (request.blindStructureType() == null
-                ? (request.type() == TournamentType.SIT_AND_GO ? "TURBO" : "STANDARD")
-                : request.blindStructureType().toUpperCase()) {
-            case "TURBO" -> BlindStructure.turbo();
-            case "DEEP" -> BlindStructure.deep();
-            default -> BlindStructure.standard();
-        };
-        if (request.levelDurationMinutes() != null && request.levelDurationMinutes() > 0) {
-            structure = structure.withLevelDuration(request.levelDurationMinutes());
+    /** Totals by status, for an overview. */
+    public static Map<TournamentStatus, Long> countByStatus(List<Tournament> tournaments) {
+        Map<TournamentStatus, Long> counts = new LinkedHashMap<>();
+        for (TournamentStatus s : TournamentStatus.values()) {
+            counts.put(s, tournaments.stream().filter(t -> t.getStatus() == s).count());
         }
-        builder.blindStructure(structure);
-
-        int seats = request.seatsPerTable() != null
-                ? request.seatsPerTable()
-                : Math.min(Tournament.DEFAULT_SEATS_PER_TABLE, Math.max(2, request.maxPlayers()));
-        builder.seatsPerTable(seats);
-
-        // A Sit & Go starts when it fills, so it has neither a start time nor late entries.
-        if (request.type() != TournamentType.SIT_AND_GO) {
-            builder.scheduledStart(request.scheduledStartTime());
-            if (request.lateRegistrationLevels() != null) {
-                builder.lateRegistration(request.lateRegistrationLevels());
-            }
-        }
-        if (request.breakEveryLevels() != null && request.breakEveryLevels() > 0) {
-            builder.breaks(request.breakEveryLevels(),
-                    request.breakDurationMinutes() != null ? request.breakDurationMinutes() : 5);
-        }
-
-        if (request.type() == TournamentType.REBUY) {
-            int rebuyPrice = request.rebuyAmount() != null && request.rebuyAmount() > 0
-                    ? request.rebuyAmount() : request.buyIn();
-            builder.rebuy(
-                rebuyPrice,
-                request.rebuyDeadlineLevel() != null ? request.rebuyDeadlineLevel() : 6,
-                request.maxRebuys() != null ? request.maxRebuys() : 3
-            );
-            int addOnPrice = request.addOnAmount() != null ? request.addOnAmount() : 0;
-            builder.addOn(addOnPrice, request.addOnChips() != null ? request.addOnChips() : request.startingChips());
-        } else {
-            // Only rebuy tournaments sell extra chips.
-            builder.rebuy(0, 0, 0).addOn(0);
-        }
-
-        if (request.type() == TournamentType.BOUNTY) {
-            builder.bounty(request.bountyAmount() != null && request.bountyAmount() > 0
-                    ? request.bountyAmount() : request.buyIn() / 2);
-        } else {
-            builder.bounty(0);
-        }
-
-        if (request.payoutStructure() != null && !request.payoutStructure().isEmpty()) {
-            builder.payoutStructure(request.payoutStructure());
-        }
-
-        return builder.build();
-    }
-
-    private void publishEvent(TournamentEvent event) {
-        log.debug("Publishing tournament event: {}", event.getEventType());
-        eventPublisher.publishEvent(event);
+        return counts;
     }
 }

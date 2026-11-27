@@ -484,7 +484,7 @@ class TableExtrasTest {
     }
 
     @Nested
-    @DisplayName("Showing cards after the hand")
+    @DisplayName("Showing cards to the table")
     class ShowingCards {
 
         private Player foldPreflop(Game table) {
@@ -504,25 +504,62 @@ class TableExtrasTest {
 
             assertThat(broadcastSeat(table, winner).hand()).isEmpty();
 
-            instant.showCards(table.getId(), winner.getId(), 0b10);
+            instant.showCards(table.getId(), winner.getId(), 0b10, true);
 
             PlayerViewDto view = broadcastSeat(table, winner);
             assertThat(view.shownCards()).isEqualTo(0b10);
             assertThat(view.hand()).containsExactly(winner.getHand().get(1));
 
-            instant.showCards(table.getId(), winner.getId(), 0b01);
+            instant.showCards(table.getId(), winner.getId(), 0b01, true);
             assertThat(broadcastSeat(table, winner).hand()).containsExactlyElementsOf(winner.getHand());
         }
 
         @Test
-        @DisplayName("is refused while the hand is still being played")
-        void isRefusedMidHand() {
+        @DisplayName("shows a card while the hand is still being played, and hides it again")
+        void showsAndHidesMidHand() {
             Game table = table(instant);
             Player alice = seat(instant, table, "alice", aliceUser);
             seat(instant, table, "bob", bobUser);
             instant.startTableHand(table.getId());
 
-            assertThatThrownBy(() -> instant.showCards(table.getId(), alice.getId(), 0b11))
+            instant.showCards(table.getId(), alice.getId(), 0b01, true);
+
+            PlayerViewDto shown = broadcastSeat(table, alice);
+            assertThat(shown.shownCards()).isEqualTo(0b01);
+            assertThat(shown.hand()).containsExactly(alice.getHand().get(0));
+
+            instant.showCards(table.getId(), alice.getId(), 0b01, false);
+
+            PlayerViewDto hidden = broadcastSeat(table, alice);
+            assertThat(hidden.shownCards()).isZero();
+            assertThat(hidden.hand()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("hides one card and leaves the other showing")
+        void hidesOneCardOnly() {
+            Game table = table(instant);
+            seat(instant, table, "alice", aliceUser);
+            seat(instant, table, "bob", bobUser);
+            instant.startTableHand(table.getId());
+            Player winner = foldPreflop(table);
+
+            instant.showCards(table.getId(), winner.getId(), 0b11, true);
+            instant.showCards(table.getId(), winner.getId(), 0b01, false);
+
+            PlayerViewDto view = broadcastSeat(table, winner);
+            assertThat(view.shownCards()).isEqualTo(0b10);
+            assertThat(view.hand()).containsExactly(winner.getHand().get(1));
+        }
+
+        @Test
+        @DisplayName("is refused to a seat that holds no cards")
+        void isRefusedWithoutCards() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            seat(instant, table, "bob", bobUser);
+
+            assertThatThrownBy(() -> instant.showCards(table.getId(), alice.getId(), 0b11, true))
                     .isInstanceOf(IllegalStateException.class);
         }
 

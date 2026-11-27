@@ -17,7 +17,7 @@ export type TournamentStatus =
   | 'COMPLETED'
   | 'CANCELLED';
 
-export type TournamentType = 'FREEZEOUT' | 'REBUY' | 'BOUNTY' | 'SIT_AND_GO' | 'MULTI_TABLE';
+export type TournamentType = 'FREEZEOUT' | 'REBUY' | 'REENTRY' | 'SIT_AND_GO';
 
 export type RegistrationStatus =
   | 'REGISTERED'
@@ -25,14 +25,20 @@ export type RegistrationStatus =
   | 'AWAITING_REBUY'
   | 'ELIMINATED'
   | 'FINISHED'
-  | 'WITHDRAWN';
+  | 'DISQUALIFIED';
 
 export type BlindStructureType = 'TURBO' | 'STANDARD' | 'DEEP';
+
+/** A tournament table seats nine at most... */
+export const MAX_SEATS_PER_TABLE = 9;
+/** ...and a Sit & Go, which is one table, six. */
+export const MAX_SIT_AND_GO_SEATS = 6;
 
 export interface BlindLevel {
   level: number;
   smallBlind: number;
   bigBlind: number;
+  /** The big-blind ante: paid once, by the big blind, for the whole table. 0 for none. */
   ante: number;
 }
 
@@ -52,19 +58,19 @@ export interface TournamentTable {
   playerIds: string[];
 }
 
-/** A row of the standings. */
+/** A row of the standings: one per entry (a re-entering player has one per entry). */
 export interface TournamentStanding {
   rank: number;
+  entryId: string;
   playerId: string;
   playerName: string;
+  entryNumber: number;
   chips: number;
   status: RegistrationStatus;
   finishPosition: number | null;
   prizeWon: number | null;
   rebuysUsed: number;
   addOnsUsed: number;
-  bountiesCollected: number;
-  bountyValue: number;
   tableId: string | null;
   tableNumber: number | null;
 }
@@ -88,6 +94,7 @@ export interface TournamentSummary {
   lateRegistrationOpen: boolean;
   createdByName: string | null;
   scheduledStartTime: string | null;
+  registrationOpensAt: string | null;
   createdAt: string;
   startTime: string | null;
 }
@@ -96,12 +103,17 @@ export interface TournamentSummary {
 export interface TournamentDetail {
   id: string;
   name: string;
+  description: string | null;
   type: TournamentType;
   status: TournamentStatus;
+  /** The number of the tournament's latest event: a reply with a lower one is older than what we hold. */
+  stateVersion: number;
   createdByUserId: string | null;
   createdByName: string | null;
 
+  /** Entries so far (each re-entry is one). */
   registeredPlayers: number;
+  uniquePlayers: number;
   playersRemaining: number;
   minPlayers: number;
   maxPlayers: number;
@@ -119,8 +131,11 @@ export interface TournamentDetail {
   secondsLeftInBreak: number;
   onBreak: boolean;
   handForHand: boolean;
+  finalTablePending: boolean;
 
   scheduledStartTime: string | null;
+  registrationOpensAt: string | null;
+  registrationOpen: boolean;
   lateRegistrationLevels: number;
   lateRegistrationOpen: boolean;
 
@@ -131,6 +146,8 @@ export interface TournamentDetail {
 
   buyIn: number;
   prizePool: number;
+  /** The field is final: the pool and the payouts no longer change. */
+  payoutsFinal: boolean;
   payoutStructure: number[];
   payouts: PayoutInfo[];
   paidPositions: number;
@@ -142,9 +159,13 @@ export interface TournamentDetail {
   addOnAmount: number;
   addOnChips: number;
   addOnWindowOpen: boolean;
-  bountyAmount: number;
+  maxReentries: number;
   totalRebuys: number;
   totalAddOns: number;
+
+  waitlistEnabled: boolean;
+  waitlistCount: number;
+  timeBankSeconds: number;
 
   tableCount: number;
   tables: TournamentTable[];
@@ -160,7 +181,12 @@ export interface TournamentDetail {
 export interface MyTournamentStatus {
   registered: boolean;
   organiser: boolean;
+  /** May edit, start or cancel it now: the organiser before the start, an administrator any time. */
+  canControl: boolean;
+  admin: boolean;
   playerId: string | null;
+  entryId: string | null;
+  entryNumber: number;
   status: RegistrationStatus | null;
   chips: number;
   pendingChips: number;
@@ -172,34 +198,51 @@ export interface MyTournamentStatus {
   canAddOn: boolean;
   awaitingRebuy: boolean;
   rebuySecondsLeft: number;
+  canReenter: boolean;
+  reentriesLeft: number;
   finishPosition: number | null;
   prizeWon: number;
-  bountiesCollected: number;
+  timeBankSeconds: number;
   canRegister: boolean;
   canUnregister: boolean;
+  waitlisted: boolean;
+  waitlistPosition: number;
+  canJoinWaitlist: boolean;
+}
+
+/** One level of a custom blind structure. */
+export interface BlindLevelRequest {
+  smallBlind: number;
+  bigBlind: number;
+  ante: number;
 }
 
 export interface CreateTournamentRequest {
   name: string;
+  description?: string | null;
   type: TournamentType;
   startingChips: number;
   minPlayers: number;
   maxPlayers: number;
   buyIn: number;
-  blindStructureType: BlindStructureType;
+  blindStructureType?: BlindStructureType | null;
   levelDurationMinutes?: number | null;
+  blindLevels?: BlindLevelRequest[] | null;
   rebuyAmount?: number | null;
   rebuyDeadlineLevel?: number | null;
   maxRebuys?: number | null;
   addOnAmount?: number | null;
-  bountyAmount?: number | null;
+  addOnChips?: number | null;
+  maxReentries?: number | null;
   payoutStructure?: number[] | null;
   seatsPerTable?: number | null;
   scheduledStartTime?: string | null;
+  registrationOpensAt?: string | null;
   lateRegistrationLevels?: number | null;
   breakEveryLevels?: number | null;
   breakDurationMinutes?: number | null;
-  addOnChips?: number | null;
+  waitlistEnabled?: boolean | null;
+  timeBankSeconds?: number | null;
 }
 
 /** A message on /topic/tournament/{id} (and mirrored to /topic/tournaments/lobby). */
@@ -208,6 +251,146 @@ export interface TournamentMessage {
   tournamentId: string;
   data: Record<string, unknown>;
   timestamp?: string;
+  /** The event's number within its tournament; 0 for a private notice. */
+  sequence?: number;
+}
+
+/** One of the signed-in player's tournament entries, and how it ended. */
+export interface TournamentEntryResult {
+  tournamentId: string;
+  tournamentName: string;
+  type: TournamentType;
+  tournamentStatus: TournamentStatus;
+  entryNumber: number;
+  status: RegistrationStatus;
+  finishPosition: number | null;
+  prizeWon: number;
+  entries: number;
+  buyIn: number;
+  startTime: string | null;
+  endTime: string | null;
+}
+
+/** The signed-in player's tournament record. */
+export interface PlayerTournamentHistory {
+  tournamentsPlayed: number;
+  entries: number;
+  cashes: number;
+  wins: number;
+  bestFinish: number | null;
+  averageFinish: number | null;
+  totalPrizes: number;
+  totalBuyIns: number;
+  results: TournamentEntryResult[];
+}
+
+// ----------------------------------------------------------------- admin types --
+
+export interface AdminOverview {
+  counts: Partial<Record<TournamentStatus, number>>;
+  scheduled: TournamentSummary[];
+  inProgress: TournamentSummary[];
+  completed: TournamentSummary[];
+  cancelled: TournamentSummary[];
+}
+
+export interface AdminEntry {
+  entryId: string;
+  playerId: string;
+  playerName: string;
+  entryNumber: number;
+  status: RegistrationStatus;
+  chips: number;
+  pendingChips: number;
+  tableNumber: number | null;
+  finishPosition: number | null;
+  prizeWon: number;
+  prizeWithheld: number;
+  rebuysUsed: number;
+  addOnsUsed: number;
+  timeBankSeconds: number;
+  bustedAt: string | null;
+  disqualifiedReason: string | null;
+  registeredAt: string;
+}
+
+export interface AdminWaiting {
+  id: string;
+  playerId: string;
+  playerName: string;
+  position: number;
+  joinedAt: string;
+}
+
+export interface AdminSeat {
+  playerId: string | null;
+  playerName: string;
+  seat: number;
+  chips: number;
+  bet: number;
+  folded: boolean;
+  allIn: boolean;
+  sittingOut: boolean;
+  toAct: boolean;
+  timeBankSeconds: number;
+  consecutiveTimeouts: number;
+}
+
+export interface AdminTable {
+  tableId: string;
+  gameId: string;
+  tableNumber: number;
+  finalTable: boolean;
+  tableStatus: string;
+  handNumber: number;
+  phase: string | null;
+  pot: number;
+  buttonSeat: number;
+  deadButton: boolean;
+  smallBlind: number;
+  bigBlind: number;
+  ante: number;
+  seats: AdminSeat[];
+}
+
+export interface AdminIntegrity {
+  chipsExpected: number;
+  chipsAccountedFor: number;
+  prizePool: number;
+  prizesAwarded: number;
+  fieldFinal: boolean;
+  duplicatePlaces: number[];
+  missingPlaces: number[];
+  ok: boolean;
+}
+
+export interface AdminEvent {
+  sequence: number;
+  type: string;
+  data: string | null;
+  createdAt: string;
+}
+
+export interface AdminAudit {
+  id: string;
+  actorName: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  tournamentId: string | null;
+  reason: string | null;
+  details: string | null;
+  createdAt: string;
+}
+
+export interface AdminTournamentDetail {
+  tournament: TournamentDetail;
+  entries: AdminEntry[];
+  waitlist: AdminWaiting[];
+  tables: AdminTable[];
+  integrity: AdminIntegrity;
+  events: AdminEvent[];
+  audit: AdminAudit[];
 }
 
 // ------------------------------------------------------------------- helpers --
@@ -247,10 +430,21 @@ export function typeLabel(type: TournamentType | undefined | null): string {
   switch (type) {
     case 'FREEZEOUT': return 'Freezeout';
     case 'REBUY': return 'Rebuy';
-    case 'BOUNTY': return 'Knockout';
+    case 'REENTRY': return 'Re-entry';
     case 'SIT_AND_GO': return 'Sit & Go';
-    case 'MULTI_TABLE': return 'Multi-table';
     default: return type ?? '';
+  }
+}
+
+export function entryStatusLabel(status: RegistrationStatus | null | undefined): string {
+  switch (status) {
+    case 'REGISTERED': return 'Registered';
+    case 'PLAYING': return 'Playing';
+    case 'AWAITING_REBUY': return 'Awaiting rebuy';
+    case 'ELIMINATED': return 'Out';
+    case 'FINISHED': return 'Winner';
+    case 'DISQUALIFIED': return 'Disqualified';
+    default: return status ?? '';
   }
 }
 

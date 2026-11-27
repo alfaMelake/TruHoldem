@@ -5,6 +5,7 @@ import { Observable, Subject } from 'rxjs';
 
 import { TournamentStore } from './tournament.store';
 import { WebSocketService } from '../services/websocket.service';
+import { ErrorHandlerService } from '../services/error-handler.service';
 import { TournamentMessage } from '../model/tournament';
 import { detail, me, summary } from '../tournament/testing/tournament-fixtures';
 
@@ -12,14 +13,22 @@ describe('TournamentStore', () => {
   let store: TournamentStore;
   let http: HttpTestingController;
   let updates: Subject<TournamentMessage>;
-  let ws: { tournamentUpdates$: Subject<TournamentMessage>; subscribeToTournament: jest.Mock; unsubscribeFromTournament: jest.Mock };
+  let notices: Subject<TournamentMessage>;
+  let ws: {
+    tournamentUpdates$: Subject<TournamentMessage>;
+    tournamentNotices$: Subject<TournamentMessage>;
+    subscribeToTournament: jest.Mock;
+    unsubscribeFromTournament: jest.Mock;
+  };
 
   const API = '/api/v1/tournaments';
 
   beforeEach(() => {
     updates = new Subject<TournamentMessage>();
+    notices = new Subject<TournamentMessage>();
     ws = {
       tournamentUpdates$: updates,
+      tournamentNotices$: notices,
       subscribeToTournament: jest.fn(),
       unsubscribeFromTournament: jest.fn(),
     };
@@ -29,6 +38,7 @@ describe('TournamentStore', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: WebSocketService, useValue: ws },
+        { provide: ErrorHandlerService, useValue: { addInfo: jest.fn(), addSuccess: jest.fn(), addWarning: jest.fn() } },
       ],
     });
     store = TestBed.inject(TournamentStore);
@@ -117,4 +127,64 @@ describe('TournamentStore', () => {
     store.ngOnDestroy();
     discardPeriodicTasks();
   }));
+
+  it('never steps back to an older state than it holds', () => {
+    store.loadTournament('tournament-1');
+    flushRead('tournament-1', detail({ stateVersion: 12, playersRemaining: 7 }), me());
+    // A reply that left the server before event 12 was applied, answered after it.
+    store.loadTournament('tournament-1');
+    flushRead('tournament-1', detail({ stateVersion: 9, playersRemaining: 9 }), me());
+
+    expect(value(s => s.detail$)?.playersRemaining).toBe(7);
+    expect(value(s => s.detail$)?.stateVersion).toBe(12);
+  });
+
+  it('re-reads once per new event, ignoring one it has already seen', fakeAsync(() => {
+    store.follow('tournament-1');
+    updates.next({ type: 'PLAYER_BUSTED', tournamentId: 'tournament-1', data: {}, sequence: 5 });
+    tick(300);
+    flushRead();
+    // The same event again (a reconnect replays it) and an older one: nothing to read.
+    updates.next({ type: 'PLAYER_BUSTED', tournamentId: 'tournament-1', data: {}, sequence: 5 });
+    updates.next({ type: 'LEVEL_UP', tournamentId: 'tournament-1', data: {}, sequence: 3 });
+    tick(300);
+    http.expectNone(`${API}/tournament-1`);
+
+    store.ngOnDestroy();
+    discardPeriodicTasks();
+  }));
+
+  it('reads the tournament straight away when the player is moved, keeping the notice', fakeAsync(() => {
+    store.follow('tournament-1');
+    notices.next({ type: 'MOVED', tournamentId: 'tournament-1', data: { toTableNumber: 3 } });
+    flushRead('tournament-1', detail(), me({ registered: true, tableNumber: 3 }));
+
+    expect(value(s => s.lastNotice$)?.type).toBe('MOVED');
+    expect(value(s => s.me$)?.tableNumber).toBe(3);
+    store.ngOnDestroy();
+    discardPeriodicTasks();
+  }));
+
+  it('re-enters, joins and leaves the waiting list as the signed-in player', () => {
+    const sent = (url: string, method: string) => {
+      const req = http.expectOne(url);
+      expect(req.request.method).toBe(method);
+      req.flush(method === 'DELETE' ? null : detail());
+      flushRead();
+    };
+    store.reenter('tournament-1');
+    sent(`${API}/tournament-1/reenter`, 'POST');
+    store.joinWaitlist('tournament-1');
+    sent(`${API}/tournament-1/waitlist`, 'POST');
+    store.leaveWaitlist('tournament-1');
+    sent(`${API}/tournament-1/waitlist`, 'DELETE');
+  });
+
+  it('cancels with the reason given', () => {
+    store.cancel('tournament-1', 'Not enough players');
+    const req = http.expectOne(`${API}/tournament-1/cancel`);
+    expect(req.request.body).toEqual({ reason: 'Not enough players' });
+    req.flush(detail({ status: 'CANCELLED' }));
+    flushRead();
+  });
 });

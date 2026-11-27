@@ -45,6 +45,7 @@ function table(patch: Partial<SceneState> = {}): SceneState {
     dealerId: null,
     backColor: '#1e3a5f',
     seatCount: 6,
+    smallBlind: 10,
     bigBlind: 20,
     fourColor: false,
     seats: [],

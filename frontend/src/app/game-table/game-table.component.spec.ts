@@ -12,7 +12,7 @@ import { UiStateService } from '../services/ui-state.service';
 import { GameTableComponent } from './game-table.component';
 import { GameStore } from '../store/game.store';
 import { TableService } from '../services/table.service';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { By } from '@angular/platform-browser';
 import { BuyInDialogComponent } from './buy-in-dialog/buy-in-dialog.component';
 
@@ -66,7 +66,10 @@ describe('GameTableComponent', () => {
         HttpClientTestingModule,
         // Leaving the table navigates to /tables, so that route has to exist here or the
         // navigation rejects and the assertion never runs.
-        RouterTestingModule.withRoutes([{ path: 'tables', children: [] }]),
+        RouterTestingModule.withRoutes([
+          { path: 'tables', children: [] },
+          { path: 'tournaments/:id/play', children: [] },
+        ]),
         NoopAnimationsModule,
         GameTableComponent,
       ],
@@ -222,11 +225,286 @@ describe('GameTableComponent', () => {
       expect(component.turnProgress()).toBeNull();
     }));
 
+    it('empties purple over the first ten seconds of forty, then red over the last thirty', fakeAsync(() => {
+      const turn = (left: number) => seatPlayersWithChips({
+        tableStatus: 'RUNNING',
+        currentPlayerIndex: 0,
+        turnSeconds: 40,
+        turnSecondsRemaining: left,
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', seatPosition: 0 }),
+          createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1 }),
+        ],
+      });
+      const bar = () => fixture.nativeElement.querySelector('[data-cy="turn-indicator"]') as HTMLElement;
+
+      turn(40);
+      expect(component.turnStage().final).toBe(false);
+      expect(component.turnStage().fill).toBeCloseTo(1, 1);
+
+      turn(35);
+      expect(component.turnStage().final).toBe(false);
+      expect(component.turnStage().fill).toBeCloseTo(0.5, 1);
+      expect(bar().classList).not.toContain('is-final');
+
+      // The first stage is over: the red one starts full.
+      turn(30);
+      expect(component.turnStage().final).toBe(true);
+      expect(component.turnStage().fill).toBeCloseTo(1, 1);
+
+      turn(15);
+      fixture.detectChanges();
+      expect(component.turnStage().fill).toBeCloseTo(0.5, 1);
+      expect(bar().classList).toContain('is-final');
+      expect(bar().style.transform).toMatch(/^scaleX\(0\.[45]/);
+    }));
+
+    it('draws a turn no longer than the red stage in red throughout', fakeAsync(() => {
+      seatPlayersWithChips({ tableStatus: 'RUNNING', currentPlayerIndex: 0, turnSeconds: 5, turnSecondsRemaining: 5 });
+
+      expect(component.turnStage()).toEqual({ fill: expect.closeTo(1, 1), final: true });
+    }));
+
     it('shows no clock at a table that has not dealt yet', fakeAsync(() => {
       seatPlayersWithChips({ tableStatus: 'WAITING', currentPlayerIndex: 0, turnSeconds: 30 });
 
       expect(component.activeTurnPlayerId()).toBeNull();
       expect(component.turnProgress()).toBeNull();
+    }));
+  });
+
+  describe('Rules the server decides', () => {
+    const button = (cy: string) => fixture.nativeElement.querySelector(`[data-cy="${cy}"]`) as HTMLButtonElement | null;
+
+    /** The viewer (p1) on the clock, facing a bet, with what the server says they may do. */
+    const facing = (you: Partial<Player>, currentBet: number): Game => {
+      const game = seatPlayersWithChips({
+        tableStatus: 'RUNNING',
+        handNumber: 2,
+        phase: 'PRE_FLOP',
+        currentPlayerIndex: 0,
+        currentBet,
+        minRaiseAmount: 80,
+        minRaiseTo: currentBet + 80,
+        bigBlind: 20,
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', seatPosition: 0, cardCount: 2, ...you }),
+          createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1, cardCount: 2, betAmount: currentBet }),
+        ],
+      });
+      fixture.detectChanges();
+      return game;
+    };
+
+    it('offers only call or fold when a short all-in has not re-opened the betting', fakeAsync(() => {
+      facing({ chips: 900, betAmount: 100, canRaise: false }, 120);
+
+      expect(component.canRaise()).toBe(false);
+      expect(button('call-btn')).toBeTruthy();
+      expect(button('fold-btn')).toBeTruthy();
+      expect(button('all-in-btn')).toBeNull();
+      expect(button('raise-btn')?.disabled).toBe(true);
+    }));
+
+    it('offers All-In as the call when the stack does not cover it', fakeAsync(() => {
+      facing({ chips: 15, betAmount: 0, canRaise: false }, 100);
+
+      expect(button('call-btn')).toBeNull();
+      expect(button('all-in-btn')).toBeTruthy();
+    }));
+
+    it('takes the least raise from the server', fakeAsync(() => {
+      facing({ chips: 900, betAmount: 0, canRaise: true }, 15);
+
+      expect(component.betMin()).toBe(95);
+    }));
+
+    it('shows the main pot and each side pot while the hand is played', fakeAsync(() => {
+      facing({ chips: 900, betAmount: 0 }, 20);
+      seatPlayersWithChips({
+        ...component.game()!,
+        pots: [
+          { amount: 500, eligiblePlayerIds: ['p1', 'p2'], winners: [] },
+          { amount: 473, eligiblePlayerIds: ['p2'], winners: [] },
+        ],
+      } as Partial<Game>);
+      fixture.detectChanges();
+
+      const pills = Array.from(fixture.nativeElement.querySelectorAll('[data-cy="side-pot"]')) as HTMLElement[];
+      const label = (p: HTMLElement) =>
+        `${p.querySelector('.side-pot-label')?.textContent?.trim()} ${p.querySelector('.numeric')?.textContent?.trim()}`;
+      expect(pills.map(label)).toEqual(['Main 500', 'Side 1 473']);
+      expect(pills[1].title).toContain('Rival');
+    }));
+
+    it("shows each winner what they won from the settled pots, a split included", fakeAsync(() => {
+      seatPlayersWithChips({
+        tableStatus: 'WAITING',
+        isFinished: true,
+        winnerIds: ['p1', 'p2'],
+        winningAmount: 550,
+        pots: [
+          { amount: 300, eligiblePlayerIds: ['p1', 'p2'], winners: [{ playerId: 'p1', amount: 150 }, { playerId: 'p2', amount: 150 }] },
+          { amount: 400, eligiblePlayerIds: ['p2'], winners: [{ playerId: 'p2', amount: 400 }] },
+        ],
+      });
+      const [you, rival] = component.game()!.players;
+
+      expect(component.wonAmount(you)).toBe(150);
+      expect(component.wonAmount(rival)).toBe(550);
+      expect(component.showsWinAmount(you)).toBe(true);
+    }));
+
+    it('lets a player waiting for the big blind post now', fakeAsync(() => {
+      seatPlayersWithChips({
+        tableStatus: 'RUNNING',
+        handNumber: 3,
+        currentPlayerIndex: 1,
+        bigBlind: 20,
+        smallBlind: 10,
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', seatPosition: 0, folded: true, sittingOut: true,
+            waitingForBigBlind: true, missedSmallBlind: true }),
+          createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1, cardCount: 2 }),
+        ],
+      });
+      component['currentTableId'] = 't1';
+      fixture.detectChanges();
+      const post = spyOn(TestBed.inject(TableService), 'postBlind').and.returnValue(of(new Game()));
+      spyOn(component['store'], 'setGameFromPrivateView');
+
+      expect(fixture.nativeElement.querySelector('[data-cy="waiting-for-bb-message"]')?.textContent)
+        .toContain('Waiting for the big blind');
+      const postNow = button('post-blind-now-btn')!;
+      expect(postNow.textContent).toContain('30');      // a big blind live and the missed small blind
+      postNow.click();
+
+      expect(post).toHaveBeenCalledWith('t1', 'p1', true);
+    }));
+  });
+
+  describe('Straddles', () => {
+    const ace = { suit: 'SPADES', value: 'ACE' } as Card;
+    const king = { suit: 'HEARTS', value: 'KING' } as Card;
+
+    /** A hand whose straddle the seat at `index` is deciding, with nobody's cards turned over. */
+    const deciding = (index: number, overrides: Partial<Game> = {}): Game => {
+      const game = seatPlayersWithChips({
+        tableStatus: 'RUNNING',
+        handNumber: 3,
+        phase: 'PRE_FLOP',
+        currentPlayerIndex: index,
+        currentBet: 20,
+        currentPot: 30,
+        turnSeconds: 40,
+        turnSecondsRemaining: 5,
+        straddleOpen: true,
+        straddleAmount: 40,
+        straddleSeconds: 5,
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', seatPosition: 0, cardCount: 2, hand: [] }),
+          createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1, cardCount: 2, betAmount: 10 }),
+          createMockPlayer({ id: 'p3', name: 'Third', seatPosition: 2, cardCount: 2, betAmount: 20 }),
+        ],
+        ...overrides,
+      });
+      component['currentTableId'] = 't1';
+      fixture.detectChanges();
+      return game;
+    };
+    const button = (cy: string) => fixture.nativeElement.querySelector(`[data-cy="${cy}"]`) as HTMLButtonElement | null;
+
+    it('offers the viewer Decline and Straddle in place of the action buttons', fakeAsync(() => {
+      deciding(0);
+
+      expect(component.straddleChoice()).toBe(true);
+      expect(component.canPlayerAct()).toBe(false);
+      expect(button('straddle-decline-btn')?.textContent).toContain('Decline');
+      expect(button('straddle-btn')?.textContent).toContain('Straddle');
+      expect(button('straddle-btn')?.textContent).toContain('40');
+      for (const gone of ['fold-btn', 'check-btn', 'call-btn', 'raise-btn', 'all-in-btn', 'pre-actions']) {
+        expect(button(gone)).toBeNull();
+      }
+    }));
+
+    it('sends the answer, straddling or declining', fakeAsync(() => {
+      deciding(0);
+      const answer = spyOn(TestBed.inject(TableService), 'straddle').and.returnValue(of(new Game()));
+      spyOn(component['store'], 'setGameFromPrivateView');
+
+      button('straddle-btn')!.click();
+      expect(answer).toHaveBeenCalledWith('t1', 'p1', true);
+
+      button('straddle-decline-btn')!.click();
+      expect(answer).toHaveBeenCalledWith('t1', 'p1', false);
+    }));
+
+    it('takes one press while the answer is on its way', fakeAsync(() => {
+      deciding(0);
+      const answer = spyOn(TestBed.inject(TableService), 'straddle').and.returnValue(new Subject<Game>());
+
+      button('straddle-btn')!.click();
+      fixture.detectChanges();
+      button('straddle-decline-btn')!.click();
+
+      expect(answer).toHaveBeenCalledTimes(1);
+      expect(button('straddle-btn')!.disabled).toBe(true);
+    }));
+
+    it('shows nobody else the straddle buttons, nor the betting ones yet', fakeAsync(() => {
+      deciding(1);
+
+      expect(component.straddleChoice()).toBe(false);
+      for (const gone of ['straddle-btn', 'straddle-decline-btn', 'fold-btn', 'call-btn']) {
+        expect(button(gone)).toBeNull();
+      }
+    }));
+
+    it('runs the decision on a five-second clock in the first stage colour', fakeAsync(() => {
+      deciding(1, { turnSecondsRemaining: 2.5 });
+      fixture.detectChanges();
+
+      expect(component.turnStage().final).toBe(false);
+      expect(component.turnStage().fill).toBeCloseTo(0.5, 1);
+      const bar = fixture.nativeElement.querySelector('[data-cy="turn-indicator"]') as HTMLElement;
+      expect(bar.classList).not.toContain('is-final');
+    }));
+
+    it("lays the viewer's cards face down until the straddles are settled", fakeAsync(() => {
+      deciding(1);
+      const drawn = () => component.canvasState().seats.find(seat => seat.hero)?.cards;
+
+      expect(component.heroCards()).toEqual([null, null]);
+      expect(fixture.nativeElement.querySelectorAll('[data-cy="hero-card-slot"]').length).toBe(2);
+      expect(drawn()).toEqual([null, null]);
+
+      deciding(1, {
+        straddleOpen: false,
+        straddleAmount: 0,
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', seatPosition: 0, cardCount: 2, hand: [ace, king] }),
+          createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1, cardCount: 2, betAmount: 10 }),
+          createMockPlayer({ id: 'p3', name: 'Third', seatPosition: 2, cardCount: 2, betAmount: 20 }),
+        ],
+      });
+      expect(drawn()).toEqual([ace, king]);
+    }));
+
+    it('tells the tab the decision is a straddle, on its own clock', fakeAsync(() => {
+      deciding(0);
+
+      expect(component.tabState()).toEqual(expect.objectContaining({ heroTurn: true, straddle: true, turnSeconds: 5 }));
+    }));
+
+    it('fires nothing queued on a straddle decision', fakeAsync(() => {
+      deciding(1);
+      component.togglePreAction('CHECK_FOLD');
+      const fold = spyOn(component, 'fold');
+
+      deciding(0);
+
+      expect(fold).not.toHaveBeenCalled();
+      expect(component.preAction()).toBe('CHECK_FOLD');
     }));
   });
 
@@ -348,6 +626,113 @@ describe('GameTableComponent', () => {
       expect(slots.map(slot => slot.card)).toEqual([null, null]);
     });
 
+    describe('shown to the table by touch', () => {
+      const ace = { suit: 'SPADES', value: 'ACE' } as Card;
+      const king = { suit: 'HEARTS', value: 'KING' } as Card;
+      const NOW = { revealed: false };
+
+      const midHand = (you: Partial<Player> = {}): Game => {
+        const game = seatPlayersWithChips({
+          tableStatus: 'RUNNING',
+          handNumber: 4,
+          phase: 'FLOP',
+          currentPot: 120,
+          players: [
+            createMockPlayer({ id: 'p1', name: 'You', seatPosition: 0, hand: [ace, king], ...NOW, ...you }),
+            createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1, cardCount: 2 }),
+          ],
+        });
+        component['currentTableId'] = 't1';
+        return game;
+      };
+      const slots = (): HTMLElement[] =>
+        Array.from(fixture.nativeElement.querySelectorAll('[data-cy="hero-card-slot"]'));
+      const touchTop = (index: number) =>
+        (slots()[index].querySelector('[data-cy="hero-card-show"]') as HTMLButtonElement).click();
+
+      it('shows the card touched, while the hand is being played', fakeAsync(() => {
+        midHand();
+        const tables = TestBed.inject(TableService);
+        const show = spyOn(tables, 'showCards').and.returnValue(of(new Game()));
+        spyOn(component['store'], 'setGameFromPrivateView');
+
+        touchTop(1);
+
+        expect(show).toHaveBeenCalledWith('t1', 'p1', 2, true);
+      }));
+
+      it('hides a card the table can already see', fakeAsync(() => {
+        midHand({ shownCards: 1 });
+        const tables = TestBed.inject(TableService);
+        const show = spyOn(tables, 'showCards').and.returnValue(of(new Game()));
+        spyOn(component['store'], 'setGameFromPrivateView');
+
+        touchTop(0);
+
+        expect(show).toHaveBeenCalledWith('t1', 'p1', 1, false);
+      }));
+
+      it('lifts the card at the touch, before the server has answered', fakeAsync(() => {
+        midHand();
+        const tables = TestBed.inject(TableService);
+        spyOn(tables, 'showCards').and.returnValue(new Subject<Game>());
+
+        touchTop(0);
+        fixture.detectChanges();
+
+        expect(slots()[0].classList).toContain('is-shown');
+        expect(slots()[1].classList).not.toContain('is-shown');
+        expect(slots()[0].querySelector('[data-cy="hero-card-eye"]')).toBeTruthy();
+        expect(component.canvasState().seats.find(seat => seat.hero)?.shown).toBe(1);
+      }));
+
+      it('puts the card back when the server will not show it', fakeAsync(() => {
+        midHand();
+        const tables = TestBed.inject(TableService);
+        spyOn(tables, 'showCards').and.returnValue(throwError(() => ({ error: { message: 'No' } })));
+        spyOn(component['store'], 'setError');
+
+        touchTop(0);
+        fixture.detectChanges();
+
+        expect(slots()[0].classList).not.toContain('is-shown');
+        expect(component['store'].setError).toHaveBeenCalledWith('No');
+      }));
+
+      it('marks what the server says the table can see, and the whole hand at a showdown', fakeAsync(() => {
+        midHand({ shownCards: 2 });
+        expect(slots().map(slot => slot.classList.contains('is-shown'))).toEqual([false, true]);
+        expect(fixture.nativeElement.querySelectorAll('[data-cy="hero-card-eye"]').length).toBe(1);
+
+        midHand({ revealed: true });
+        expect(slots().map(slot => slot.classList.contains('is-shown'))).toEqual([true, true]);
+        // Face up for everyone: there is nothing left to switch.
+        expect(fixture.nativeElement.querySelector('[data-cy="hero-card-show"]')).toBeNull();
+      }));
+
+      it('gives the Show button the same mark once both are shown', fakeAsync(() => {
+        midHand({ hand: [ace, king] });
+        seatPlayersWithChips({
+          isFinished: true,
+          players: [
+            createMockPlayer({ id: 'p1', name: 'You', seatPosition: 0, hand: [ace, king] }),
+            createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 1, cardCount: 2 }),
+          ],
+        });
+        component['currentTableId'] = 't1';
+        const tables = TestBed.inject(TableService);
+        const show = spyOn(tables, 'showCards').and.returnValue(new Subject<Game>());
+
+        expect(component.canShowCards()).toBe(true);
+        component.showCards(3);
+        fixture.detectChanges();
+
+        expect(show).toHaveBeenCalledWith('t1', 'p1', 3, true);
+        expect(slots().every(slot => slot.classList.contains('is-shown'))).toBe(true);
+        expect(component.canShowCards()).toBe(false);
+      }));
+    });
+
     it('still draws the cards a folded player chose to show', () => {
       const player = createMockPlayer({
         folded: true,
@@ -377,6 +762,43 @@ describe('GameTableComponent', () => {
         createMockPlayer({ id: 'p3', name: 'Gone', seatPosition: 4, folded: true, cardCount: 2 }),
       ],
     });
+
+    it('puts the pot over the board, and the chips already in it under the board', fakeAsync(() => {
+      handInPlay();
+      const centre = fixture.nativeElement.querySelector('.table-centre') as HTMLElement;
+      const order = Array.from(centre.children).map(el => el.className.split(' ')[0]);
+
+      expect(order.indexOf('pot-row')).toBeLessThan(order.indexOf('board'));
+      expect(order.indexOf('board')).toBeLessThan(order.indexOf('pile-row'));
+      expect(centre.querySelector('[data-cy="pot-value"]')?.textContent?.trim()).toBe('150');
+      // 150 in the pot, 50 and 100 of it still in front of the seats.
+      expect(component.potInMiddle()).toBe(0);
+      expect(centre.querySelector('[data-cy="pot-chips"]')).toBeNull();
+    }));
+
+    it('stacks the pile with what the rounds before this one put in', fakeAsync(() => {
+      seatPlayersWithChips({
+        tableStatus: 'RUNNING',
+        handNumber: 7,
+        currentPot: 400,
+        players: [
+          createMockPlayer({ id: 'p1', name: 'You', seatPosition: 0, hand: [ace, king], betAmount: 60 }),
+          createMockPlayer({ id: 'p2', name: 'Rival', seatPosition: 3, cardCount: 2, betAmount: 60 }),
+        ],
+      });
+
+      expect(component.potInMiddle()).toBe(280);
+      expect(fixture.nativeElement.querySelector('[data-cy="pot-chips-value"]')?.textContent?.trim()).toBe('280');
+    }));
+
+    it('stands a bet on its chips, with no coin beside the amount', fakeAsync(() => {
+      handInPlay();
+      const bet = fixture.nativeElement.querySelector('[data-player-id="p2"] [data-cy="player-bet"]') as HTMLElement;
+
+      expect(Array.from(bet.children).map(el => el.className)).toEqual(['chip-stack', 'bet-pill']);
+      expect(bet.querySelector('.coin')).toBeNull();
+      expect(bet.textContent?.trim()).toBe('100');
+    }));
 
     it('hands the canvas the felt as the table shows it', fakeAsync(() => {
       handInPlay();
@@ -865,31 +1287,6 @@ describe('GameTableComponent', () => {
       expect(component.seatedPlayers().map(p => p.id)).toEqual(['p1', 'p2']);
     }));
 
-    it("turns a nine-seat tournament table the same way, the viewer's seat at the bottom", fakeAsync(() => {
-      seatPlayersWithChips({
-        maxSeats: 9,
-        tournamentId: 't-1',
-        players: [
-          createMockPlayer({ id: 'p1', name: 'You', seatPosition: 7 }),
-          createMockPlayer({ id: 'p2', name: 'Next', seatPosition: 8 }),
-          createMockPlayer({ id: 'p3', name: 'Across', seatPosition: 2 }),
-        ],
-      });
-
-      const display = (seat: number) => component.seatSlots().find(s => s.seat === seat)!.display;
-      expect(component.seatCount()).toBe(9);
-      expect(display(7)).toBe(0);
-      // Clockwise from the viewer, as they sit: the next seat along, then on round.
-      expect(display(8)).toBe(1);
-      expect(display(0)).toBe(2);
-      expect(display(2)).toBe(4);
-      expect(display(6)).toBe(8);
-      // Drawn in the slot the CSS puts at the bottom centre.
-      const hero = fixture.nativeElement.querySelector('.seat.hero') as HTMLElement;
-      expect(hero.classList).toContain('seat-0');
-      expect(fixture.nativeElement.querySelector('[data-cy="poker-table"]').getAttribute('data-seats')).toBe('9');
-    }));
-
     it('keeps the server\'s seat numbers: only where they are drawn turns', fakeAsync(() => {
       sixMax([
         createMockPlayer({ id: 'p1', name: 'You', seatPosition: 4 }),
@@ -914,11 +1311,23 @@ describe('GameTableComponent', () => {
       expect(component.seatSlots().find(s => s.seat === 0)!.display).toBe(0);
     }));
 
-    it('lets nobody pick a seat at a tournament table, which has nine', fakeAsync(() => {
-      seatPlayersWithChips({ maxSeats: 9, tournamentId: 't-1', viewerPlayerId: undefined });
+  });
 
-      expect(component.seatCount()).toBe(9);
-      expect(component.canTakeSeat()).toBe(false);
+  describe('Tournament tables', () => {
+    // A tournament table has a page of its own, with the tournament's clock and field
+    // round it; opened here (an old link, say) it goes there.
+    it('sends a tournament table opened in the cash room to its tournament page', fakeAsync(() => {
+      const router = TestBed.inject(Router);
+      const navigate = jest.spyOn(router, 'navigate').mockResolvedValue(true);
+      seatPlayersWithChips({ maxSeats: 9, tournamentId: 't-1' });
+      expect(navigate).toHaveBeenCalledWith(['/tournaments', 't-1', 'play']);
+    }));
+
+    it('keeps a cash table where it is', fakeAsync(() => {
+      const router = TestBed.inject(Router);
+      const navigate = jest.spyOn(router, 'navigate').mockResolvedValue(true);
+      seatPlayersWithChips({ maxSeats: 6 });
+      expect(navigate).not.toHaveBeenCalled();
     }));
   });
 
@@ -1037,17 +1446,6 @@ describe('GameTableComponent', () => {
       expect(info.awayMinutes).toBe(5);
     }));
 
-    it('says nothing of buy-ins or the away clock at a tournament table', fakeAsync(() => {
-      seatPlayersWithChips({ maxSeats: 9, tournamentId: 't-1', ante: 25, bigBlind: 200, smallBlind: 100 });
-
-      const info = component.tableInfo()!;
-      expect(info.format).toBe('Tournament');
-      expect(info.minBuyIn).toBeNull();
-      expect(info.maxBuyIn).toBeNull();
-      expect(info.awayMinutes).toBeNull();
-      expect(info.ante).toBe(25);
-      expect(info.maxSeats).toBe(9);
-    }));
   });
 
   describe('Add Stack', () => {

@@ -3,8 +3,8 @@ import { gsap } from 'gsap';
 
 import { CardLike } from '../../shared/playing-card/playing-card.component';
 import { loadCardAtlas } from './table-art';
-import { Box, SceneAnchors, SceneSeat, SceneState, TableCue, cardKey } from './table-canvas.model';
-import { CardView, ChipStack, Destination, GOLD, destroyOnce, killTweens } from './scene-pieces';
+import { Blinds, Box, SceneAnchors, SceneSeat, SceneState, TableCue, cardKey } from './table-canvas.model';
+import { CardView, ChipStack, Destination, GOLD, destroyOnce, killTweens, stackFoot } from './scene-pieces';
 import { Textures, makeTextures } from './scene-textures';
 
 /**
@@ -148,8 +148,8 @@ export class TableScene {
   private pileCall: gsap.core.Tween | null = null;
   /** The pot on its way to the winners, once the last bets have been swept in. */
   private pushCall: gsap.core.Tween | null = null;
-  /** The pot's label as last seen; it is gone from the DOM once the pot is pushed. */
-  private lastPot: Box | null = null;
+  /** Where the pile stood when last seen; it is gone from the DOM once the pot is pushed. */
+  private lastPile: Box | null = null;
   private readonly dealer: Sprite;
   /** The gold ring round each seat that won the hand, until the next one is dealt. */
   private readonly glows = new Map<string, GlowRing>();
@@ -160,6 +160,8 @@ export class TableScene {
 
   /** The table's big blind, which sizes a pot worth celebrating. */
   private bigBlind = 0;
+  /** The table's blinds, whose bets are drawn as red chips. */
+  private blinds: Blinds = { small: 0, big: 0 };
   private running = true;
   private dirty = true;
   private busyUntil = 0;
@@ -170,11 +172,10 @@ export class TableScene {
     private readonly tex: Textures,
     private readonly options: TableSceneOptions,
   ) {
-    // The pot is its label alone, as on Stake: a pile of chips beside it stood in front of
-    // the board and the table's name as soon as the pot grew. The pile is kept, unseen, to
-    // count what the pot holds and to push it from when the hand is won.
-    this.pile = new ChipStack(tex, 4, 2);
-    this.pile.visible = false;
+    // What the betting rounds before this one put in the pot: a pile of a column or two
+    // under the board, beside its amount. Bets are swept into it, and the pot is pushed
+    // from it to whoever wins.
+    this.pile = new ChipStack(tex, 5, 2);
     this.potLayer.addChild(this.pile);
 
     this.dealer = new Sprite(tex.dealer);
@@ -214,8 +215,11 @@ export class TableScene {
 
     this.resize(anchors.width, anchors.height);
     this.anchors = anchors;
-    if (anchors.pot) this.lastPot = anchors.pot;
+    if (anchors.pile) this.lastPile = anchors.pile;
     this.bigBlind = state.bigBlind;
+    if (state.smallBlind !== this.blinds.small || state.bigBlind !== this.blinds.big) {
+      this.blinds = { small: state.smallBlind, big: state.bigBlind };
+    }
     if (state.fourColor !== this.tex.fourColor) {
       this.tex.fourColor = state.fourColor;
       for (const view of this.allCards()) view.refresh();
@@ -394,13 +398,13 @@ export class TableScene {
       live.add(seat.id);
 
       const chipW = chipWidth(box);
-      const dest = { x: box.x, y: box.y + box.h * 0.3, rotation: 0, alpha: seat.dim };
+      const dest = { x: box.x, y: stackFoot(box, chipW), rotation: 0, alpha: seat.dim };
       let stack = this.bets.get(seat.id);
 
       if (!stack) {
-        // A short stack beside the amount, as Stake draws a bet: the figure says how much,
-        // and a tall pile of chips only stood over the cards and the seats beside it.
-        stack = new ChipStack(this.tex, 4, 2);
+        // Short columns standing on the amount: the figure says how much, and a tall pile
+        // of chips only stood over the cards and the seats beside it.
+        stack = new ChipStack(this.tex, 5, 2, this.blinds);
         stack.setAmount(seat.bet, chipW);
         stack.target = seat.bet;
         this.betLayer.addChild(stack);
@@ -458,7 +462,7 @@ export class TableScene {
 
   /** A handful of chips thrown from a seat to where its bet sits. */
   private throwChips(amount: number, from: Box, to: { x: number; y: number }, chipW: number, landed: () => void): void {
-    const chips = new ChipStack(this.tex, 3, 2);
+    const chips = new ChipStack(this.tex, 3, 1);
     chips.setAmount(amount, chipW);
     chips.position.set(from.x, from.y);
     chips.alpha = 0;
@@ -477,13 +481,14 @@ export class TableScene {
   // ------------------------------------------------------------------- pot --
 
   /**
-   * Where chips go into the pot and come out of it: the middle of its label, or of the
-   * table if it has none. Bets swept in vanish into the label.
+   * Where chips go into the pot and come out of it: the pile under the board, where it
+   * stands or last stood, or the middle of the table before there has been one.
    */
   private pilePoint(anchors: SceneAnchors): { x: number; y: number; chipW: number } {
-    const pot = anchors.pot ?? this.lastPot;
-    if (!pot) return { x: anchors.centre.x, y: anchors.centre.y, chipW: 20 };
-    return { x: pot.x, y: pot.y + pot.h * 0.2, chipW: Math.max(16, Math.min(24, pot.h * 0.85)) };
+    const pile = anchors.pile ?? this.lastPile;
+    if (!pile) return { x: anchors.centre.x, y: anchors.centre.y, chipW: 16 };
+    const chipW = chipWidth(pile);
+    return { x: pile.x, y: stackFoot(pile, chipW), chipW };
   }
 
   /**
@@ -1035,9 +1040,9 @@ function placeGlowRing(ring: GlowRing, avatar: Box): void {
   ring.scale.set(avatar.w / (ring.drawnFor || avatar.w));
 }
 
-/** A bet's chip size, from the slot the DOM keeps for it. */
+/** A chip's width, from the slot the DOM keeps for a stack: one chip wide. */
 function chipWidth(box: Box): number {
-  return Math.max(16, box.w * 1.1);
+  return Math.max(10, box.w);
 }
 
 function near(a: Destination, b: Destination): boolean {

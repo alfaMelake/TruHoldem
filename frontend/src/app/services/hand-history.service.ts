@@ -117,6 +117,9 @@ export interface PagedResult<T> {
 /** How much of the board is out on each street. */
 const BOARD_CARDS: Record<string, number> = { PRE_FLOP: 0, FLOP: 3, TURN: 4, RIVER: 5 };
 
+/** Which of the player's hands: cash games, tournaments, or both. */
+export type HandScope = 'cash' | 'tournament' | 'all';
+
 @Injectable({
   providedIn: 'root'
 })
@@ -134,9 +137,15 @@ export class HandHistoryService {
 
   
 
-  /** The hands the signed-in player was dealt lately, newest first. */
-  getOwnHands(): Observable<HandSummary[]> {
-    return this.http.get<HandSummary[]>(`${this.apiUrl}/mine`, ownErrors());
+  /**
+   * The hands the signed-in player was dealt lately, newest first: at cash tables, at
+   * tournament tables (one tournament's, given its id), or both. Cash and tournament play
+   * are kept apart, as their statistics are.
+   */
+  getOwnHands(scope: HandScope = 'cash', tournamentId?: string | null): Observable<HandSummary[]> {
+    const params: Record<string, string> = { scope };
+    if (tournamentId) params['tournamentId'] = tournamentId;
+    return this.http.get<HandSummary[]>(`${this.apiUrl}/mine`, { params, ...ownErrors() });
   }
 
   getHandHistory(historyId: string): Observable<HandHistory> {
@@ -302,6 +311,7 @@ export class HandHistoryService {
           pot -= amount;
           break;
         case 'BLIND':
+        case 'STRADDLE':
         case 'CALL':
         case 'BET':
         case 'RAISE':
@@ -354,6 +364,7 @@ export class HandHistoryService {
       case 'RAISE': return `${action.playerName} raises to $${action.total ?? action.amount}`;
       case 'ALL_IN': return `${action.playerName} is all in for $${action.total ?? action.amount}`;
       case 'BLIND': return `${action.playerName} posts a blind of $${action.amount}`;
+      case 'STRADDLE': return `${action.playerName} straddles to $${action.total ?? action.amount}`;
       case 'ANTE': return `${action.playerName} antes $${action.amount}`;
       case 'UNCALLED': return `$${action.amount} nobody called goes back to ${action.playerName}`;
       default: return `${action.playerName} ${action.action.toLowerCase()}`;

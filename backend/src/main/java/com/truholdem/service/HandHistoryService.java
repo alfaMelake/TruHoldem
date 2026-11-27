@@ -83,6 +83,24 @@ public class HandHistoryService {
         }
     }
 
+    /** Keeps the account of how the hand being recorded was settled. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void recordSettlement(UUID gameId, String settlement) {
+        HandHistory history = activeHandHistories.get(gameId);
+        if (history != null) {
+            history.setSettlement(settlement);
+        }
+    }
+
+    /** See {@link HandHistory#recordStraddle}. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void recordStraddle(UUID gameId, Player player, int amount) {
+        HandHistory history = activeHandHistories.get(gameId);
+        if (history != null) {
+            history.recordStraddle(player, amount);
+        }
+    }
+
     /** See {@link HandHistory#recordPlayerResult}. */
     @Transactional(propagation = Propagation.SUPPORTS)
     public void recordPlayerResult(UUID gameId, Player player, int chipsBet, int chipsWon, boolean shown) {
@@ -174,9 +192,24 @@ public class HandHistoryService {
     /** The hands a player was dealt lately, newest first. */
     @Transactional(readOnly = true)
     public List<HandSummaryDto> getOwnHands(HandViewer viewer) {
-        return handHistoryRepository.findDealtTo(viewer.userId(), viewer.username(), PageRequest.of(0, OWN_HANDS)).stream()
-                .map(hand -> HandSummaryDto.of(hand, viewer))
-                .toList();
+        return getOwnHands(viewer, "cash", null);
+    }
+
+    /**
+     * The viewer's own hands, newest first: cash-table hands ({@code scope} "cash", the
+     * default), tournament hands ("tournament", optionally one tournament's), or both ("all").
+     * Cash and tournament hands are kept apart because tournament chips are not money.
+     */
+    @Transactional(readOnly = true)
+    public List<HandSummaryDto> getOwnHands(HandViewer viewer, String scope, UUID tournamentId) {
+        PageRequest page = PageRequest.of(0, OWN_HANDS);
+        List<HandHistory> hands = switch (scope == null ? "cash" : scope.toLowerCase()) {
+            case "tournament" -> handHistoryRepository.findTournamentDealtTo(viewer.userId(), viewer.username(),
+                    tournamentId, page);
+            case "all" -> handHistoryRepository.findDealtTo(viewer.userId(), viewer.username(), page);
+            default -> handHistoryRepository.findCashDealtTo(viewer.userId(), viewer.username(), page);
+        };
+        return hands.stream().map(hand -> HandSummaryDto.of(hand, viewer)).toList();
     }
 
     

@@ -1,0 +1,93 @@
+// What a tournament table adds to the cash table's look (game-table.component.scss, which
+// this component also loads): the dead button, the time bank, and a phone layout under
+// the tournament's own bar.
+
+// On a phone the tournament's bar is the only one, and the room is drawn behind it. All
+// that is left of this one is the mark that the connection is down, over the corner of
+// the table.
+@media (width <= 900px), (height <= 500px) {
+  .table-screen.is-tournament {
+    background: none;
+
+    .table-bar {
+      position: absolute;
+      top: 0;
+      right: 0;
+      padding: var(--space-1) var(--space-2);
+      background: none;
+
+      > :not(.bar-tools),
+      .bar-tools > :not(.connection),
+      .connection.is-live {
+        display: none;
+      }
+    }
+
+    .connection {
+      color: var(--warning);
+    }
+  }
+}
+
+.bar-chip.is-dead {
+  border: 1px dashed var(--border-muted);
+  background: none;
+}
+
+// The button on an empty seat: the player who would have had it is gone, so it is dead for
+// a hand. Drawn here rather than by the canvas, which only draws it on a player, and in
+// grey so it does not read as anybody's.
+.dead-button {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  transform: translate(-50%, -50%) translate(22px, 22px);
+  background: #cfd6dc;
+  border: 2px dashed #7d8a95;
+  border-radius: 50%;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 45%);
+  color: #3a424a;
+  font-size: 10px;
+  font-weight: 800;
+  pointer-events: none;
+}
+
+// "Time bank" in the stars' place while a seat is spending it.
+.pod-bank {
+  flex: none;
+  width: 100%;
+  overflow: hidden;
+  color: #ffd27a;
+  font-size: calc(var(--seat-w) * 0.075);
+  font-weight: var(--weight-semibold);
+  line-height: calc(var(--seat-w) * 0.0675 + 2px);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// The viewer's own time bank, where a cash table has the player's options.
+.time-bank {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  background: var(--fill-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+
+  &.is-running {
+    border-color: #ffd27a;
+    color: #ffd27a;
+  }
+}

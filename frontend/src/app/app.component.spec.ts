@@ -4,6 +4,7 @@ import { BehaviorSubject, of, throwError } from 'rxjs';
 import { AppComponent } from './app.component';
 import { AuthService, User } from './services/auth.service';
 import { SoundService, SoundSettings } from './services/sound.service';
+import { TournamentNoticesService } from './services/tournament-notices.service';
 
 describe('AppComponent', () => {
   let component: AppComponent;
@@ -12,6 +13,7 @@ describe('AppComponent', () => {
   let authServiceMock: Partial<AuthService>;
   let settingsSubject: BehaviorSubject<SoundSettings>;
   let currentUserSubject: BehaviorSubject<User | null>;
+  let noticesMock: { start: jest.Mock };
 
   const signedInAs = (username: string): User => ({
     id: 'user-1',
@@ -51,6 +53,8 @@ describe('AppComponent', () => {
     settingsSubject = new BehaviorSubject<SoundSettings>(createMockSoundSettings());
     currentUserSubject = new BehaviorSubject<User | null>(null);
 
+    noticesMock = { start: jest.fn() };
+
     soundServiceMock = {
       settings$: settingsSubject.asObservable(),
       toggleSound: jest.fn(),
@@ -69,7 +73,8 @@ describe('AppComponent', () => {
       providers: [
         provideRouter([]),
         { provide: SoundService, useValue: soundServiceMock },
-        { provide: AuthService, useValue: authServiceMock }
+        { provide: AuthService, useValue: authServiceMock },
+        { provide: TournamentNoticesService, useValue: noticesMock }
       ]
     }).compileComponents();
 
@@ -173,6 +178,23 @@ describe('AppComponent', () => {
       component.toggleAccountMenu();
       fixture.detectChanges();
       expect(nav.querySelector('[data-cy=logout-btn]')).toBeTruthy();
+    });
+
+    it('starts showing the player their tournament notices', () => {
+      expect(noticesMock.start).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers the administration area to administrators only', () => {
+      currentUserSubject.next(signedInAs('tame'));
+      component.toggleAccountMenu();
+      fixture.detectChanges();
+      const nav: HTMLElement = fixture.nativeElement;
+      expect(nav.querySelector('[data-cy=account-admin]')).toBeNull();
+      expect(nav.querySelector('[data-cy=account-tournament-history]')).toBeTruthy();
+
+      currentUserSubject.next({ ...signedInAs('boss'), roles: ['USER', 'ADMIN'] });
+      fixture.detectChanges();
+      expect(nav.querySelector('[data-cy=account-admin]')).toBeTruthy();
     });
 
     it('signs out when the button is pressed', () => {

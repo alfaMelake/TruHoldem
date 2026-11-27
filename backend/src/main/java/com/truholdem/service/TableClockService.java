@@ -8,6 +8,8 @@ import com.truholdem.model.TableStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -66,6 +68,31 @@ public class TableClockService {
         this.presenceService = presenceService;
         this.dealDelaySeconds = dealDelaySeconds;
         this.absentSeconds = absentSeconds;
+    }
+
+    /**
+     * After a restart, gives every seat that was on the clock its full time again, starting
+     * now. A turn whose deadline passed while the server was down was never really the
+     * player's to use; timing it out on the first tick would check or fold for players who
+     * did nothing wrong. Everything else about an interrupted hand -- cards, bets, pot,
+     * whose turn it is, a runout's next street -- is in the database and simply carries on.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void resumeAfterRestart() {
+        Instant now = Instant.now();
+        for (Game table : pokerGameService.listLiveTables()) {
+            try {
+                Instant deadline = table.getTurnEndsAt();
+                if (table.isHandInProgress() && deadline != null && deadline.isBefore(now)) {
+                    int seconds = table.isStraddleOpen() ? Game.STRADDLE_SECONDS : table.getTurnSeconds();
+                    pokerGameService.startTurnClock(table.getId(), seconds);
+                    logger.info("Table {} resumed after a restart: the seat on the clock has {}s again",
+                            table.getId(), seconds);
+                }
+            } catch (Exception e) {
+                logger.warn("Could not resume table {} after a restart: {}", table.getId(), e.getMessage());
+            }
+        }
     }
 
     @Scheduled(fixedDelayString = "${app.table.tick-ms:1000}")
@@ -225,6 +252,14 @@ public class TableClockService {
         if (table.isFinished()) {
             return;
         }
+        // A straddle decision is on its own short clock, and running out of it declines.
+        if (table.isStraddleOpen()) {
+            Instant deadline = table.getTurnEndsAt();
+            if (deadline == null || !Instant.now().isBefore(deadline)) {
+                pokerGameService.straddleTimedOut(table.getId());
+            }
+            return;
+        }
         if (current == null || !current.canAct()) {
             // Nobody who can act is being asked to, and no board is being run out.
             pokerGameService.passTurnOn(table.getId());
@@ -244,6 +279,13 @@ public class TableClockService {
             return;
         }
 
+        // A tournament seat with time bank left draws on it now, before the clock acts for it.
+        // (Not a seat that is away -- two timeouts running -- which gets the short clock.)
+        if (table.isTournamentTable() && !current.isUsingTimeBank() && current.getTimeBankSeconds() > 0
+                && pokerGameService.startTimeBank(table.getId(), current.getId(), table.getActionSequence())) {
+            return;
+        }
+
         // Checking is free, so time out into a check rather than throwing away a hand
         // that costs nothing to keep. Facing a bet there is nothing to do but fold.
         boolean canCheck = table.getCurrentBet() - current.getBetAmount() <= 0;
@@ -252,6 +294,8 @@ public class TableClockService {
         logger.info("Turn clock expired for {} at table {}: auto-{}",
                 current.getName(), table.getId(), action);
 
-        pokerGameService.playerActOnTimeout(table.getId(), current.getId(), action);
+        // With the sequence this tick saw: if the player acted in the meantime the table has
+        // moved on, and the timeout is refused rather than applied on top of their action.
+        pokerGameService.playerActOnTimeout(table.getId(), current.getId(), action, table.getActionSequence());
     }
 }

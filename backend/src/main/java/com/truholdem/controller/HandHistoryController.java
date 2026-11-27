@@ -52,8 +52,10 @@ public class HandHistoryController {
         description = "The hands you were dealt lately, newest first, and how each came out for you"
     )
     @ApiResponse(responseCode = "200", description = "Your hands retrieved successfully")
-    public ResponseEntity<List<HandSummaryDto>> getOwnHands() {
-        return ResponseEntity.ok(handHistoryService.getOwnHands(viewer()));
+    public ResponseEntity<List<HandSummaryDto>> getOwnHands(
+            @RequestParam(required = false, defaultValue = "cash") String scope,
+            @RequestParam(required = false) UUID tournamentId) {
+        return ResponseEntity.ok(handHistoryService.getOwnHands(viewer(), scope, tournamentId));
     }
 
     @GetMapping("/{historyId}")

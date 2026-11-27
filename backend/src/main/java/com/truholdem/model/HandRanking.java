@@ -33,62 +33,41 @@ public class HandRanking implements Comparable<HandRanking> {
     }
 
     
+    /**
+     * The hand's name as the table shows it: "One Pair, Kings", "Two Pair, Kings and Fives",
+     * "Full House, Sixes full of Twos", "Flush, Ace high", "Ace High".
+     *
+     * <p>Word for word what the client's own labels say ({@code hand-strength.ts},
+     * {@code describeBestHand}), so a hand is called the same thing on the felt while it is
+     * played and in the result once it is settled.
+     */
     public String getDescription() {
-        StringBuilder sb = new StringBuilder(handType.getDisplayName());
-        
-        switch (handType) {
-            case HIGH_CARD:
-                if (!kickerValues.isEmpty()) {
-                    sb.append(" (").append(formatValue(kickerValues.get(0))).append(" high)");
-                }
-                break;
-            case ONE_PAIR:
-                if (!rankValues.isEmpty()) {
-                    sb.append(" of ").append(formatValue(rankValues.get(0))).append("s");
-                }
-                break;
-            case TWO_PAIR:
-                if (rankValues.size() >= 2) {
-                    sb.append(" (").append(formatValue(rankValues.get(0))).append("s and ")
-                      .append(formatValue(rankValues.get(1))).append("s)");
-                }
-                break;
-            case THREE_OF_A_KIND:
-                if (!rankValues.isEmpty()) {
-                    sb.append(" (").append(formatValue(rankValues.get(0))).append("s)");
-                }
-                break;
-            case STRAIGHT:
-            case STRAIGHT_FLUSH:
-                if (!rankValues.isEmpty()) {
-                    sb.append(" (").append(formatValue(rankValues.get(0))).append(" high)");
-                }
-                break;
-            case FLUSH:
-                if (!kickerValues.isEmpty()) {
-                    sb.append(" (").append(formatValue(kickerValues.get(0))).append(" high)");
-                }
-                break;
-            case FULL_HOUSE:
-                if (rankValues.size() >= 2) {
-                    sb.append(" (").append(formatValue(rankValues.get(0))).append("s full of ")
-                      .append(formatValue(rankValues.get(1))).append("s)");
-                }
-                break;
-            case FOUR_OF_A_KIND:
-                if (!rankValues.isEmpty()) {
-                    sb.append(" (").append(formatValue(rankValues.get(0))).append("s)");
-                }
-                break;
-            case ROYAL_FLUSH:
-                
-                break;
-        }
-        
-        return sb.toString();
+        return switch (handType) {
+            case ROYAL_FLUSH -> "Royal Flush";
+            case STRAIGHT_FLUSH -> "Straight Flush, " + one(rank(0)) + " high";
+            case FOUR_OF_A_KIND -> "Four of a Kind, " + many(rank(0));
+            case FULL_HOUSE -> "Full House, " + many(rank(0)) + " full of " + many(rank(1));
+            case FLUSH -> "Flush, " + one(kicker(0)) + " high";
+            case STRAIGHT -> "Straight, " + one(rank(0)) + " high";
+            case THREE_OF_A_KIND -> "Three of a Kind, " + many(rank(0));
+            case TWO_PAIR -> "Two Pair, " + many(rank(0)) + " and " + many(rank(1));
+            case ONE_PAIR -> "One Pair, " + many(rank(0));
+            case HIGH_CARD -> one(kicker(0)) + " High";
+        };
     }
 
-    private String formatValue(Value value) {
+    private Value rank(int i) {
+        return i < rankValues.size() ? rankValues.get(i) : null;
+    }
+
+    private Value kicker(int i) {
+        return i < kickerValues.size() ? kickerValues.get(i) : null;
+    }
+
+    private static String one(Value value) {
+        if (value == null) {
+            return "?";
+        }
         return switch (value) {
             case ACE -> "Ace";
             case KING -> "King";
@@ -104,6 +83,13 @@ public class HandRanking implements Comparable<HandRanking> {
             case THREE -> "Three";
             case TWO -> "Two";
         };
+    }
+
+    private static String many(Value value) {
+        if (value == null) {
+            return "?";
+        }
+        return value == Value.SIX ? "Sixes" : one(value) + "s";
     }
 
     @Override

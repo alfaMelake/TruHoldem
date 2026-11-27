@@ -74,6 +74,34 @@ export class Game {
 	 */
 	turnSecondsRemaining?: number;
 
+	/**
+	 * The seat on the clock is deciding whether to straddle -- a blind raise to twice the
+	 * bet, before the betting starts -- rather than how to bet. Straddles are blind, so
+	 * meanwhile nobody is sent their own cards.
+	 */
+	straddleOpen?: boolean;
+
+	/** What that seat would straddle to, as its whole bet; 0 when nobody is deciding. */
+	straddleAmount?: number;
+
+	/** How long a seat has to decide whether to straddle, in seconds. */
+	straddleSeconds?: number;
+
+	/**
+	 * Moves on whenever the decision in front of the table changes. Sent back with an action
+	 * so the server can refuse one chosen against a table that has since moved on.
+	 */
+	actionSequence?: number;
+
+	/** The smallest total a raise (or a bet, on a new street) can be made to. */
+	minRaiseTo?: number;
+
+	/**
+	 * The main pot and each side pot: as they stand during a hand, and as they were paid once
+	 * it is settled (with who won what).
+	 */
+	pots?: PotView[];
+
 	/** The table's name, e.g. "Sunday Cup · Table 2". */
 	name?: string;
 
@@ -82,6 +110,14 @@ export class Game {
 
 	/** The big blind ante paid this hand; 0 when there is none. */
 	ante?: number;
+
+	/**
+	 * Tournament tables: the seat the button is on. With a dead button (the player who would
+	 * have had it is gone) that seat is empty, `deadButton` is true and `dealerPosition` is
+	 * the player who acts last before the blinds.
+	 */
+	buttonSeat?: number;
+	deadButton?: boolean;
 
 	/**
 	 * The rabbit hunt: the board a hand that ended without a showdown would have had.
@@ -148,3 +184,12 @@ export class Game {
 }
 
 
+
+/** One pot: the main pot first, then each side pot. */
+export interface PotView {
+	amount: number;
+	/** The seats that can win it (or could, once the hand is settled). */
+	eligiblePlayerIds: string[];
+	/** Who was paid from it, and how much; empty until the hand is settled. */
+	winners: { playerId: string; amount: number }[];
+}

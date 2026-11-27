@@ -795,6 +795,24 @@ describe('GameStore', () => {
         flush();
       }));
 
+      it('should send a fresh action id and the action sequence it was chosen against', fakeAsync(() => {
+        store.setGame({ ...createMockGame(), actionSequence: 7 } as never);
+        tick();
+        store.playerAction({ playerId: 'human-1', action: 'CALL' });
+        tick();
+        const first = completeAction();
+
+        store.playerAction({ playerId: 'human-1', action: 'CALL' });
+        tick();
+        const second = completeAction();
+
+        expect(first.request.body.expectedSequence).toBe(7);
+        expect(typeof first.request.body.actionId).toBe('string');
+        expect(first.request.body.actionId.length).toBeGreaterThan(8);
+        expect(second.request.body.actionId).not.toBe(first.request.body.actionId);
+        flush();
+      }));
+
       it('should set actionInProgress during action', fakeAsync(() => {
         const inProgressStates: boolean[] = [];
         store.actionInProgress$.subscribe(s => inProgressStates.push(s));

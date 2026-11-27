@@ -27,6 +27,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Tournaments played for real: dealt at real tables by the real engine, settled and
@@ -239,32 +240,22 @@ class TournamentFlowTest {
         }
 
         @Test
-        @DisplayName("in a knockout tournament the bounty goes to whoever took the busted player's chips")
-        void bountyGoesToTheEliminator() {
+        @DisplayName("once it has started, only an administrator can pause it: the organiser cannot")
+        void organiserCannotPauseARunningTournament() {
             TournamentHarness h = new TournamentHarness();
-            Tournament t = create(h, Tournament.builder("KO").type(TournamentType.BOUNTY)
-                    .players(2, 10).seatsPerTable(6).startingChips(1000).buyIn(100).bounty(40));
-            List<UUID> ids = h.register(t, 3);
+            Tournament t = create(h, Tournament.builder("Control").type(TournamentType.FREEZEOUT)
+                    .players(2, 10).seatsPerTable(6));
+            h.register(t, 3);
             h.service.startTournament(t.getId(), organiser);
-            h.direct(t);
 
-            Game game = h.gameOf(t.getActiveTables().get(0));
-            seatOf(game, ids.get(0)).setChips(0);
-            seatOf(game, ids.get(1)).setChips(2000);
-            seatOf(game, ids.get(2)).setChips(1000);
-            game.setCurrentPot(0);
-            game.setFinished(true);
-            game.setTableStatus(TableStatus.WAITING);
-            game.getWinnerIds().clear();
-            game.getWinnerIds().add(seatOf(game, ids.get(1)).getId());
+            TournamentActor asOrganiser = TournamentActor.player(organiser, "organiser");
+            assertThatThrownBy(() -> h.service.pauseTournament(t.getId(), asOrganiser))
+                    .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+            assertThatThrownBy(() -> h.service.cancelTournament(t.getId(), asOrganiser, "changed my mind"))
+                    .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
 
-            h.direct(t);
-
-            TournamentRegistration hunter = t.findRegistration(ids.get(1)).orElseThrow();
-            assertThat(hunter.getBountiesCollected()).isEqualTo(1);
-            assertThat(hunter.getPrizeWon()).isEqualTo(40);
-            // The bounties come out of the buy-ins: 3 x (100 - 40) in the prize pool.
-            assertThat(t.getPrizePool()).isEqualTo(180);
+            h.service.pauseTournament(t.getId(), TournamentActor.admin(UUID.randomUUID(), "admin"));
+            assertThat(t.getStatus()).isEqualTo(TournamentStatus.PAUSED);
         }
     }
 
@@ -339,12 +330,13 @@ class TournamentFlowTest {
             h.direct(t);
             h.playHandsFolding(t);
 
-            h.service.pauseTournament(t.getId(), organiser);
+            TournamentActor admin = TournamentActor.admin(UUID.randomUUID(), "admin");
+            h.service.pauseTournament(t.getId(), admin);
             long frozen = t.getSecondsLeftInLevel(java.time.Instant.now());
             h.direct(t);
             assertThat(h.gameOf(t.getActiveTables().get(0)).getTableStatus()).isEqualTo(TableStatus.WAITING);
 
-            h.service.resumeTournament(t.getId(), organiser);
+            h.service.resumeTournament(t.getId(), admin);
             assertThat(t.getSecondsLeftInLevel(java.time.Instant.now())).isBetween(frozen - 1, frozen);
             h.direct(t);
             assertThat(h.gameOf(t.getActiveTables().get(0)).getTableStatus()).isEqualTo(TableStatus.RUNNING);
@@ -446,19 +438,22 @@ class TournamentFlowTest {
             TournamentHarness h = new TournamentHarness();
             Tournament t = create(h, Tournament.builder("Late").type(TournamentType.FREEZEOUT)
                     .players(2, 10).seatsPerTable(6).startingChips(1000).buyIn(100).lateRegistration(1));
-            h.register(t, 2);
+            h.register(t, 3);
             h.service.startTournament(t.getId(), organiser);
             assertThat(t.getStatus()).isEqualTo(TournamentStatus.LATE_REGISTRATION);
 
             UUID late = h.register(t, 1).get(0);
             h.direct(t);
             assertThat(t.findTableOf(late)).isPresent();
-            assertThat(t.getPrizePool()).isEqualTo(300);
+            assertThat(t.getPrizePool()).isEqualTo(400);
+            assertThat(t.isFieldFinalized()).as("entries can still come: nothing frozen").isFalse();
 
             h.playHandsFolding(t);
             h.expireLevel(t);
             h.direct(t);
             assertThat(t.getStatus()).isEqualTo(TournamentStatus.RUNNING);
+            assertThat(t.isFieldFinalized()).as("registration closed: entries and pool frozen").isTrue();
+            assertThat(t.getFinalEntries()).isEqualTo(4);
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> h.register(t, 1))
                     .isInstanceOf(IllegalStateException.class);
         }

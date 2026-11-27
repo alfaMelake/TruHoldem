@@ -4,11 +4,16 @@ import com.truholdem.model.Card;
 import com.truholdem.model.Game;
 import com.truholdem.model.GamePhase;
 import com.truholdem.model.Player;
+import com.truholdem.model.PotShare;
+import com.truholdem.model.Pots;
 import com.truholdem.model.TableStatus;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -65,7 +70,35 @@ public record GameViewDto(
          */
         List<Card> rabbitCards,
         /** The hands are face up and the board is being dealt with no more betting. */
-        boolean runningOut) {
+        boolean runningOut,
+        /**
+         * The seat on the clock is deciding whether to straddle, not how to bet. Nobody is
+         * sent their own cards meanwhile: straddles are blind.
+         */
+        boolean straddleOpen,
+        /** What the seat deciding would straddle to, as its whole bet; 0 when nobody is. */
+        int straddleAmount,
+        /** How long a seat has to decide whether to straddle, in seconds. */
+        int straddleSeconds,
+        /**
+         * Moves on whenever the decision in front of the table changes. Sent back with an
+         * action, it lets the server refuse an action chosen against an earlier state.
+         */
+        int actionSequence,
+        /** The smallest total a raise (or a bet, on a new street) can be made to. */
+        int minRaiseTo,
+        /**
+         * The main pot and each side pot: as they stand during a hand, and as they were paid
+         * once it is settled.
+         */
+        List<PotViewDto> pots,
+        /**
+         * The seat the button is on. At a tournament table it can be an empty seat (a dead
+         * button), in which case {@code deadButton} is true and {@code dealerPosition} is the
+         * player dealt to as the dealer.
+         */
+        int buttonSeat,
+        boolean deadButton) {
 
     /** How the viewer's own seats are identified when building a view. */
     private enum Ownership {
@@ -104,7 +137,7 @@ public record GameViewDto(
 
         List<PlayerViewDto> players = game.getPlayers().stream()
                 .map(p -> toView(p, viewerUserId, ownership, revealWinners, game.isCardsExposed(),
-                        game.getWinnerIds()))
+                        game.getWinnerIds(), game.isStraddleOpen(), game.mayRaise(p)))
                 .toList();
 
         // Which seat belongs to the caller. The server decides this from seat ownership
@@ -146,7 +179,44 @@ public record GameViewDto(
                 game.getTournamentId(),
                 game.getAnte(),
                 game.getRabbitCards(),
-                game.getRunoutNextAt() != null);
+                game.getRunoutNextAt() != null,
+                game.isStraddleOpen(),
+                game.isStraddleOpen() ? game.straddleAmount() : 0,
+                Game.STRADDLE_SECONDS,
+                game.getActionSequence(),
+                game.minRaiseTo(),
+                pots(game),
+                game.getButtonSeatPosition(),
+                game.isDeadButton());
+    }
+
+    /**
+     * The pots for the table to show. A settled hand: each pot as it was paid, from the
+     * settlement's own record. A hand in progress: the pots as they stand ({@link Pots#live}),
+     * the same arithmetic the settlement will use. No hand: none.
+     */
+    private static List<PotViewDto> pots(Game game) {
+        if (game.isFinished() && !game.getPotShares().isEmpty()) {
+            Map<Integer, List<PotShare>> byPot = new TreeMap<>();
+            for (PotShare share : game.getPotShares()) {
+                byPot.computeIfAbsent(share.getPotIndex(), i -> new ArrayList<>()).add(share);
+            }
+            List<PotViewDto> pots = new ArrayList<>();
+            for (List<PotShare> shares : byPot.values()) {
+                pots.add(new PotViewDto(
+                        shares.get(0).getPotAmount(),
+                        shares.stream().map(PotShare::getPlayerId).toList(),
+                        shares.stream().filter(s -> s.getWon() > 0)
+                                .map(s -> new PotViewDto.Winner(s.getPlayerId(), s.getWon())).toList()));
+            }
+            return pots;
+        }
+        if (game.getTableStatus() == TableStatus.RUNNING && !game.isFinished()) {
+            return Pots.live(game).stream()
+                    .map(pot -> new PotViewDto(pot.amount(), pot.eligible(), List.of()))
+                    .toList();
+        }
+        return List.of();
     }
 
     /**
@@ -184,7 +254,9 @@ public record GameViewDto(
             Ownership ownership,
             boolean revealWinners,
             boolean cardsExposed,
-            List<UUID> winnerIds) {
+            List<UUID> winnerIds,
+            boolean straddleOpen,
+            boolean canRaise) {
 
         boolean isOwnSeat = owns(player, viewerUserId, ownership);
 
@@ -202,7 +274,11 @@ public record GameViewDto(
         // What leaves the server: the whole hand for its owner or a reveal, otherwise only
         // the cards the player chose to show, in order.
         List<Card> visibleHand;
-        if (isOwnSeat || revealed) {
+        if (straddleOpen) {
+            // Straddles are decided blind: not even the owner sees these yet.
+            visibleHand = List.of();
+            shownCards = 0;
+        } else if (isOwnSeat || revealed) {
             visibleHand = List.copyOf(hand);
         } else {
             visibleHand = new java.util.ArrayList<>();
@@ -237,6 +313,13 @@ public record GameViewDto(
                 player.isAway(),
                 refillSecondsRemaining,
                 player.getPendingTopUp(),
-                player.getAvatarUrl());
+                player.getAvatarUrl(),
+                canRaise,
+                player.isWaitingForBigBlind(),
+                player.isPostBlindNow(),
+                player.isMissedSmallBlind(),
+                player.isMissedBigBlind(),
+                player.getTimeBankSeconds(),
+                player.isUsingTimeBank());
     }
 }

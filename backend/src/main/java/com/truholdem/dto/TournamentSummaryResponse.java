@@ -27,6 +27,7 @@ public record TournamentSummaryResponse(
     boolean lateRegistrationOpen,
     String createdByName,
     Instant scheduledStartTime,
+    Instant registrationOpensAt,
     Instant createdAt,
     Instant startTime
 ) {
@@ -38,7 +39,7 @@ public record TournamentSummaryResponse(
             tournament.getName(),
             tournament.getTournamentType(),
             tournament.getStatus(),
-            tournament.getRegistrations().size(),
+            tournament.getEntryCount(),
             tournament.getPlayersRemaining(),
             tournament.getMaxPlayers(),
             tournament.getBuyIn(),
@@ -48,9 +49,10 @@ public record TournamentSummaryResponse(
             level.getSmallBlind(),
             level.getBigBlind(),
             tournament.getBlindStructure().getLevelDurationMinutes(),
-            tournament.getStatus() == TournamentStatus.LATE_REGISTRATION && tournament.isLateRegistrationOpen(),
+            tournament.getStatus().isInProgress() && tournament.isLateRegistrationOpen(),
             tournament.getCreatedByName(),
             tournament.getScheduledStartTime(),
+            tournament.getRegistrationOpensAt(),
             tournament.getCreatedAt(),
             tournament.getStartTime()
         );

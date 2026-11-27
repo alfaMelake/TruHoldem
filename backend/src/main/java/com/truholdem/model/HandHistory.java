@@ -26,12 +26,23 @@ public class HandHistory {
     /** The part of a bet nobody could call, given back. */
     public static final String UNCALLED = "UNCALLED";
 
+    /**
+     * A straddle: a blind raise to twice the bet, before the first action. The chips count
+     * towards the straddler's bet, as a blind's do, and like a blind it is not chosen with
+     * the cards in view.
+     */
+    public static final String STRADDLE = "STRADDLE";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
     @Column(nullable = false)
     private UUID gameId;
+
+    /** The tournament the hand was played in, or null for a cash table. */
+    @Column(name = "tournament_id")
+    private UUID tournamentId;
 
     @Column(nullable = false)
     private int handNumber;
@@ -48,6 +59,14 @@ public class HandHistory {
     private String winnerName;
     private String winningHandDescription;
     private int finalPot;
+
+    /**
+     * How the hand was settled, in words: chips given back because nobody matched them, then
+     * each pot with who could win it and who was paid what. Enough to check, or replay, the
+     * arithmetic of any hand.
+     */
+    @Column(name = "settlement", length = 4000)
+    private String settlement;
 
     
     @ElementCollection
@@ -71,6 +90,7 @@ public class HandHistory {
 
     public HandHistory(Game game) {
         this.gameId = game.getId();
+        this.tournamentId = game.getTournamentId();
         this.handNumber = game.getHandNumber();
         this.playedAt = LocalDateTime.now();
         this.smallBlind = game.getSmallBlind();
@@ -106,6 +126,11 @@ public class HandHistory {
 
     public void recordUncalledBet(Player player, int amount, GamePhase phase) {
         record(player, UNCALLED, amount, phase);
+    }
+
+    /** A straddle of {@code amount} more chips, before the flop. */
+    public void recordStraddle(Player player, int amount) {
+        record(player, STRADDLE, amount, GamePhase.PRE_FLOP);
     }
 
     private void record(Player player, String action, int amount, GamePhase phase) {
@@ -200,6 +225,8 @@ public class HandHistory {
     public void setId(UUID id) { this.id = id; }
 
     public UUID getGameId() { return gameId; }
+    public UUID getTournamentId() { return tournamentId; }
+    public void setTournamentId(UUID tournamentId) { this.tournamentId = tournamentId; }
     public void setGameId(UUID gameId) { this.gameId = gameId; }
 
     public int getHandNumber() { return handNumber; }
@@ -224,6 +251,8 @@ public class HandHistory {
     public void setWinningHandDescription(String winningHandDescription) { this.winningHandDescription = winningHandDescription; }
 
     public int getFinalPot() { return finalPot; }
+    public String getSettlement() { return settlement; }
+    public void setSettlement(String settlement) { this.settlement = settlement == null || settlement.length() <= 4000 ? settlement : settlement.substring(0, 4000); }
     public void setFinalPot(int finalPot) { this.finalPot = finalPot; }
 
     public List<HandHistoryPlayer> getPlayers() { return players; }

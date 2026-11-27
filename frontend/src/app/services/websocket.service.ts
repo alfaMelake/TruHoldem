@@ -193,6 +193,15 @@ export class WebSocketService {
   private tournamentUpdatesSubject = new Subject<TournamentMessage>();
   public tournamentUpdates$ = this.tournamentUpdatesSubject.asObservable();
 
+  /**
+   * Notices for the signed-in player alone -- registered, started, moved to another table,
+   * out, offered a rebuy, a result -- from `/user/queue/tournament`. Subscribed whenever the
+   * socket is up, so they arrive wherever the player is in the app.
+   */
+  private tournamentNoticesSubject = new Subject<TournamentMessage>();
+  public tournamentNotices$ = this.tournamentNoticesSubject.asObservable();
+  private tournamentNoticeSubscription: StompSubscription | null = null;
+
   
   
   
@@ -324,6 +333,7 @@ export class WebSocketService {
         
         this.cleanupSubscriptions();
         this.detachTournamentSubscription();
+        this.detachTournamentNotices();
         
         if (this.stompClient.connected) {
           void this.stompClient.deactivate();
@@ -374,6 +384,7 @@ export class WebSocketService {
     this.connectionStatusSubject.next(true);
     this.resetReconnectState();
     this.attachTournamentSubscription();
+    this.attachTournamentNotices();
 
     
     if (this.disconnectedAt) {
@@ -572,6 +583,30 @@ export class WebSocketService {
         }
       }
     );
+  }
+
+  private attachTournamentNotices(): void {
+    this.detachTournamentNotices();
+    if (!this.stompClient || this.connectionState() !== ConnectionState.CONNECTED) {
+      return;
+    }
+    this.tournamentNoticeSubscription = this.stompClient.subscribe(
+      '/user/queue/tournament',
+      (message: { body: string }) => {
+        try {
+          this.tournamentNoticesSubject.next(JSON.parse(message.body) as TournamentMessage);
+        } catch (error) {
+          console.error('[WebSocket] Failed to parse tournament notice:', error);
+        }
+      }
+    );
+  }
+
+  private detachTournamentNotices(): void {
+    if (this.tournamentNoticeSubscription) {
+      try { this.tournamentNoticeSubscription.unsubscribe(); } catch { /* ignore unsubscribe errors */ }
+      this.tournamentNoticeSubscription = null;
+    }
   }
 
   private detachTournamentSubscription(): void {

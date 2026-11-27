@@ -31,7 +31,12 @@ public record HandHistoryDto(
         int finalPot,
         List<Seat> players,
         List<ActionRecord> actions,
-        List<CardRecord> board) {
+        List<CardRecord> board,
+        /**
+         * How the hand was settled, in words: chips given back because nobody matched them,
+         * then each pot with who could win it and who was paid what. Amounts and names only.
+         */
+        String settlement) {
 
     public record Seat(
             UUID playerId,
@@ -78,7 +83,8 @@ public record HandHistoryDto(
                 hand.getFinalPot(),
                 seats(hand).stream().map(seat -> Seat.of(seat, viewer)).toList(),
                 List.copyOf(hand.getActions()),
-                List.copyOf(hand.getBoard()));
+                List.copyOf(hand.getBoard()),
+                hand.getSettlement());
     }
 
     /** The seats in the order the table has them, which is what the button's place counts in. */

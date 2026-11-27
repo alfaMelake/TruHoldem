@@ -97,6 +97,13 @@ const TURN_TICK_MS = 200;
  */
 const FRESH_TURN_SECONDS = 1.5;
 
+/**
+ * The last seconds of a turn, its second stage: the nameplate fills again, red, and
+ * empties a second time. Of the forty a seat has, the first ten are the first stage.
+ * The ring round the table's tab runs in the same two stages.
+ */
+export const TURN_FINAL_SECONDS = 30;
+
 /** A refill is a buy-in, so it has the buy-in's range. */
 const MIN_REFILL_BIG_BLINDS = MIN_BUY_IN_BIG_BLINDS;
 const MAX_REFILL_BIG_BLINDS = MAX_BUY_IN_BIG_BLINDS;
@@ -197,10 +204,10 @@ interface FlyingChip {
   },
 })
 export class GameTableComponent implements OnInit, OnDestroy {
-  
-  
-  
-  
+
+
+
+
   protected readonly store = inject(GameStore);
   private readonly uiState = inject(UiStateService);
   private readonly gameSettings = inject(GameSettingsService);
@@ -245,20 +252,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly tableId = input<string | null>(null);
 
   /**
-   * Embedded in a tournament page. A tournament seat cannot be given up -- chips stay in
-   * play until the player is out -- so leaving goes back to the tournament instead of
-   * releasing the seat, and a table closing (the player was moved, or the tournament
-   * ended) is reported to the host page rather than sending the player to the cash room.
-   */
-  readonly tournamentMode = input(false);
-
-  /** Tournament mode: the player asked to go back to the tournament lobby. */
-  readonly exitTable = output<void>();
-
-  /** Tournament mode: this table was closed underneath the page. */
-  readonly tableClosed = output<void>();
-
-  /**
    * Held by the multi-table page, which draws the header and the tabs. Leaving, or the
    * table being removed, is reported to it rather than navigating away -- that would
    * take every other open table down with this one.
@@ -271,20 +264,20 @@ export class GameTableComponent implements OnInit, OnDestroy {
   /** Hosted: this table is done with -- left, or removed -- and its tab can close. */
   readonly closeTab = output<string | null>();
 
-  
-  
-  
 
-  
-  readonly vm = toSignal(this.store.vm$, { 
-    initialValue: this.getDefaultViewModel() 
+
+
+
+
+  readonly vm = toSignal(this.store.vm$, {
+    initialValue: this.getDefaultViewModel()
   });
 
-  
-  
-  
 
-  
+
+
+
+
   readonly game = computed(() => this.vm().game);
   readonly isLoading = computed(() => this.vm().isLoading);
 
@@ -297,8 +290,21 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly canCheck = computed(() => this.vm().canCheck);
   readonly canCall = computed(() => this.vm().canCall);
   readonly callAmount = computed(() => this.vm().callAmount);
-  readonly canPlayerAct = computed(() => this.vm().canPlayerAct);
+  /**
+   * The viewer is on the clock with a betting decision to make. Not while the decision is
+   * whether to straddle: that has two buttons of its own, and nothing queued fires on it.
+   */
+  readonly canPlayerAct = computed(() => this.vm().canPlayerAct && !this.straddleOpen());
   readonly potSize = computed(() => this.vm().potSize);
+
+  /**
+   * What is in the pot from the betting rounds before this one: the whole pot less the
+   * chips still in front of the seats. Drawn as a pile under the board.
+   */
+  readonly potInMiddle = computed(() => {
+    const inFront = (this.game()?.players ?? []).reduce((sum, p) => sum + Math.max(0, p.betAmount ?? 0), 0);
+    return Math.max(0, this.potSize() - inFront);
+  });
   readonly communityCards = computed(() => this.vm().communityCards);
   readonly phase = computed(() => this.vm().phase);
   readonly phaseDisplayName = computed(() => this.vm().phaseDisplayName);
@@ -338,19 +344,19 @@ export class GameTableComponent implements OnInit, OnDestroy {
   /** Whether any hand has been dealt here yet, which is what makes the felt worth drawing. */
   readonly hasDealtAHand = computed(() => this.handInProgress() || this.isGameFinished());
 
-  
+
   readonly currentBet = computed(() => this.game()?.currentBet ?? 0);
 
-  
-  
-  
+
+
+
 
   readonly soundEnabled = this.uiState.soundEnabled;
   readonly animationsEnabled = this.uiState.animationsEnabled;
 
-  
-  
-  
+
+
+
 
   /**
    * Whether the winning hand is being shown.
@@ -372,6 +378,27 @@ export class GameTableComponent implements OnInit, OnDestroy {
    */
   private readonly _turnProgress = signal<number | null>(null);
   readonly turnProgress = this._turnProgress.asReadonly();
+
+  /** The whole turn the clock is running down, in seconds; null while none is. */
+  private readonly _turnTotal = signal<number | null>(null);
+
+  /**
+   * The turn clock as the nameplate draws it, in two stages, each emptying the nameplate
+   * from end to end: the first part of the turn in the clock's own colour, then the last
+   * {@link TURN_FINAL_SECONDS} in red. A turn no longer than that is red throughout.
+   * Before the server's figure arrives, a full first stage.
+   */
+  readonly turnStage = computed<{ fill: number; final: boolean }>(() => {
+    const progress = this._turnProgress();
+    const total = this._turnTotal();
+    if (progress === null || !total) return { fill: 1, final: false };
+    // A straddle decision is one short stage, in the first stage's colour.
+    if (this.straddleOpen()) return { fill: progress, final: false };
+    const left = progress * total;
+    const last = Math.min(TURN_FINAL_SECONDS, total);
+    if (left > last) return { fill: (left - last) / (total - last), final: false };
+    return { fill: left / last, final: true };
+  });
 
   /**
    * Seconds until the table deals again, counted down from the end of the last hand.
@@ -449,7 +476,11 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private readonly turnClock = effect(() => {
     const game = this.game();
     const remaining = game?.turnSecondsRemaining ?? null;
-    const total = game?.turnSeconds ?? null;
+    // A straddle decision runs on its own short clock, and a tournament seat's time bank
+    // (once its turn clock ran out) on the seconds it had banked.
+    const onClock = game?.players?.[game.currentPlayerIndex ?? -1];
+    const total = (onClock?.usingTimeBank ? onClock.timeBankSeconds
+      : game?.straddleOpen ? game.straddleSeconds : game?.turnSeconds) ?? null;
     untracked(() => {
       this.turnAnchor = remaining !== null && total ? { remaining, total, at: Date.now() } : null;
       this.drawTurnClock();
@@ -490,7 +521,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
     // says more time is left than the clock already showed, and anchored on arrival it
     // would push the clock back up. Within one turn the clock only runs down; a figure
     // with nearly all the time left is the seat's next turn, and starts it over.
-    const turn = `${this.game()?.handNumber}:${this.activeTurnPlayerId()}`;
+    // The same seat deciding a straddle and then betting is two turns, not one.
+    const turn = `${this.game()?.handNumber}:${this.activeTurnPlayerId()}:${this.straddleOpen()}:${this.onTimeBank()}`;
     const shown = this._turnProgress();
     if (turn === this.turnShown && shown !== null && remaining < anchor.total - FRESH_TURN_SECONDS) {
       remaining = Math.min(remaining, shown * anchor.total);
@@ -499,11 +531,42 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.restartTurnTimer(remaining, anchor.total);
   }
 
+  /** The seat on the clock is on its time bank (tournament tables only). */
+  readonly onTimeBank = computed(() => {
+    const game = this.game();
+    return !!game?.players?.[game.currentPlayerIndex ?? -1]?.usingTimeBank;
+  });
+
   /** True once the server has told us which seat at this table is ours. */
   readonly isSeated = computed(() => !!this.vm().game?.viewerPlayerId);
 
-  /** A cash table, where seats can be sat out of and busted stacks refilled. */
-  readonly isCashTable = computed(() => !this.tournamentMode() && !this.game()?.tournamentId);
+  /**
+   * A cash table, where seats can be sat out of and busted stacks refilled. A tournament
+   * table has a page of its own (the tournament's table view, which extends this one), and
+   * a tournament table opened here is sent there; see {@link tournamentRedirect}.
+   */
+  readonly isCashTable = computed(() => !this.game()?.tournamentId);
+
+  /**
+   * A tournament table opened in the cash room -- from an old link, say -- goes to its
+   * tournament's page, which shows the clock, the field and the tournament's own controls.
+   * The tournament's table view overrides {@link redirectsTournamentTables} to stay put.
+   */
+  private readonly tournamentRedirect = effect(() => {
+    const tournamentId = this.game()?.tournamentId;
+    if (!tournamentId || !this.redirectsTournamentTables()) return;
+    untracked(() => {
+      if (this.hosted()) {
+        this.closeTab.emit('Tournament tables open on the tournament page.');
+      }
+      this.router.navigate(['/tournaments', tournamentId, 'play']);
+    });
+  });
+
+  /** Whether a tournament table opened here is sent to its tournament's page. */
+  protected redirectsTournamentTables(): boolean {
+    return true;
+  }
 
   /** The cards are face up and the board is coming out with no more betting. */
   readonly runningOut = computed(() => !!this.game()?.runningOut);
@@ -518,7 +581,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly tabState = computed<TableTabState>(() => {
     const me = this.humanPlayer();
     const game = this.game();
-    const heroTurn = !!me && this.isHumanTurn() && this.canPlayerAct();
+    const straddle = this.straddleChoice();
+    const heroTurn = !!me && this.isHumanTurn() && (this.canPlayerAct() || straddle);
     const remaining = heroTurn ? game?.turnSecondsRemaining ?? null : null;
     return {
       name: this.tableName(),
@@ -530,7 +594,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
       // The server sends time left, not a deadline (clocks differ), so the deadline is
       // anchored to this browser's clock the moment the figure arrived.
       turnEndsAt: remaining !== null ? Date.now() + remaining * 1000 : null,
-      turnSeconds: heroTurn ? game?.turnSeconds ?? null : null,
+      turnSeconds: heroTurn ? (straddle ? game?.straddleSeconds : game?.turnSeconds) ?? null : null,
+      straddle,
       folded: !!me && me.folded && !me.sittingOut && this.handInProgress() && !this.isGameFinished(),
       unreadChat: this.chat.unread(),
     };
@@ -761,11 +826,11 @@ export class GameTableComponent implements OnInit, OnDestroy {
       });
   }
 
-  
-  
-  
 
-  
+
+
+
+
   readonly sortedPlayers = computed(() => {
     const game = this.game();
     if (!game?.players) return [];
@@ -915,16 +980,16 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   readonly isFolded = computed(() => this.humanPlayer()?.folded ?? false);
 
-  
+
   readonly isAllIn = computed(() => this.humanPlayer()?.isAllIn ?? false);
 
-  
+
   readonly humanChips = computed(() => this.humanPlayer()?.chips ?? 0);
 
-  
+
   readonly humanBet = computed(() => this.humanPlayer()?.betAmount ?? 0);
 
-  
+
   readonly humanHand = computed(() => this.humanPlayer()?.hand ?? []);
 
 
@@ -950,30 +1015,146 @@ export class GameTableComponent implements OnInit, OnDestroy {
   // ------------------------------------------------------------ show cards --
 
   /**
+   * Your cards the table can see, a bit per card: those you chose to show, or the whole
+   * hand once a showdown or an all-in runout has turned it over. While a change you made
+   * is on its way to the server it counts as made, so the card moves at your touch.
+   */
+  readonly heroShown = computed(() => {
+    const me = this.humanPlayer();
+    const count = me?.hand?.length ?? 0;
+    if (!me || count === 0) return 0;
+    const all = (1 << count) - 1;
+    if (me.revealed) return all;
+    return (this.pendingShown() ?? me.shownCards ?? 0) & all;
+  });
+
+  /** What you have just asked the table to see, until the server has answered. */
+  private readonly pendingShown = signal<number | null>(null);
+  private showRequests = 0;
+
+  /**
    * Whether the viewer can still show cards from the hand just finished: it is over,
    * they were dealt in, and the table has not already seen both.
    */
   readonly canShowCards = computed(() => {
     const me = this.humanPlayer();
     if (!this.isGameFinished() || !me || (me.hand?.length ?? 0) < 2 || me.sittingOut) return false;
-    return (me.shownCards ?? 0) !== 3 && !me.revealed;
+    return this.heroShown() !== (1 << (me.hand?.length ?? 0)) - 1 && !me.revealed;
   });
 
-  /** Whether the given card (bit 1 or 2) is already showing to the table. */
-  isCardShown(bit: number): boolean {
-    return ((this.humanPlayer()?.shownCards ?? 0) & bit) !== 0;
+  /**
+   * Whether your cards can be shown or hidden one at a time, by touching them: you hold
+   * some, and they are not already face up for everyone at a showdown.
+   */
+  readonly canToggleShown = computed(() => {
+    const me = this.humanPlayer();
+    return !!me && (me.hand?.length ?? 0) > 0 && !me.revealed;
+  });
+
+  /** Whether your card at this position (0 the first) is showing to the table. */
+  isCardShown(index: number): boolean {
+    return (this.heroShown() & (1 << index)) !== 0;
   }
 
+  /** What touching the top of your card at this position does, for a screen reader. */
+  cardShowLabel(index: number): string {
+    return this.isCardShown(index)
+      ? `Hide card ${index + 1} from the table`
+      : `Show card ${index + 1} to the table`;
+  }
+
+  /** Shows your card at this position to the table, or hides it again. */
+  toggleCardShown(index: number): void {
+    if (!this.canToggleShown()) return;
+    const bit = 1 << index;
+    this.setCardsShown(bit, !this.isCardShown(index));
+  }
+
+  /** Shows both cards: the Show button, once the hand is over. */
   showCards(cards: number): void {
+    this.setCardsShown(cards, true);
+  }
+
+  private setCardsShown(cards: number, shown: boolean): void {
     const tableId = this.currentTableId;
     const me = this.humanPlayer();
     if (!tableId || !me) return;
-    this.tableService.showCards(tableId, me.id, cards)
+    const before = this.heroShown();
+    this.pendingShown.set(shown ? before | cards : before & ~cards);
+    this.showRequests++;
+    const settle = () => {
+      if (--this.showRequests === 0) this.pendingShown.set(null);
+    };
+    this.tableService.showCards(tableId, me.id, cards, shown)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
-        next: view => this.applyOwnView(view),
-        error: err => this.reportFailure(err, 'Could not show your cards.'),
+        next: view => {
+          this.applyOwnView(view);
+          settle();
+        },
+        error: err => {
+          settle();
+          this.reportFailure(err, shown ? 'Could not show your card.' : 'Could not hide your card.');
+        },
       });
+  }
+
+  // ------------------------------------------------------------- straddles --
+  // At a cash table the seat after the big blind may straddle -- put in a blind raise of
+  // two big blinds before the betting starts -- and the seat after a straddler may double
+  // it again, round as far as the button. Each has five seconds, drawn in the clock's
+  // first colour, and running out of time declines. Straddles are blind: until they are
+  // settled nobody is sent their own cards, so everybody's lie face down.
+
+  /** A straddle is being decided at this table, by whichever seat is on the clock. */
+  readonly straddleOpen = computed(() => {
+    const game = this.game();
+    return !!game?.straddleOpen && game.tableStatus === 'RUNNING' && !this.isGameFinished();
+  });
+
+  /** The decision is the viewer's: Decline and Straddle stand in for the action buttons. */
+  readonly straddleChoice = computed(() => this.straddleOpen() && this.vm().canPlayerAct);
+
+  /** What straddling would make the viewer's bet. */
+  readonly straddleAmount = computed(() => this.game()?.straddleAmount ?? 0);
+
+  /** An answer is on its way to the server, so the buttons take one press. */
+  readonly straddleSent = signal(false);
+
+  /** Straddles (true) or declines (false) the straddle on offer to the viewer. */
+  decideStraddle(straddle: boolean): void {
+    const tableId = this.currentTableId;
+    const me = this.humanPlayer();
+    if (!tableId || !me || !this.straddleChoice() || this.straddleSent()) return;
+    this.straddleSent.set(true);
+    this.tableService.straddle(tableId, me.id, straddle)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: view => {
+          this.straddleSent.set(false);
+          this.applyOwnView(view);
+        },
+        error: err => {
+          this.straddleSent.set(false);
+          this.reportFailure(err, straddle ? 'Could not straddle.' : 'Could not decline the straddle.');
+        },
+      });
+  }
+
+  /**
+   * The viewer's own hole cards as their seat draws them: the cards, or a back for each
+   * while the straddles are being decided and the server has yet to turn them over.
+   */
+  readonly heroCards = computed<(Card | null)[]>(() => {
+    const hand = this.humanHand();
+    if (hand.length) return hand;
+    const me = this.humanPlayer();
+    if (!me || !this.straddleOpen() || me.folded || me.sittingOut) return [];
+    return Array.from({ length: me.cardCount ?? 0 }, () => null);
+  });
+
+  trackByHeroCard(index: number, card: Card | null): string {
+    return card ? `${card.suit}-${card.value}` : `back-${index}`;
   }
 
   // --------------------------------------------------------------- sit out --
@@ -1226,7 +1407,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
         this.hadSeat = true;
         return;
       }
-      if (this.hadSeat && game && !this.tournamentMode()) {
+      if (this.hadSeat && game && this.isCashTable()) {
         this.hadSeat = false;
         if (this.hosted()) {
           // Among other open tables, losing a seat is not leaving the table: it stays
@@ -1401,7 +1582,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly canvasState = computed<SceneState>(() => {
     const game = this.game();
     const dealt = this.hasDealtAHand();
-    const dealer = game?.players?.[game.dealerPosition ?? -1];
+    // A dead button sits on an empty seat, and is drawn there by the page rather than on a player.
+    const dealer = game?.deadButton ? undefined : game?.players?.[game.dealerPosition ?? -1];
     return {
       handNumber: dealt ? game?.handNumber ?? null : null,
       finished: this.isGameFinished(),
@@ -1412,6 +1594,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
       dealerId: dealer?.id ?? null,
       backColor: this.cardBackColor(),
       seatCount: this.seatCount(),
+      smallBlind: game?.smallBlind ?? 0,
       bigBlind: game?.bigBlind ?? 0,
       fourColor: this.gameSettings.fourColorDeck(),
       seats: this.seatSlots().flatMap(slot => (slot.player ? [this.sceneSeat(slot.player, slot.seat)] : [])),
@@ -1472,9 +1655,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
       seat,
       hero,
       cards: hero
-        ? this.humanHand().map(card => (this.hideOwnCards() ? null : card))
+        ? this.heroCards().map(card => (this.hideOwnCards() ? null : card))
         : this.showsHoleCards(player) ? this.cardSlots(player).map(slot => slot.card) : [],
       bet: player.betAmount ?? 0,
+      shown: hero ? this.heroShown() : player.shownCards ?? 0,
       folded,
       // As the seat itself is drawn: a folded or sat-out seat faded, your own less so.
       dim: sittingOut || (folded && !hero) ? 0.45 : folded ? 0.7 : 1,
@@ -1521,11 +1705,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly leaveConfirmOpen = signal(false);
 
   askToLeave(): void {
-    if (this.tournamentMode()) {
-      // Nothing to give up: the seat stays, and is blinded off if nobody comes back.
-      this.exitTable.emit();
-      return;
-    }
     if (this.handInProgress() && !this.isFolded()) {
       this.leaveConfirmOpen.set(true);
     } else {
@@ -1616,7 +1795,23 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly betIsRaise = computed(() => this.currentBet() > 0);
 
   /** Whether the raise panel is live: it is our turn and there is room to size a raise. */
-  readonly canRaise = computed(() => this.canPlayerAct() && this.betMax() > this.betMin());
+  readonly canRaise = computed(() => this.canPlayerAct() && this.heroMayRaise() && this.betMax() > this.betMin());
+
+  /**
+   * Whether the server lets the viewer bet or raise now. A player who has already acted and
+   * faces only a short all-in may call or fold, but not raise: the betting is not re-opened.
+   */
+  readonly heroMayRaise = computed(() => this.humanPlayer()?.canRaise !== false);
+
+  /**
+   * All-In stands alone in the Bet button's place: when raising is allowed but there is no
+   * room to size a raise, or when it is not allowed and the stack does not even cover the
+   * call (all in for less is a call).
+   */
+  readonly allInOnly = computed(() => {
+    if (!this.canPlayerAct() || this.humanChips() <= 0) return false;
+    return this.heroMayRaise() ? this.betMax() <= this.betMin() : this.humanChips() <= this.callAmount();
+  });
 
   /** True once the control is at or past the viewer's whole stack. */
   readonly betIsAllIn = computed(() => this.betAmount() >= this.betMax());
@@ -1885,9 +2080,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.destroy$.complete();
   }
 
-  
-  
-  
+
+
+
 
   /** Set when this page was opened for a specific multiplayer table. */
   private currentTableId: string | null = null;
@@ -1898,9 +2093,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this.currentTableId = this.tableId() ?? this.route.snapshot.queryParamMap.get('tableId');
 
     if (!this.currentTableId) {
-      if (!this.tournamentMode()) {
-        this.router.navigate(['/tables']);
-      }
+      this.noTableToOpen();
       return;
     }
 
@@ -2013,8 +2206,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
           this.returnToLobby('This table was removed.');
           return;
         }
-        if (this.tournamentMode() && update.gameState?.tableStatus === 'CLOSED') {
-          this.tableClosed.emit();
+        if (update.gameState?.tableStatus === 'CLOSED') {
+          this.onTableClosed();
         }
 
         if (update.gameState) {
@@ -2063,9 +2256,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
     ).subscribe();
   }
 
-  
-  
-  
+
+
+
 
   fold(): void {
     const player = this.humanPlayer();
@@ -2132,12 +2325,12 @@ export class GameTableComponent implements OnInit, OnDestroy {
     });
   }
 
-  
-  
-  
 
-  
-  
+
+
+
+
+
 
   /**
    * Gives up the seat and goes back to the poker room.
@@ -2184,16 +2377,30 @@ export class GameTableComponent implements OnInit, OnDestroy {
    * Goes back to the room without giving up a seat, for when there is no longer a seat
    * to give up -- the table has been removed.
    */
-  private returnToLobby(reason: string): void {
+  protected returnToLobby(reason: string): void {
     this.clearTimers();
     if (this.currentTableId) {
       this.websocket.unsubscribeFromGame(this.currentTableId);
     }
     this.currentTableId = null;
-    if (this.tournamentMode()) {
-      this.tableClosed.emit();
-      return;
-    }
+    this.leftTable(reason);
+  }
+
+  /** No table id to open: back to the cash room's list of tables. */
+  protected noTableToOpen(): void {
+    this.router.navigate(['/tables']);
+  }
+
+  /**
+   * The server marked this table closed. A cash table closing says so with TABLE_CLOSED,
+   * handled where it arrives; nothing more to do here.
+   */
+  protected onTableClosed(): void {
+    // A cash table is removed with TABLE_CLOSED instead.
+  }
+
+  /** The table is gone from under this page: where the viewer goes next. */
+  protected leftTable(reason: string): void {
     if (this.hosted()) {
       this.closeTab.emit(reason);
       return;
@@ -2220,7 +2427,73 @@ export class GameTableComponent implements OnInit, OnDestroy {
    * what they won with and leaves the arithmetic alone.
    */
   showsWinAmount(player: Player): boolean {
-    return this.isWinner(player) && this.winnerIds().length === 1 && this.winningAmount() > 0;
+    return this.isWinner(player) && this.wonAmount(player) > 0;
+  }
+
+  /**
+   * What this seat won in the hand just settled, from every pot it took a share of. The
+   * server records each pot's payouts, so a split pot or a side pot shows each winner's own
+   * amount. Without that record, only a lone winner's amount is known.
+   */
+  wonAmount(player: Player): number {
+    const pots = this.pots();
+    if (pots.some(pot => pot.winners.length > 0)) {
+      return pots.reduce((sum, pot) =>
+        sum + pot.winners.filter(w => w.playerId === player.id).reduce((s, w) => s + w.amount, 0), 0);
+    }
+    return this.winnerIds().length === 1 && this.isWinner(player) ? this.winningAmount() : 0;
+  }
+
+  /** The main pot and side pots: as they stand, or as they were paid once settled. */
+  readonly pots = computed(() => this.game()?.pots ?? []);
+
+  /** Side pots are shown only when there are some: more than one pot. */
+  readonly showsPotBreakdown = computed(() => this.pots().length > 1);
+
+  /** A pot's label: "Main" or "Side 1", "Side 2"... */
+  potLabel(index: number): string {
+    return index === 0 ? 'Main' : `Side ${index}`;
+  }
+
+  /** Who could win a pot and, once it is settled, who did: for the pot's tooltip. */
+  potDetail(pot: { eligiblePlayerIds: string[]; winners: { playerId: string; amount: number }[] }): string {
+    const name = (id: string) => this.game()?.players?.find(p => p.id === id)?.name ?? '?';
+    const eligible = pot.eligiblePlayerIds.map(name).join(', ');
+    if (!pot.winners.length) return `Can be won by ${eligible}`;
+    return `Won by ${pot.winners.map(w => `${name(w.playerId)} (${w.amount})`).join(', ')}; could be won by ${eligible}`;
+  }
+
+  trackByPot(index: number): number {
+    return index;
+  }
+
+  // ------------------------------------------------------- blinds to come in --
+
+  /** The viewer is seated but waiting for the big blind (new, rejoined, or owing blinds). */
+  readonly waitingForBigBlind = computed(() => !!this.humanPlayer()?.waitingForBigBlind && this.isCashTable());
+
+  /** The viewer has chosen to post and be dealt into the next hand. */
+  readonly postingBlindNow = computed(() => !!this.humanPlayer()?.postBlindNow);
+
+  /** What posting now costs: a big blind, plus a small blind if one was missed. */
+  readonly postNowCost = computed(() => {
+    const me = this.humanPlayer();
+    const game = this.game();
+    if (!me || !game) return 0;
+    return (game.bigBlind ?? 0) + (me.missedSmallBlind ? game.smallBlind ?? 0 : 0);
+  });
+
+  /** Post now (true) or go back to waiting for the big blind (false). */
+  setPostBlindNow(post: boolean): void {
+    const tableId = this.currentTableId;
+    const me = this.humanPlayer();
+    if (!tableId || !me) return;
+    this.tableService.postBlind(tableId, me.id, post)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: view => this.applyOwnView(view),
+        error: err => this.reportFailure(err, 'Could not change how you come into the game.'),
+      });
   }
 
   private handleGameEnd(): void {
@@ -2306,9 +2579,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
       ({ card: (shown & (1 << i)) !== 0 ? hand[next++] ?? null : null }));
   }
 
-  
-  
-  
+
+
+
 
   /**
    * Re-anchors the bar to what the server just said, or clears it when nobody is on the
@@ -2331,8 +2604,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
     if (remainingSeconds === null || !totalSeconds || totalSeconds <= 0) {
       this._turnProgress.set(null);
+      this._turnTotal.set(null);
       return;
     }
+    this._turnTotal.set(totalSeconds);
 
     const totalMs = totalSeconds * 1000;
     const remainingMs = Math.max(0, remainingSeconds * 1000);
@@ -2365,9 +2640,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
     this._nextHandIn.set(null);
   }
 
-  
-  
-  
+
+
+
 
   clearError(): void {
     this.store.clearError();
@@ -2380,15 +2655,15 @@ export class GameTableComponent implements OnInit, OnDestroy {
     }
   }
 
-  
-  
-  
+
+
+
 
   isCurrentPlayer(player: Player): boolean {
     return this.store.isPlayerTurn(player.id);
   }
 
-  
+
   isPlayerTurn(player: Player): boolean {
     return this.isCurrentPlayer(player);
   }
@@ -2397,7 +2672,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
   isDealer(player: Player): boolean {
     const game = this.game();
     const index = game?.dealerPosition;
-    if (!game?.players || index === undefined || index < 0) return false;
+    if (!game?.players || game.deadButton || index === undefined || index < 0) return false;
     return game.players[index]?.id === player.id;
   }
 
@@ -2481,9 +2756,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
     return `${card.suit}-${card.value}`;
   }
 
-  
-  
-  
+
+
+
 
   private getDefaultViewModel(): GameViewModel {
     return {

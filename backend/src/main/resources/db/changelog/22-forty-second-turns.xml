@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        A seat has forty seconds to act: ten, then thirty more drawn in red. A table keeps the
+        clock it was made with, so the tables made under the old thirty-second default are
+        brought up to forty with the new ones; a table given any other length keeps it.
+    -->
+    <changeSet id="22-forty-second-turns" author="truholdem">
+        <comment>Forty seconds to act, at the tables already made as well as new ones</comment>
+        <update tableName="poker_games">
+            <column name="turn_seconds" valueNumeric="40"/>
+            <where>turn_seconds = 30</where>
+        </update>
+        <addDefaultValue tableName="poker_games" columnName="turn_seconds" defaultValueNumeric="40"/>
+    </changeSet>
+
+</databaseChangeLog>

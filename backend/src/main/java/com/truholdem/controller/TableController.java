@@ -106,7 +106,8 @@ public class TableController {
                 request.getName(),
                 request.getMaxSeats(),
                 request.getSmallBlind(),
-                request.getBigBlind());
+                request.getBigBlind(),
+                authorizationService.getCurrentUserId().orElse(null));
         return ResponseEntity.status(HttpStatus.CREATED).body(summaries(List.of(table)).get(0));
     }
 
@@ -162,8 +163,11 @@ public class TableController {
     public record SitOutRequest(boolean away) {
     }
 
-    /** Which hole cards to show: bit 0 the first card, bit 1 the second. */
-    public record ShowCardsRequest(int cards) {
+    /**
+     * Which hole cards to show: bit 0 the first card, bit 1 the second. With `shown` false
+     * they are hidden again; left out, they are shown.
+     */
+    public record ShowCardsRequest(int cards, Boolean shown) {
     }
 
     @PostMapping("/{tableId}/refill/{playerId}")
@@ -199,21 +203,55 @@ public class TableController {
 
     @PostMapping("/{tableId}/show/{playerId}")
     @Operation(summary = "Show hole cards",
-            description = "After the hand is over, shows one or both hole cards to the table.")
+            description = "Shows one or both hole cards to the whole table, or hides them again, at any "
+                    + "time the player holds cards: during the hand or after it. A showdown shows the "
+                    + "whole hand regardless.")
     public ResponseEntity<GameViewDto> showCards(@PathVariable UUID tableId, @PathVariable UUID playerId,
                                                  @RequestBody ShowCardsRequest request) {
         authorizationService.validatePlayerAction(tableId, playerId);
-        return ResponseEntity.ok(viewFor(pokerGameService.showCards(tableId, playerId, request.cards())));
+        return ResponseEntity.ok(viewFor(pokerGameService.showCards(
+                tableId, playerId, request.cards(), !Boolean.FALSE.equals(request.shown()))));
+    }
+
+    /** True to post a big blind and be dealt in now; false to wait for the big blind. */
+    public record PostBlindRequest(boolean post) {
+    }
+
+    @PostMapping("/{tableId}/post-blind/{playerId}")
+    @Operation(summary = "Post now, or wait for the big blind",
+            description = "A player who has just sat down, or come back owing blinds, is dealt in when the "
+                    + "big blind reaches them. Posting now deals them into the next hand wherever they sit, "
+                    + "for a big blind (live) and any small blind they missed (dead).")
+    public ResponseEntity<GameViewDto> postBlind(@PathVariable UUID tableId, @PathVariable UUID playerId,
+                                                 @RequestBody PostBlindRequest request) {
+        authorizationService.validatePlayerAction(tableId, playerId);
+        return ResponseEntity.ok(viewFor(pokerGameService.postBlindNow(tableId, playerId, request.post())));
+    }
+
+    /** Whether to straddle: true straddles, false declines. */
+    public record StraddleRequest(boolean straddle) {
+    }
+
+    @PostMapping("/{tableId}/straddle/{playerId}")
+    @Operation(summary = "Straddle, or decline to",
+            description = "Answers the straddle on offer to this seat: a blind raise to twice the bet, before "
+                    + "the betting starts. The seat after a straddler may straddle again; declining ends the "
+                    + "straddles. Each seat has five seconds to decide, and running out of time declines.")
+    public ResponseEntity<GameViewDto> straddle(@PathVariable UUID tableId, @PathVariable UUID playerId,
+                                                @RequestBody StraddleRequest request) {
+        authorizationService.validatePlayerAction(tableId, playerId);
+        return ResponseEntity.ok(viewFor(pokerGameService.decideStraddle(tableId, playerId, request.straddle())));
     }
 
     @DeleteMapping("/{tableId}")
     @Operation(summary = "Remove a table",
-            description = "Deletes the table and its seats. Anyone signed in may do this for now; "
-                    + "it is a way to clear abandoned tables out of the room, and will be narrowed "
-                    + "to the table's owner later.")
+            description = "Deletes the table and its seats. Only the account that created the table, or an "
+                    + "administrator, may do this; never while a hand is being played; and never one of the "
+                    + "lobby's own tables.")
     public ResponseEntity<Void> deleteTable(@PathVariable UUID tableId) {
         String username = authorizationService.getCurrentUsername()
                 .orElseThrow(() -> new AccessDeniedException("You must be signed in to remove a table"));
+        authorizationService.validateTableRemoval(tableId);
 
         pokerGameService.deleteTable(tableId);
         logger.info("{} removed table {}", username, tableId);

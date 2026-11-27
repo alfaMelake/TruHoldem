@@ -54,6 +54,7 @@ class TournamentHarness {
     final PokerGameService poker;
     final TournamentDirectorService director;
     final TournamentService service;
+    final TournamentEvents tournamentEvents;
 
     TournamentHarness() {
         this(30);
@@ -62,6 +63,7 @@ class TournamentHarness {
     @SuppressWarnings("unchecked")
     TournamentHarness(int rebuyWindowSeconds) {
         lenient().when(tournamentRepository.findById(any())).thenAnswer(i -> Optional.ofNullable(tournaments.get(i.getArgument(0))));
+        lenient().when(tournamentRepository.findByIdForUpdate(any())).thenAnswer(i -> Optional.ofNullable(tournaments.get(i.getArgument(0))));
         lenient().when(tournamentRepository.save(any())).thenAnswer(i -> store(i.getArgument(0)));
         lenient().when(tournamentRepository.saveAndFlush(any())).thenAnswer(i -> store(i.getArgument(0)));
         lenient().when(tournamentRepository.findIdsInProgress()).thenAnswer(i -> tournaments.values().stream()
@@ -113,8 +115,9 @@ class TournamentHarness {
 
         TournamentLocks locks = new TournamentLocks();
         NoOpTransactions tx = new NoOpTransactions();
-        director = new TournamentDirectorService(tournamentRepository, tableRepository, gameRepository, poker, recording, locks, tx,
-                0, rebuyWindowSeconds);
+        tournamentEvents = new TournamentEvents(recording, mock(com.truholdem.repository.TournamentEventRecordRepository.class));
+        director = new TournamentDirectorService(tournamentRepository, tableRepository, gameRepository, poker, tournamentEvents,
+                locks, tx, 0, rebuyWindowSeconds, 15);
         TournamentRegistrationRepository registrationRepository = mock(TournamentRegistrationRepository.class);
         lenient().when(registrationRepository.save(any())).thenAnswer(i -> {
             TournamentRegistration reg = i.getArgument(0);
@@ -124,7 +127,7 @@ class TournamentHarness {
             return reg;
         });
         service = new TournamentService(tournamentRepository, registrationRepository,
-                mock(TournamentTableRepository.class), recording, director, locks, tx);
+                mock(TournamentTableRepository.class), tournamentEvents, director, locks, tx);
     }
 
     // ------------------------------------------------------------------ setup --

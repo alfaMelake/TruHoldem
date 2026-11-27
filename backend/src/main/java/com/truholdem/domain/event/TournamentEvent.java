@@ -14,11 +14,15 @@ public abstract sealed class TournamentEvent permits
         TournamentTableCreated,
         TournamentTablesRebalanced,
         TournamentCompleted,
-        TournamentNotice {
+        TournamentNotice,
+        TournamentUserNotice {
 
     private final UUID eventId;
     private final Instant occurredAt;
     private final UUID tournamentId;
+
+    /** The event's number within its tournament, assigned when it is published (0 for a private notice). */
+    private long sequence;
 
     protected TournamentEvent(UUID tournamentId) {
         this.eventId = UUID.randomUUID();
@@ -36,6 +40,14 @@ public abstract sealed class TournamentEvent permits
 
     public UUID getTournamentId() {
         return tournamentId;
+    }
+
+    public long getSequence() {
+        return sequence;
+    }
+
+    public void setSequence(long sequence) {
+        this.sequence = sequence;
     }
 
     public String getEventType() {

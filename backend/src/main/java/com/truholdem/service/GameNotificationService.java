@@ -11,7 +11,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -48,37 +52,69 @@ public class GameNotificationService {
     }
 
     /**
+     * Runs a send once the change it reports is committed, or at once outside a transaction.
+     *
+     * <p>Every change to a table is made in a transaction that can still fail when it commits
+     * -- most often because another request changed the same table at the same moment. A
+     * message sent before then can describe a state that never came to be: an action shown
+     * to every player and then rolled back. Held until the commit, a message only ever
+     * reports what actually happened, and one whose transaction rolls back is never sent.
+     * Messages registered in one transaction go out in the order they were made.
+     */
+    private void afterCommit(Runnable send) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    send.run();
+                }
+            });
+        } else {
+            send.run();
+        }
+    }
+
+    /**
      * Sends a message to the table's shared feed, numbered in its sequence so a client
-     * can tell when one has gone missing.
+     * can tell when one has gone missing. The number is taken as it is sent, so a message
+     * that is never sent leaves no gap.
      */
     private void publish(Game game, WebSocketGameUpdateMessage message) {
-        TableSequencer.Stamp stamp = sequencer.next(game.getId());
-        messagingTemplate.convertAndSend(
-                (String) ("/topic/game/" + game.getId()),
-                message.numbered(stamp.sequence(), stamp.epoch()));
+        UUID tableId = game.getId();
+        afterCommit(() -> {
+            TableSequencer.Stamp stamp = sequencer.next(tableId);
+            messagingTemplate.convertAndSend(
+                    (String) ("/topic/game/" + tableId),
+                    message.numbered(stamp.sequence(), stamp.epoch()));
+        });
     }
 
     /**
      * Sends every seated player the table as they alone are allowed to see it.
      *
      * <p>A seat's display name is its owner's account username, which is also the STOMP
-     * principal, so it addresses the user destination directly.
+     * principal, so it addresses the user destination directly. The views are built now,
+     * from the table as this change left it, and sent once the change is committed.
      */
     private void sendPrivateViews(Game game, GameUpdateType type, String message) {
+        UUID tableId = game.getId();
+        List<Map.Entry<String, WebSocketGameUpdateMessage>> views = new ArrayList<>();
         for (Player seat : game.getPlayers()) {
             if (seat.getUserId() == null) {
                 continue;
             }
-            messagingTemplate.convertAndSendToUser(
-                    seat.getName(),
-                    "/queue/game/" + game.getId(),
-                    new WebSocketGameUpdateMessage(
-                            type,
-                            GameViewDto.forViewer(game, seat.getUserId()),
-                            null,
-                            message));
+            views.add(Map.entry(seat.getName(), new WebSocketGameUpdateMessage(
+                    type,
+                    GameViewDto.forViewer(game, seat.getUserId()),
+                    null,
+                    message)));
         }
-        logger.debug("Sent private views for game {} to {} seats", game.getId(), game.getPlayers().size());
+        afterCommit(() -> {
+            for (Map.Entry<String, WebSocketGameUpdateMessage> view : views) {
+                messagingTemplate.convertAndSendToUser(view.getKey(), "/queue/game/" + tableId, view.getValue());
+            }
+            logger.debug("Sent private views for game {} to {} seats", tableId, views.size());
+        });
     }
 
     public void broadcastGameUpdate(Game game) {
@@ -119,7 +155,8 @@ public class GameNotificationService {
         );
 
         publish(game, message);
-        sequencer.forget(game.getId());
+        UUID tableId = game.getId();
+        afterCommit(() -> sequencer.forget(tableId));
         logger.debug("Broadcast table closed to {}", destination);
     }
 

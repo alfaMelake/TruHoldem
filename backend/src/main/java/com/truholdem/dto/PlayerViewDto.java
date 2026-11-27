@@ -48,5 +48,22 @@ public record PlayerViewDto(
         /** Chips added during a hand, joining the stack when it ends. */
         int pendingTopUp,
         /** The owner's picture, or null. */
-        String avatarUrl) {
+        String avatarUrl,
+        /**
+         * Whether this seat may bet or raise now, rather than only call or fold: decided by the
+         * server ({@code Game.mayRaise}), so a seat that has already acted and faces only a
+         * short all-in is never offered a raise.
+         */
+        boolean canRaise,
+        /** Cash tables: not dealt in until the big blind reaches this seat, or it posts. */
+        boolean waitingForBigBlind,
+        /** The waiting seat has chosen to post and be dealt into the next hand. */
+        boolean postBlindNow,
+        /** Blinds this seat missed while sitting out: owed (dead small, live big) to post now. */
+        boolean missedSmallBlind,
+        boolean missedBigBlind,
+        /** Tournament seats: seconds of time bank left. */
+        int timeBankSeconds,
+        /** The seat on the clock is drawing on its time bank. */
+        boolean usingTimeBank) {
 }

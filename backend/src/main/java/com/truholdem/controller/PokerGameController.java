@@ -128,7 +128,9 @@ public class PokerGameController {
                     gameId,
                     playerId,
                     request.getAction(),
-                    request.getAmount());
+                    request.getAmount(),
+                    request.getActionId(),
+                    request.getExpectedSequence());
             // Returning the entity here would hand the caller every player's hole cards
             // and the undealt deck, which is exactly what the view exists to prevent.
             return ResponseEntity.ok(viewFor(updated));

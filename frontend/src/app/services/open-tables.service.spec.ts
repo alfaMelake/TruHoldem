@@ -16,6 +16,7 @@ describe('OpenTablesService', () => {
     heroTurn: false,
     turnEndsAt: null,
     turnSeconds: null,
+    straddle: false,
     folded: false,
     unreadChat: 0,
     ...overrides,

@@ -31,6 +31,13 @@ export interface PlayerActionRecord {
   timestamp: number;
 }
 
+/** A fresh id for one action, so a resent copy of it is recognised as the same action. */
+function newActionId(): string {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 export type PlayerActionType = 'FOLD' | 'CHECK' | 'CALL' | 'BET' | 'RAISE' | 'ALL_IN';
 
 
@@ -333,6 +340,9 @@ export class GameStore extends ComponentStore<GameStoreState> {
     this.currentBet$,
     (game, currentBet) => {
       if (!game) return environment.defaultBigBlind * 2;
+      // The server's own figure: it knows the last full raise, and that an all-in for less
+      // than the big blind still leaves the next raise a full big blind on top of it.
+      if (game.minRaiseTo !== undefined && game.minRaiseTo !== null) return game.minRaiseTo;
       const minRaise = game.minRaiseAmount ?? game.bigBlind ?? environment.defaultBigBlind;
       return currentBet + minRaise;
     }
@@ -712,8 +722,8 @@ export class GameStore extends ComponentStore<GameStoreState> {
   }>(action$ =>
     action$.pipe(
       tap(() => this.setActionInProgress(true)),
-      withLatestFrom(this.players$, this.tableId$),
-      exhaustMap(([{ playerId, action, amount }, players, tableId]) => {
+      withLatestFrom(this.players$, this.tableId$, this.game$),
+      exhaustMap(([{ playerId, action, amount }, players, tableId, game]) => {
         const player = players.find(p => p.id === playerId);
         const playerName = player?.name ?? 'Unknown';
 
@@ -728,7 +738,16 @@ export class GameStore extends ComponentStore<GameStoreState> {
         if (tableId) {
           return this.http.post<Game>(
             `${environment.apiUrl}/v1/poker/game/${tableId}/player/${playerId}/action`,
-            { playerId, action, amount: amount ?? 0 },
+            {
+              playerId,
+              action,
+              amount: amount ?? 0,
+              // Applied once however often it is sent, and only to the table as it was seen:
+              // a double click or a resend is not a second action, and an action chosen
+              // against a table that has since moved on is refused rather than misapplied.
+              actionId: newActionId(),
+              expectedSequence: game?.actionSequence,
+            },
             ownErrors()
           ).pipe(
             tap(record),

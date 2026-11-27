@@ -375,7 +375,9 @@ export class SoundService {
       case 'CALL':
         this.play('call');
         break;
+      // A straddle is a blind raise, and sounds like one.
       case 'BET':
+      case 'STRADDLE':
         this.play('raise');
         break;
       case 'RAISE':

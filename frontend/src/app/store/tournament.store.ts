@@ -6,6 +6,7 @@ import { EMPTY, Observable, forkJoin, merge, timer } from 'rxjs';
 import { catchError, debounceTime, exhaustMap, filter, switchMap, takeUntil, tap } from 'rxjs/operators';
 
 import {
+  CreateTournamentRequest,
   MyTournamentStatus,
   TournamentDetail,
   TournamentMessage,
@@ -14,6 +15,7 @@ import {
   isOver,
 } from '../model/tournament';
 import { TournamentService } from '../services/tournament.service';
+import { TournamentNoticesService } from '../services/tournament-notices.service';
 import { WebSocketService } from '../services/websocket.service';
 
 /** How often an open tournament is re-read when no live event has prompted it. */
@@ -30,6 +32,10 @@ export interface TournamentStoreState {
   busy: boolean;
   error: string | null;
   lastEvent: TournamentMessage | null;
+  /** The latest notice for the signed-in player about this tournament (moved, out, a rebuy...). */
+  lastNotice: TournamentMessage | null;
+  /** The highest event number seen on the tournament's feed. */
+  lastSequence: number;
 }
 
 const initialState: TournamentStoreState = {
@@ -41,6 +47,8 @@ const initialState: TournamentStoreState = {
   busy: false,
   error: null,
   lastEvent: null,
+  lastNotice: null,
+  lastSequence: 0,
 };
 
 /**
@@ -49,11 +57,17 @@ const initialState: TournamentStoreState = {
  * The server is the only source of truth: every action is sent, and the tournament is
  * then read back rather than patched locally. Live events over the socket trigger that
  * re-read straight away; a slow poll covers a socket that is down.
+ *
+ * Replies can arrive out of order -- a poll sent before an event, answered after the read
+ * the event prompted. Each tournament reply carries its `stateVersion` (the number of the
+ * tournament's latest event), and one older than the state already held is dropped, so the
+ * page never steps back. Events carry the same numbers; one already seen prompts nothing.
  */
 @Injectable()
 export class TournamentStore extends ComponentStore<TournamentStoreState> {
   private readonly api = inject(TournamentService);
   private readonly ws = inject(WebSocketService);
+  private readonly notices = inject(TournamentNoticesService);
 
   /** The feed this store asked the socket for, so it only ever stops its own. */
   private followed: string | 'lobby' | null = null;
@@ -72,6 +86,7 @@ export class TournamentStore extends ComponentStore<TournamentStoreState> {
   readonly busy$ = this.select(s => s.busy);
   readonly error$ = this.select(s => s.error);
   readonly lastEvent$ = this.select(s => s.lastEvent);
+  readonly lastNotice$ = this.select(s => s.lastNotice);
 
   readonly openTournaments$ = this.select(this.tournaments$, list =>
     list.filter(t => t.status === 'REGISTERING' || t.lateRegistrationOpen));
@@ -87,13 +102,20 @@ export class TournamentStore extends ComponentStore<TournamentStoreState> {
   readonly setError = this.updater((state, error: string | null) => ({ ...state, error, busy: false }));
   readonly clearError = this.updater(state => ({ ...state, error: null }));
 
-  private readonly setLoaded = this.updater((state, loaded: { detail: TournamentDetail; me: MyTournamentStatus }) => ({
-    ...state,
-    detail: loaded.detail,
-    me: loaded.me,
-    receivedAt: Date.now(),
-    isLoading: false,
-  }));
+  /** Takes a reply, unless the state already held is newer than it. */
+  private readonly setLoaded = this.updater((state, loaded: { detail: TournamentDetail; me: MyTournamentStatus }) => {
+    const held = state.detail;
+    if (held && held.id === loaded.detail.id && (loaded.detail.stateVersion ?? 0) < (held.stateVersion ?? 0)) {
+      return { ...state, isLoading: false };
+    }
+    return {
+      ...state,
+      detail: loaded.detail,
+      me: loaded.me,
+      receivedAt: Date.now(),
+      isLoading: false,
+    };
+  });
 
   // ------------------------------------------------------------------ the list --
 
@@ -136,19 +158,28 @@ export class TournamentStore extends ComponentStore<TournamentStoreState> {
   ));
 
   /**
-   * Follows a tournament live until the page goes away: every event on its feed prompts
-   * a fresh read, and a slow poll catches anything a dropped socket missed.
+   * Follows a tournament live until the page goes away: every new event on its feed, and
+   * every notice for the player about it, prompts a fresh read; a slow poll catches anything
+   * a dropped socket missed.
    */
   readonly follow = this.effect<string>(id$ => id$.pipe(
     tap(id => {
       this.followed = id;
+      this.patchState({ lastSequence: 0 });
       this.ws.subscribeToTournament(id);
     }),
     switchMap(id => merge(
       this.ws.tournamentUpdates$.pipe(
-        filter(message => message.tournamentId === id),
-        tap(message => this.patchState({ lastEvent: message })),
+        filter(message => message.tournamentId === id && this.isNew(message)),
+        tap(message => this.patchState({
+          lastEvent: message,
+          lastSequence: Math.max(this.get().lastSequence, message.sequence ?? 0),
+        })),
         debounceTime(250),
+      ),
+      this.notices.notices$.pipe(
+        filter(notice => notice.tournamentId === id),
+        tap(notice => this.patchState({ lastNotice: notice })),
       ),
       timer(POLL_MS, POLL_MS),
     ).pipe(
@@ -169,14 +200,24 @@ export class TournamentStore extends ComponentStore<TournamentStoreState> {
 
   register(id: string): void { this.act(id, this.api.register(id)); }
   unregister(id: string): void { this.act(id, this.api.unregister(id)); }
+  reenter(id: string): void { this.act(id, this.api.reenter(id)); }
+  joinWaitlist(id: string): void { this.act(id, this.api.joinWaitlist(id)); }
+  leaveWaitlist(id: string): void { this.act(id, this.api.leaveWaitlist(id)); }
   start(id: string): void { this.act(id, this.api.start(id)); }
   pause(id: string): void { this.act(id, this.api.pause(id)); }
   resume(id: string): void { this.act(id, this.api.resume(id)); }
-  cancel(id: string): void { this.act(id, this.api.cancel(id)); }
+  cancel(id: string, reason?: string | null): void { this.act(id, this.api.cancel(id, reason)); }
+  update(id: string, request: CreateTournamentRequest): void { this.act(id, this.api.update(id, request)); }
   rebuy(id: string): void { this.act(id, this.api.rebuy(id)); }
   addOn(id: string): void { this.act(id, this.api.addOn(id)); }
 
   // ------------------------------------------------------------------ helpers --
+
+  /** An event not seen before: unnumbered, or numbered past the highest seen. */
+  private isNew(message: TournamentMessage): boolean {
+    const sequence = message.sequence ?? 0;
+    return sequence <= 0 || sequence > this.get().lastSequence;
+  }
 
   private read(id: string): Observable<{ detail: TournamentDetail; me: MyTournamentStatus }> {
     return forkJoin({ detail: this.api.get(id), me: this.api.me(id) });

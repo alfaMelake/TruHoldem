@@ -1,6 +1,7 @@
 package com.truholdem.config;
 
 import com.truholdem.security.JwtAuthenticationFilter;
+import com.truholdem.security.RestAccessDeniedHandler;
 import com.truholdem.security.RestAuthenticationEntryPoint;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -41,6 +42,7 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
+    private final RestAccessDeniedHandler accessDeniedHandler;
     private final AppProperties appProperties;
 
     /**
@@ -53,9 +55,11 @@ public class SecurityConfig {
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                          RestAuthenticationEntryPoint authenticationEntryPoint,
+                         RestAccessDeniedHandler accessDeniedHandler,
                          AppProperties appProperties) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.authenticationEntryPoint = authenticationEntryPoint;
+        this.accessDeniedHandler = accessDeniedHandler;
         this.appProperties = appProperties;
     }
 
@@ -72,7 +76,9 @@ public class SecurityConfig {
             )
             // Nobody signed in is 401, so a page knows to renew its sign-in; 403 is for
             // somebody who is signed in and may not.
-            .exceptionHandling(handling -> handling.authenticationEntryPoint(authenticationEntryPoint))
+            .exceptionHandling(handling -> handling
+                .authenticationEntryPoint(authenticationEntryPoint)
+                .accessDeniedHandler(accessDeniedHandler))
             .authorizeHttpRequests(authz -> authz
                 // Allow preflight OPTIONS requests
                 .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
@@ -105,6 +111,8 @@ public class SecurityConfig {
 
                 // Game endpoints that require auth for user-specific features
                 .requestMatchers("/game/**").authenticated()
+                // Administration: the ADMIN role, checked again on every admin endpoint.
+                .requestMatchers("/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers("/v1/**").authenticated()
                 .requestMatchers("/v2/**").authenticated()
                 .requestMatchers("/users/**").authenticated()

@@ -597,8 +597,9 @@
 }
 
 // ----------------------------------------------------------- turn ring --
-// Drawn just outside the tab's edge: the bright part drains round the tab as the
-// player's time runs down, reddening for the last quarter.
+// Drawn just outside the tab's edge, in the nameplate clock's two stages and colours: the
+// purple part drains round the tab over the first ten seconds, then a red ring starts
+// full and drains round it over the last thirty.
 .mt-ring {
   position: absolute;
   inset: -2px;
@@ -621,39 +622,39 @@
   stroke: rgb(255 255 255 / 10%);
 }
 
+// Each stage is hidden outside its own time: the purple one once it has run out (it fills
+// backwards only), the red one until it starts (it fills forwards only).
 .mt-ring-time {
+  visibility: hidden;
   stroke: var(--turn, #8a2be2);
   stroke-dasharray: 100 100;
   stroke-dashoffset: 0;
   stroke-linecap: round;
   animation-name: mt-ring-drain;
   animation-timing-function: linear;
-  animation-fill-mode: both;
+  animation-fill-mode: backwards;
+
+  &.is-final {
+    stroke: var(--danger, #e5484d);
+    animation-fill-mode: forwards;
+  }
 }
 
 @keyframes mt-ring-drain {
-  0% {
-    stroke: #a855f7;
+  from {
+    visibility: visible;
     stroke-dashoffset: 0;
   }
 
-  74% {
-    stroke: #a855f7;
-  }
-
-  75% {
-    stroke: var(--danger, #e5484d);
-  }
-
-  100% {
-    stroke: var(--danger, #e5484d);
+  to {
+    visibility: visible;
     stroke-dashoffset: 100;
   }
 }
 
 // On the clock: the tab lifts a touch too, so a waiting decision is found at a glance.
 .mt-tab.is-turn {
-  box-shadow: 0 0 6px rgb(168 85 247 / 45%);
+  box-shadow: 0 0 6px rgb(138 43 226 / 45%);
 }
 
 // --------------------------------------------------------------- folded --

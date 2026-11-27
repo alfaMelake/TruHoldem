@@ -55,12 +55,17 @@
 					<ng-template #tabLabel><span class="mt-tab-label">{{ labelOf(table) }}</span></ng-template>
 
 					<!-- On the clock here: a ring round the tab that drains with the server's turn
-					     clock, started from the time the server says is left. -->
+					     clock, started from the time the server says is left. Two stages, as on
+					     the nameplate: purple drains end to end, then red starts full and drains
+					     end to end; each shows only while its own stage runs. -->
 					<svg class="mt-ring" *ngFor="let ring of ringsOf(table); trackBy: trackByRing" aria-hidden="true"
 						data-cy="tab-turn-ring">
 						<rect class="mt-ring-track" x="0" y="0" width="100%" height="100%" rx="18" ry="18" pathLength="100" />
-						<rect class="mt-ring-time" x="0" y="0" width="100%" height="100%" rx="18" ry="18" pathLength="100"
-							[style.animation-duration.ms]="ring.total" [style.animation-delay.ms]="ring.delay" />
+						<rect class="mt-ring-time" *ngIf="ring.first > 0" x="0" y="0" width="100%" height="100%" rx="18" ry="18"
+							pathLength="100" [style.animation-duration.ms]="ring.first" [style.animation-delay.ms]="ring.delay" />
+						<rect class="mt-ring-time is-final" *ngIf="ring.last > 0" x="0" y="0" width="100%" height="100%" rx="18" ry="18"
+							pathLength="100" [style.animation-duration.ms]="ring.last"
+							[style.animation-delay.ms]="ring.delay + ring.first" />
 					</svg>
 
 					<span class="mt-unread" *ngIf="(stateOf(table)?.unreadChat ?? 0) > 0" aria-hidden="true"></span>

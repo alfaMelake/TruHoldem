@@ -1,17 +1,31 @@
 package com.truholdem.model;
 
+import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedList;
 import java.util.List;
 
+/**
+ * A 52-card deck, shuffled.
+ *
+ * <p>Shuffled with {@link Collections#shuffle(List, java.util.Random)} -- a Fisher-Yates
+ * shuffle, which is unbiased given an unbiased source -- driven by {@link SecureRandom}, a
+ * cryptographically secure generator. The default {@code java.util.Random} it replaces had
+ * 48 bits of state shared by every table: it could only ever produce a vanishing fraction of
+ * the 52! possible decks, and its state could in principle be worked out from cards seen.
+ * No client input reaches the shuffle.
+ */
 public class Deck {
-    private final List<Card> cards = new LinkedList<>();
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final List<Card> cards = new ArrayList<>(52);
 
     public Deck() {
         resetDeck();
     }
 
-    // A pakli újrainicializálása és keverése
+    /** All 52 cards, freshly shuffled. */
     public void resetDeck() {
         cards.clear();
         for (Suit suit : Suit.values()) {
@@ -19,30 +33,28 @@ public class Deck {
                 cards.add(new Card(suit, value));
             }
         }
-        shuffle(); // Keverés reset után
+        shuffle();
     }
 
-    // Egy kártya húzása a pakliból
+    /**
+     * The top card. A Hold'em hand uses at most 28 of the 52 cards, so the deck never runs
+     * out; if it did, refusing is right -- starting a new deck mid-hand would deal cards that
+     * are already out.
+     */
     public Card drawCard() {
         if (cards.isEmpty()) {
-            resetDeck(); // Új pakli inicializálása és keverése, ha az aktuális pakli üres
+            throw new IllegalStateException("The deck is empty");
         }
         return cards.remove(0);
     }
 
-    // A pakliban maradt kártyák számának lekérdezése
     public int cardsLeft() {
         return cards.size();
     }
 
-    // A pakli tartalmának kiíratása (fejlesztési célokra)
-    public void printDeck() {
-        cards.forEach(card -> System.out.println(card.toString()));
-    }
-
-    // A pakli keverése anélkül, hogy újrainicializálnánk
+    /** Shuffles the cards still in the deck. */
     public void shuffle() {
-        Collections.shuffle(cards);
+        Collections.shuffle(cards, RANDOM);
     }
 
     public List<Card> getCards() {

@@ -4,8 +4,10 @@ import { DecimalPipe } from '@angular/common';
 import { TournamentStanding, ordinal } from '../../model/tournament';
 
 /**
- * The standings: players still in by chip count, then everybody out by where they
- * finished and what they won. The server sends them already in that order.
+ * The standings: entries still in by chip count, then every entry out by where it
+ * finished and what it won. The server sends them already in that order. A player who
+ * re-entered has a row per entry, numbered. An entry out before the field is final has
+ * no place yet: places are settled once late registration closes.
  */
 @Component({
   selector: 'app-tournament-leaderboard',
@@ -22,7 +24,7 @@ import { TournamentStanding, ordinal } from '../../model/tournament';
       </header>
 
       <div class="player-list" role="list">
-        @for (player of displayed(); track player.playerId) {
+        @for (player of displayed(); track player.entryId) {
           <div
             class="player-row"
             role="listitem"
@@ -32,10 +34,11 @@ import { TournamentStanding, ordinal } from '../../model/tournament';
             [attr.data-cy]="'leaderboard-player-' + player.rank"
           >
             <span class="rank numeric">
-              @if (isOut(player)) { {{ ordinal(player.finishPosition) }} } @else { {{ player.rank }} }
+              @if (isOut(player)) { {{ player.finishPosition ? ordinal(player.finishPosition) : '—' }} } @else { {{ player.rank }} }
             </span>
             <span class="player-name">
               {{ player.playerName }}
+              @if (player.entryNumber > 1) { <span class="entry-no" title="Entry number">#{{ player.entryNumber }}</span> }
               @if (player.playerId === myPlayerId()) { <span class="you-badge">You</span> }
             </span>
             @if (!compact() && player.tableNumber) {
@@ -44,6 +47,8 @@ import { TournamentStanding, ordinal } from '../../model/tournament';
             <span class="player-chips numeric">
               @if (player.status === 'AWAITING_REBUY') {
                 <span class="muted">rebuying…</span>
+              } @else if (player.status === 'DISQUALIFIED') {
+                <span class="muted" title="Disqualified">DQ</span>
               } @else if (isOut(player)) {
                 @if ((player.prizeWon ?? 0) > 0) {
                   <span class="prize">+{{ player.prizeWon | number }}</span>
@@ -54,9 +59,6 @@ import { TournamentStanding, ordinal } from '../../model/tournament';
                 {{ player.chips | number }}
               }
             </span>
-            @if (!compact() && player.bountiesCollected > 0) {
-              <span class="bounties" title="Knockouts">✕{{ player.bountiesCollected }}</span>
-            }
           </div>
         } @empty {
           <p class="empty">No players yet.</p>
@@ -79,7 +81,7 @@ import { TournamentStanding, ordinal } from '../../model/tournament';
 
     .player-row {
       display: grid;
-      grid-template-columns: 2.75rem 1fr auto auto auto;
+      grid-template-columns: 2.75rem 1fr auto auto;
       align-items: center;
       gap: var(--space-2);
       padding: var(--space-2) var(--space-3);
@@ -106,7 +108,7 @@ import { TournamentStanding, ordinal } from '../../model/tournament';
     .player-chips { color: var(--text-primary); text-align: right; }
     .prize { color: var(--success); font-weight: var(--weight-semibold); }
     .muted { color: var(--text-muted); }
-    .bounties { color: var(--warning); font-size: var(--text-xs); }
+    .entry-no { margin-left: var(--space-1); color: var(--text-muted); font-size: var(--text-2xs); }
     .empty, .more { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
   `]
 })
@@ -129,6 +131,6 @@ export class TournamentLeaderboardComponent {
   readonly ordinal = ordinal;
 
   isOut(player: TournamentStanding): boolean {
-    return player.status === 'ELIMINATED' || player.status === 'FINISHED' || player.status === 'WITHDRAWN';
+    return player.status === 'ELIMINATED' || player.status === 'FINISHED' || player.status === 'DISQUALIFIED';
   }
 }

@@ -1,9 +1,7 @@
 package com.truholdem.service;
 
 import com.truholdem.domain.event.TournamentCompleted;
-import com.truholdem.domain.event.TournamentEvent;
 import com.truholdem.domain.event.TournamentLevelAdvanced;
-import com.truholdem.domain.event.TournamentNotice;
 import com.truholdem.domain.event.TournamentPlayerEliminated;
 import com.truholdem.domain.event.TournamentStarted;
 import com.truholdem.domain.event.TournamentTableCreated;
@@ -15,8 +13,10 @@ import com.truholdem.model.RegistrationStatus;
 import com.truholdem.model.TableStatus;
 import com.truholdem.model.Tournament;
 import com.truholdem.model.TournamentRegistration;
+import com.truholdem.model.TournamentStandings;
+import com.truholdem.model.TournamentStatus;
 import com.truholdem.model.TournamentTable;
-import com.truholdem.model.TournamentType;
+import com.truholdem.model.TournamentWaitlistEntry;
 import com.truholdem.repository.GameRepository;
 import com.truholdem.repository.TournamentRepository;
 import com.truholdem.repository.TournamentTableRepository;
@@ -24,18 +24,19 @@ import com.truholdem.repository.TournamentTableRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,69 +52,75 @@ import java.util.stream.Collectors;
  * <p>Every second it looks at each tournament in play and does what a floor would do:
  *
  * <ul>
- *   <li><b>The clock.</b> Moves to the next level when time is up, and takes the breaks.
- *       A new level is applied to each table from its next hand (TDA rule 23).</li>
- *   <li><b>Settling hands.</b> When a table's hand is over it copies the stacks into the
- *       standings and deals with anyone who busted: offered a rebuy while that is still
- *       possible, otherwise eliminated. Players who bust in the same hand are ranked by
- *       the stack they started it with, and tie -- sharing the prizes for the places they
- *       cover -- when those were equal, or when they busted on the same hand-for-hand
- *       hand at different tables (TDA RP-8).</li>
- *   <li><b>Tables.</b> Breaks a table as soon as the others can absorb its players, and
- *       keeps the rest within one player of each other by moving the player who would be
- *       big blind next into the worst seat at the short table (TDA rule 11).</li>
+ *   <li><b>The clock.</b> Moves through levels and breaks on their exact boundaries. A new
+ *       level is applied to each table from its next hand. Time the server was down is
+ *       given back (see {@link Tournament#advanceClock}).</li>
+ *   <li><b>Settling hands.</b> When a table's hand is over it copies the stacks (and time
+ *       banks) into the entries and records, for anyone who busted, how they went out: the
+ *       hand's end time, their stack at its start, the table and hand, and the hand-for-hand
+ *       round. A busted player is offered a rebuy while that is still possible.</li>
+ *   <li><b>Places and prizes.</b> Once no entries, re-entries, rebuys or add-ons can come,
+ *       the field is final: the entry count, prize pool and payouts are frozen and every
+ *       entry out is placed from its record (see {@link TournamentStandings}) -- never by the
+ *       order tables are processed in. Entries out after that are placed at once.</li>
+ *   <li><b>Tables.</b> Breaks a table as soon as the others can take its players and keeps
+ *       the rest within one player of each other, moving the player who would be big blind
+ *       next into the worst seat at the short table. When the field fits one table, every
+ *       table finishes its hand and the final table is formed by a fresh seat draw.</li>
  *   <li><b>Hand for hand.</b> One off the money in a multi-table tournament, every table
  *       plays a single hand and waits for the others before the next is dealt.</li>
- *   <li><b>Dealing.</b> Deals each table its next hand after a short pause.</li>
+ *   <li><b>Dealing.</b> Deals each table its next hand a set time after its last one ended.</li>
  * </ul>
  *
- * <p>Players are only ever moved, and stacks only ever changed, at tables that are between
- * hands: a hand in progress keeps positions in its seat list, and nothing may shift them.
- * Absent players are never removed -- in a tournament your chips stay in play, and are
- * blinded away, until you come back or bust (TDA rule 30).
+ * <p>Each tournament is processed in its own transaction holding its row lock in the
+ * database, so a failure at one tournament cannot stop the others, and two server instances
+ * never process the same tournament at once: the second waits, then finds the work done.
+ * Nothing the director needs between rounds is kept in memory.
  *
- * <p>Each tournament is processed under its {@link TournamentLocks lock} and in its own
- * transaction, so a failure at one tournament cannot stop the others.
+ * <p>Players are only ever moved, and stacks only ever changed, at tables that are between
+ * hands. Absent players are never removed -- in a tournament your chips stay in play, and are
+ * blinded away, until you come back or bust.
  */
 @Service
 public class TournamentDirectorService {
 
     private static final Logger log = LoggerFactory.getLogger(TournamentDirectorService.class);
+    private static final SecureRandom SEAT_DRAW = new SecureRandom();
 
     private final TournamentRepository tournamentRepository;
     private final TournamentTableRepository tableRepository;
     private final GameRepository gameRepository;
     private final PokerGameService pokerGameService;
-    private final ApplicationEventPublisher eventPublisher;
+    private final TournamentEvents events;
     private final TournamentLocks locks;
     private final TransactionTemplate transaction;
     private final int dealDelaySeconds;
     private final int rebuyWindowSeconds;
+    private final Duration clockStall;
 
-    /** When each table (by game id) became ready for its next hand. */
-    private final Map<UUID, Instant> readySince = new ConcurrentHashMap<>();
-
-    /** Tables waiting for their current hand to end so they can be broken up. */
-    private final Set<UUID> tablesToBreak = ConcurrentHashMap.newKeySet();
+    /** The last chip-count mismatch logged per tournament, so a persisting one is logged once. */
+    private final Map<UUID, Long> loggedMismatch = new ConcurrentHashMap<>();
 
     public TournamentDirectorService(TournamentRepository tournamentRepository,
-                              TournamentTableRepository tableRepository,
-                              GameRepository gameRepository,
-                              PokerGameService pokerGameService,
-                              ApplicationEventPublisher eventPublisher,
-                              TournamentLocks locks,
-                              PlatformTransactionManager transactionManager,
-                              @Value("${app.tournament.deal-delay-seconds:5}") int dealDelaySeconds,
-                              @Value("${app.tournament.rebuy-window-seconds:30}") int rebuyWindowSeconds) {
+                                     TournamentTableRepository tableRepository,
+                                     GameRepository gameRepository,
+                                     PokerGameService pokerGameService,
+                                     TournamentEvents events,
+                                     TournamentLocks locks,
+                                     PlatformTransactionManager transactionManager,
+                                     @Value("${app.tournament.deal-delay-seconds:5}") int dealDelaySeconds,
+                                     @Value("${app.tournament.rebuy-window-seconds:30}") int rebuyWindowSeconds,
+                                     @Value("${app.tournament.clock-stall-seconds:15}") int clockStallSeconds) {
         this.tournamentRepository = tournamentRepository;
         this.tableRepository = tableRepository;
         this.gameRepository = gameRepository;
         this.pokerGameService = pokerGameService;
-        this.eventPublisher = eventPublisher;
+        this.events = events;
         this.locks = locks;
         this.transaction = new TransactionTemplate(transactionManager);
         this.dealDelaySeconds = dealDelaySeconds;
         this.rebuyWindowSeconds = rebuyWindowSeconds;
+        this.clockStall = Duration.ofSeconds(Math.max(2, clockStallSeconds));
     }
 
     @Scheduled(fixedDelayString = "${app.tournament.tick-ms:1000}",
@@ -143,13 +150,13 @@ public class TournamentDirectorService {
     // =====================================================================
 
     private void process(UUID tournamentId) {
-        Tournament t = tournamentRepository.findById(tournamentId).orElse(null);
+        Tournament t = tournamentRepository.findByIdForUpdate(tournamentId).orElse(null);
         if (t == null) {
             return;
         }
         Instant now = Instant.now();
 
-        if (t.getStatus() == com.truholdem.model.TournamentStatus.REGISTERING) {
+        if (t.getStatus() == TournamentStatus.REGISTERING) {
             startIfDue(t, now);
             return;
         }
@@ -168,30 +175,38 @@ public class TournamentDirectorService {
                 .allMatch(table -> isBetweenHands(games.get(table.getId())));
         if (!t.isHandForHand() || everyTableBetweenHands) {
             for (TournamentTable table : t.getActiveTables()) {
-                settleHand(t, table, games.get(table.getId()), busts);
+                settleHand(t, table, games.get(table.getId()), busts, now);
             }
         }
         expireRebuyOffers(t, now, busts);
-        resolveBusts(t, games, busts);
+        resolveBusts(t, games, busts, now);
+
+        if (t.getPlayersRemaining() <= 2) {
+            closeLateRegistration(t, "heads-up");
+        }
+        finalizeAndPlace(t, now, false);
 
         if (t.getPlayersRemaining() <= 1) {
-            finish(t, games);
+            finish(t, now);
             return;
         }
 
+        Set<UUID> noDeal = new HashSet<>();
         seatPlayersWithoutATable(t, games);
         putPendingChipsInPlay(t, games);
-        rebalanceTables(t, games);
+        rebalanceTables(t, games, noDeal);
         updateHandForHand(t);
 
-        boolean lateRegWasOpen = t.getStatus() == com.truholdem.model.TournamentStatus.LATE_REGISTRATION;
+        boolean lateRegWasOpen = t.getStatus() == TournamentStatus.LATE_REGISTRATION;
         t.refreshPlayingStatus(t.getActiveTables().size());
-        if (lateRegWasOpen && t.getStatus() != com.truholdem.model.TournamentStatus.LATE_REGISTRATION
-                && t.getStatus().isPlayable()) {
-            notice(t, "LATE_REGISTRATION_CLOSED", Map.of("level", t.getCurrentLevel()));
+        if (lateRegWasOpen && t.getStatus() != TournamentStatus.LATE_REGISTRATION
+                && t.getStatus().isPlayable() && !t.isLateRegistrationOpen()) {
+            events.notice(t, "LATE_REGISTRATION_CLOSED", Map.of("level", t.getCurrentLevel()));
         }
+        finalizeAndPlace(t, now, false);
 
-        dealReadyTables(t, games, now);
+        checkChips(t, games);
+        dealReadyTables(t, games, now, noDeal);
         tournamentRepository.save(t);
     }
 
@@ -212,13 +227,14 @@ public class TournamentDirectorService {
 
     /**
      * Starts a tournament: opens as many tables as the field needs, seats everybody at
-     * random (TDA rule 7), and lets the clock run. Called inside the caller's transaction.
+     * random, and lets the clock run. Called inside the caller's transaction, holding the
+     * tournament's lock.
      */
     public void start(Tournament t) {
         t.start();
 
         List<TournamentRegistration> players = new ArrayList<>(t.getRegistrations());
-        Collections.shuffle(players);
+        Collections.shuffle(players, SEAT_DRAW);
 
         int seats = t.getSeatsPerTable();
         int tableCount = Math.max(1, (int) Math.ceil(players.size() / (double) seats));
@@ -237,7 +253,7 @@ public class TournamentDirectorService {
             for (int s = 0; s < seats; s++) {
                 seatNumbers.add(s);
             }
-            Collections.shuffle(seatNumbers);
+            Collections.shuffle(seatNumbers, SEAT_DRAW);
             freeSeats.add(seatNumbers);
         }
 
@@ -248,18 +264,28 @@ public class TournamentDirectorService {
             TournamentTable table = tables.get(tableIndex);
             int seat = freeSeats.get(tableIndex).remove(0);
             pokerGameService.seatTournamentPlayer(table.getGameId(), reg.getPlayerId(), reg.getPlayerName(),
-                    reg.getCurrentChips(), seat);
+                    reg.getCurrentChips(), seat, reg.getTimeBankSeconds());
             table.seatPlayer(reg.getPlayerId());
         }
+
+        List<TournamentWaitlistEntry> leftWaiting = t.clearWaitlist();
 
         Tournament saved = tournamentRepository.save(t);
         saved.refreshPlayingStatus(saved.getActiveTables().size());
 
-        publish(new TournamentStarted(saved.getId(), saved.getRegistrations().size(),
+        events.publish(saved, new TournamentStarted(saved.getId(), saved.getRegistrations().size(),
                 saved.getActiveTables().size(), saved.getPrizePool()));
         for (TournamentTable table : saved.getActiveTables()) {
-            publish(new TournamentTableCreated(saved.getId(), table.getId(), table.getTableNumber(),
+            events.publish(saved, new TournamentTableCreated(saved.getId(), table.getId(), table.getTableNumber(),
                     table.getPlayerIds(), table.isFinalTable()));
+            for (UUID playerId : table.getPlayerIds()) {
+                saved.findRegistration(playerId).ifPresent(reg -> events.notifyPlayer(saved, reg.getPlayerName(),
+                        "TOURNAMENT_STARTED", Map.of("tableNumber", table.getTableNumber(),
+                                "gameId", String.valueOf(table.getGameId()))));
+            }
+        }
+        for (TournamentWaitlistEntry waiting : leftWaiting) {
+            events.notifyPlayer(saved, waiting.getPlayerName(), "WAITLIST_CLOSED", Map.of());
         }
         log.info("Tournament {} started: {} players at {} tables",
                 saved.getId(), saved.getRegistrations().size(), tableCount);
@@ -272,11 +298,15 @@ public class TournamentDirectorService {
             closeTable(table);
         }
         tournamentRepository.save(t);
-        notice(t, "TOURNAMENT_CANCELLED", Map.of("reason", reason));
+        events.notice(t, "TOURNAMENT_CANCELLED", Map.of("reason", reason));
+        for (TournamentRegistration reg : t.getRegistrations()) {
+            events.notifyPlayer(t, reg.getPlayerName(), "TOURNAMENT_CANCELLED", Map.of("reason", reason));
+        }
         log.info("Tournament {} cancelled: {}", t.getId(), reason);
     }
 
-    private void finish(Tournament t, Map<UUID, Game> games) {
+    private void finish(Tournament t, Instant now) {
+        finalizeAndPlace(t, now, true);
         TournamentRegistration winner = t.completeWithWinner();
         for (TournamentTable table : t.getActiveTables()) {
             closeTable(table);
@@ -294,16 +324,17 @@ public class TournamentDirectorService {
                 ? Duration.between(t.getStartTime(), Instant.now())
                 : Duration.ZERO;
 
-        publish(new TournamentCompleted(t.getId(), winner.getPlayerId(), winner.getPlayerName(),
-                t.getPrizePool(), t.getRegistrations().size(), t.getCurrentLevel(), duration, top));
-        log.info("Tournament {} won by {} ({})", t.getId(), winner.getPlayerName(), winner.getPrizeWon());
+        events.publish(t, new TournamentCompleted(t.getId(), winner.getPlayerId(), winner.getPlayerName(),
+                t.getPrizePool(), t.getEntryCount(), t.getCurrentLevel(), duration, top));
+        events.notifyPlayer(t, winner.getPlayerName(), "YOUR_RESULT",
+                Map.of("position", 1, "prize", winner.getPrizeWon(), "entryNumber", winner.getEntryNumber()));
+        log.info("Tournament {} won by {} ({}); prizes awarded {} of {}", t.getId(), winner.getPlayerName(),
+                winner.getPrizeWon(), t.getPrizesAwarded(), t.getPrizePool());
     }
 
     private void closeTable(TournamentTable table) {
         table.close();
-        tablesToBreak.remove(table.getId());
         if (table.getGameId() != null) {
-            readySince.remove(table.getGameId());
             gameRepository.findById(table.getGameId())
                     .ifPresent(g -> pokerGameService.closeTournamentTable(g.getId()));
         }
@@ -314,33 +345,37 @@ public class TournamentDirectorService {
     // =====================================================================
 
     private void runClock(Tournament t, Instant now) {
-        int activeTables = t.getActiveTables().size();
-
-        if (t.isLevelOver(now)) {
-            int finished = t.getCurrentLevel();
-            if (t.isBreakAfterLevel(finished)) {
-                t.startBreak();
-                Map<String, Object> data = new HashMap<>();
-                data.put("afterLevel", finished);
-                data.put("breakEndsAt", t.getBreakEndsAt().toString());
-                data.put("secondsLeft", t.getSecondsLeftInBreak(now));
-                data.put("addOnAvailable", t.isAddOnWindowOpen());
-                notice(t, "BREAK_STARTED", data);
-            } else {
-                t.advanceLevel();
-                t.refreshPlayingStatus(activeTables);
-                publishLevel(t);
+        for (Tournament.ClockChange change : t.advanceClock(now, clockStall)) {
+            switch (change.kind()) {
+                case LEVEL_UP -> {
+                    t.refreshPlayingStatus(t.getActiveTables().size());
+                    publishLevel(t);
+                }
+                case BREAK_STARTED -> {
+                    Map<String, Object> data = new HashMap<>();
+                    data.put("afterLevel", change.level());
+                    data.put("breakEndsAt", String.valueOf(t.getBreakEndsAt()));
+                    data.put("secondsLeft", t.getSecondsLeftInBreak(now));
+                    data.put("addOnAvailable", t.isAddOnWindowOpen());
+                    events.notice(t, "BREAK_STARTED", data);
+                }
+                case BREAK_ENDED -> {
+                    t.refreshPlayingStatus(t.getActiveTables().size());
+                    events.notice(t, "BREAK_ENDED", Map.of("level", t.getCurrentLevel()));
+                    publishLevel(t);
+                }
+                case DOWNTIME_RECOVERED -> {
+                    log.warn("Tournament {}: the clock was stopped for {}s (server down?); time given back",
+                            t.getId(), change.downtime().getSeconds());
+                    events.notice(t, "CLOCK_RESUMED", Map.of("downtimeSeconds", change.downtime().getSeconds()));
+                }
             }
-        } else if (t.isBreakOver(now)) {
-            t.endBreak(activeTables);
-            notice(t, "BREAK_ENDED", Map.of("level", t.getCurrentLevel()));
-            publishLevel(t);
         }
     }
 
     private void publishLevel(Tournament t) {
         BlindLevel level = t.getCurrentBlindLevel();
-        publish(new TournamentLevelAdvanced(t.getId(), t.getCurrentLevel(), level.getSmallBlind(),
+        events.publish(t, new TournamentLevelAdvanced(t.getId(), t.getCurrentLevel(), level.getSmallBlind(),
                 level.getBigBlind(), level.getAnte(), t.getPlayersRemaining()));
     }
 
@@ -348,17 +383,18 @@ public class TournamentDirectorService {
     // Settling hands and busts
     // =====================================================================
 
-    /** A player who has run out of chips, and what is needed to place them. */
-    private record Bust(TournamentRegistration registration, int startStack, UUID tableId,
-                        List<UUID> eliminators, boolean seated) {
+    /** A player who has run out of chips, and whether they were seated when they did. */
+    private record Bust(TournamentRegistration registration, List<UUID> eliminators, boolean seated) {
     }
 
-    /** Copies a finished hand's stacks into the standings and collects the busted. */
-    private void settleHand(Tournament t, TournamentTable table, Game game, List<Bust> busts) {
+    /** Copies a finished hand's stacks into the entries and collects (and records) the busted. */
+    private void settleHand(Tournament t, TournamentTable table, Game game, List<Bust> busts, Instant now) {
         if (game == null || !isBetweenHands(game) || !game.isFinished()
                 || game.getHandNumber() <= table.getLastSettledHand()) {
             return;
         }
+        Instant endedAt = game.getHandEndedAt() != null ? game.getHandEndedAt() : now;
+        Integer round = table.getDealtRound() > 0 ? table.getDealtRound() : null;
 
         Map<UUID, UUID> userBySeatId = game.getPlayers().stream()
                 .filter(p -> p.getUserId() != null)
@@ -378,13 +414,15 @@ public class TournamentDirectorService {
             }
             reg.get().setHandStartChips(seat.getHandStartChips());
             reg.get().updateChips(seat.getChips());
+            reg.get().setTimeBankSeconds(seat.getTimeBankSeconds());
 
             // Chips already bought but not yet on the table mean they are not out.
             if (seat.getChips() <= 0 && reg.get().getPendingChips() <= 0) {
+                reg.get().recordBust(endedAt, seat.getHandStartChips(), table.getId(), game.getHandNumber(), round);
                 List<UUID> knockedOutBy = winners.stream()
                         .filter(w -> !w.equals(seat.getUserId()))
                         .toList();
-                busts.add(new Bust(reg.get(), seat.getHandStartChips(), table.getId(), knockedOutBy, true));
+                busts.add(new Bust(reg.get(), knockedOutBy, true));
             }
         }
         table.settledHand(game.getHandNumber());
@@ -398,121 +436,80 @@ public class TournamentDirectorService {
             }
             boolean timedOut = reg.getRebuyDeadline() != null && !now.isBefore(reg.getRebuyDeadline());
             if (timedOut || !reg.canRebuy()) {
-                busts.add(new Bust(reg, 0, null, List.of(), false));
+                busts.add(new Bust(reg, List.of(), false));
             }
         }
     }
 
-    private void resolveBusts(Tournament t, Map<UUID, Game> games, List<Bust> busts) {
-        if (busts.isEmpty()) {
-            return;
-        }
-
-        List<Bust> eliminated = new ArrayList<>();
+    /**
+     * Takes the busted out of play: offered a rebuy if one is available, otherwise out. Out
+     * entries are placed later, from their records, once the field is final.
+     */
+    private void resolveBusts(Tournament t, Map<UUID, Game> games, List<Bust> busts, Instant now) {
         for (Bust bust : busts) {
             TournamentRegistration reg = bust.registration();
             if (bust.seated()) {
                 unseat(t, reg.getPlayerId(), games);
                 if (reg.canRebuy()) {
-                    Instant deadline = Instant.now().plusSeconds(rebuyWindowSeconds);
+                    Instant deadline = now.plusSeconds(rebuyWindowSeconds);
                     reg.awaitRebuy(deadline);
-                    notice(t, "REBUY_OFFERED", Map.of(
+                    Map<String, Object> data = Map.of(
                             "playerId", reg.getPlayerId(),
                             "playerName", reg.getPlayerName(),
                             "deadline", deadline.toString(),
-                            "secondsLeft", rebuyWindowSeconds));
+                            "secondsLeft", rebuyWindowSeconds);
+                    events.notice(t, "REBUY_OFFERED", data);
+                    events.notifyPlayer(t, reg.getPlayerName(), "REBUY_OFFERED", data);
                     continue;
                 }
             }
-            eliminated.add(bust);
-        }
-        if (eliminated.isEmpty()) {
-            return;
-        }
-
-        // Group players busted together. Hand for hand, everybody busted on the round
-        // finishes together; otherwise each table's hand is its own group, and players
-        // whose rebuy offers ran out together are another.
-        Map<Object, List<Bust>> groups = new LinkedHashMap<>();
-        boolean handForHand = t.isHandForHand();
-        for (Bust bust : eliminated) {
-            Object key = handForHand ? "round" : (bust.tableId() != null ? bust.tableId() : "rebuy-expired");
-            groups.computeIfAbsent(key, k -> new ArrayList<>()).add(bust);
-        }
-        for (List<Bust> group : groups.values()) {
-            eliminateTogether(t, group, handForHand && group.stream().map(Bust::tableId).distinct().count() > 1);
+            t.eliminate(reg);
+            Map<String, Object> data = new HashMap<>();
+            data.put("playerId", reg.getPlayerId());
+            data.put("playerName", reg.getPlayerName());
+            data.put("entryNumber", reg.getEntryNumber());
+            data.put("playersRemaining", t.getPlayersRemaining());
+            if (!bust.eliminators().isEmpty()) {
+                data.put("eliminatedBy", bust.eliminators().get(0));
+            }
+            events.notice(t, "PLAYER_BUSTED", data);
+            boolean canReenter = t.reentryProblem(reg.getPlayerId(), now).isEmpty();
+            events.notifyPlayer(t, reg.getPlayerName(), "BUSTED",
+                    Map.of("canReenter", canReenter, "placePending", !t.isFieldFinalized()));
+            log.info("Tournament {}: {} (entry {}) is out", t.getId(), reg.getPlayerName(), reg.getEntryNumber());
         }
     }
 
     /**
-     * Places players who went out at the same moment. The bigger starting stack finishes
-     * higher; players who cannot be separated tie, and share the prizes for the places
-     * they cover between them.
+     * Freezes the field once nothing more can be added (or now, when {@code force} -- the
+     * tournament is ending), and places every entry out that has no place yet.
      */
-    private void eliminateTogether(Tournament t, List<Bust> group, boolean allTie) {
-        List<Bust> ordered = new ArrayList<>(group);
-        ordered.sort(Comparator.comparingInt(Bust::startStack).reversed());
-
-        List<List<Bust>> tiers = new ArrayList<>();
-        if (allTie) {
-            tiers.add(ordered);
-        } else {
-            for (Bust bust : ordered) {
-                List<Bust> last = tiers.isEmpty() ? null : tiers.get(tiers.size() - 1);
-                if (last != null && last.get(0).startStack() == bust.startStack()) {
-                    last.add(bust);
-                } else {
-                    List<Bust> tier = new ArrayList<>();
-                    tier.add(bust);
-                    tiers.add(tier);
-                }
-            }
+    private void finalizeAndPlace(Tournament t, Instant now, boolean force) {
+        if (!t.isFieldFinalized() && (force || t.isFieldFinal())) {
+            t.finalizeField(now);
+            Map<String, Object> data = new HashMap<>();
+            data.put("entries", t.getFinalEntries());
+            data.put("prizePool", t.getPrizePool());
+            data.put("payouts", t.getPayoutStructure());
+            events.notice(t, "FIELD_FINAL", data);
+            log.info("Tournament {}: field final at {} entries, prize pool {}", t.getId(), t.getFinalEntries(),
+                    t.getPrizePool());
         }
-
-        int position = t.getPlayersRemaining() - group.size() + 1;
-        for (List<Bust> tier : tiers) {
-            int prizeTotal = 0;
-            for (int p = position; p < position + tier.size(); p++) {
-                prizeTotal += t.calculatePrizeForPosition(p);
-            }
-            int share = prizeTotal / tier.size();
-            int oddChips = prizeTotal % tier.size();
-
-            for (int i = 0; i < tier.size(); i++) {
-                Bust bust = tier.get(i);
-                TournamentRegistration reg = bust.registration();
-                int prize = share + (i == 0 ? oddChips : 0);
-
-                payBounty(t, reg, bust.eliminators(), group);
-                t.eliminatePlayer(reg.getPlayerId(), position, prize);
-
-                UUID knockedOutBy = bust.eliminators().isEmpty() ? null : bust.eliminators().get(0);
-                publish(new TournamentPlayerEliminated(t.getId(), reg.getPlayerId(), reg.getPlayerName(),
-                        position, prize, t.getPlayersRemaining(), knockedOutBy));
-                log.info("Tournament {}: {} finished {} (prize {})",
-                        t.getId(), reg.getPlayerName(), position, prize);
-            }
-            position += tier.size();
+        for (TournamentStandings.Placement placed : t.assignPlaces()) {
+            TournamentRegistration reg = placed.entry();
+            events.publish(t, new TournamentPlayerEliminated(t.getId(), reg.getPlayerId(), reg.getPlayerName(),
+                    placed.position(), reg.getPrizeWon(), t.getPlayersRemaining(), null));
+            events.notifyPlayer(t, reg.getPlayerName(), "YOUR_RESULT", Map.of(
+                    "position", placed.position(), "prize", reg.getPrizeWon(),
+                    "entryNumber", reg.getEntryNumber(),
+                    "disqualified", reg.getStatus() == RegistrationStatus.DISQUALIFIED));
         }
     }
 
-    /** In a knockout tournament, the bounty on a busted player goes to whoever won their chips. */
-    private void payBounty(Tournament t, TournamentRegistration busted, List<UUID> eliminators, List<Bust> group) {
-        if (t.getTournamentType() != TournamentType.BOUNTY || busted.getBountyValue() <= 0) {
-            return;
-        }
-        Set<UUID> alsoOut = group.stream().map(b -> b.registration().getPlayerId()).collect(Collectors.toSet());
-        List<UUID> collectors = eliminators.stream()
-                .filter(id -> !alsoOut.contains(id))
-                .filter(id -> t.findRegistration(id).map(TournamentRegistration::isActive).orElse(false))
-                .toList();
-        if (collectors.isEmpty()) {
-            return;
-        }
-        int share = busted.getBountyValue() / collectors.size();
-        int odd = busted.getBountyValue() % collectors.size();
-        for (int i = 0; i < collectors.size(); i++) {
-            t.recordBounty(collectors.get(i), share + (i == 0 ? odd : 0));
+    private void closeLateRegistration(Tournament t, String reason) {
+        if (t.isLateRegistrationOpen()) {
+            t.closeLateRegistration();
+            events.notice(t, "LATE_REGISTRATION_CLOSED", Map.of("level", t.getCurrentLevel(), "reason", reason));
         }
     }
 
@@ -521,11 +518,15 @@ public class TournamentDirectorService {
     // =====================================================================
 
     /**
-     * Seats players who are in the tournament but at no table: late registrations, and
-     * players back in after a rebuy. They go to the shortest table, in its worst seat; if
-     * every table is full, a new one is opened.
+     * Seats players who are in the tournament but at no table: late registrations,
+     * re-entries, and players back in after a rebuy. They go to the shortest table, in its
+     * worst seat; if every table is full, a new one is opened. Not while the final table is
+     * being formed: they are seated at it once it is.
      */
     private void seatPlayersWithoutATable(Tournament t, Map<UUID, Game> games) {
+        if (t.isFinalTablePending()) {
+            return;
+        }
         for (TournamentRegistration reg : t.getRegistrations()) {
             if (reg.getStatus() != RegistrationStatus.PLAYING || t.findTableOf(reg.getPlayerId()).isPresent()) {
                 continue;
@@ -536,20 +537,23 @@ public class TournamentDirectorService {
             }
 
             TournamentTable table = t.getActiveTables().stream()
-                    .filter(tt -> !tt.isFull() && !tablesToBreak.contains(tt.getId()))
+                    .filter(tt -> !tt.isFull())
                     .min(Comparator.comparingInt(TournamentTable::getPlayerCount))
                     .orElseGet(() -> openExtraTable(t, games));
             Game game = games.get(table.getId());
 
             pokerGameService.seatTournamentPlayer(game.getId(), reg.getPlayerId(), reg.getPlayerName(),
-                    reg.getCurrentChips(), TournamentSeating.worstFreeSeat(game));
+                    reg.getCurrentChips(), TournamentSeating.worstFreeSeat(game), reg.getTimeBankSeconds());
             table.seatPlayer(reg.getPlayerId());
 
-            notice(t, "PLAYER_SEATED", Map.of(
+            Map<String, Object> data = Map.of(
                     "playerId", reg.getPlayerId(),
                     "playerName", reg.getPlayerName(),
                     "tableId", table.getId(),
-                    "tableNumber", table.getTableNumber()));
+                    "tableNumber", table.getTableNumber(),
+                    "gameId", String.valueOf(table.getGameId()));
+            events.notice(t, "PLAYER_SEATED", data);
+            events.notifyPlayer(t, reg.getPlayerName(), "SEATED", data);
         }
     }
 
@@ -560,7 +564,7 @@ public class TournamentDirectorService {
                 level.getSmallBlind(), level.getBigBlind(), level.getAnte());
         table.setGameId(game.getId());
         games.put(table.getId(), game);
-        publish(new TournamentTableCreated(t.getId(), table.getId(), table.getTableNumber(),
+        events.publish(t, new TournamentTableCreated(t.getId(), table.getId(), table.getTableNumber(),
                 table.getPlayerIds(), false));
         return table;
     }
@@ -585,21 +589,38 @@ public class TournamentDirectorService {
     }
 
     // =====================================================================
-    // Balancing
+    // Balancing and the final table
     // =====================================================================
 
-    private void rebalanceTables(Tournament t, Map<UUID, Game> games) {
+    private void rebalanceTables(Tournament t, Map<UUID, Game> games, Set<UUID> noDeal) {
         List<TournamentTable> active = new ArrayList<>(t.getActiveTables());
         if (active.isEmpty()) {
             return;
         }
-        List<TournamentTablesRebalanced.PlayerMove> moves = new ArrayList<>();
-        List<UUID> closed = new ArrayList<>();
-        // Decided afresh each round: a table waiting to be broken may no longer need to be.
-        active.forEach(table -> tablesToBreak.remove(table.getId()));
-
         int seated = active.stream().mapToInt(TournamentTable::getPlayerCount).sum();
         int needed = Math.max(1, (int) Math.ceil(seated / (double) t.getSeatsPerTable()));
+
+        // The field fits one table: every table finishes its hand, then the final table is drawn.
+        if (active.size() > 1 && needed == 1) {
+            closeLateRegistration(t, "final table");
+            if (!t.isFinalTablePending()) {
+                t.setFinalTablePending(true);
+                events.notice(t, "FINAL_TABLE_PENDING", Map.of("playersRemaining", t.getPlayersRemaining()));
+            }
+            if (active.stream().allMatch(table -> isBetweenHands(games.get(table.getId())))) {
+                formFinalTable(t, games, active);
+            } else {
+                active.forEach(table -> noDeal.add(table.getId()));
+            }
+            return;
+        }
+        if (t.isFinalTablePending()) {
+            // The field grew again (a rebuy back in) before the final table formed.
+            t.setFinalTablePending(false);
+        }
+
+        List<TournamentTablesRebalanced.PlayerMove> moves = new ArrayList<>();
+        List<UUID> closed = new ArrayList<>();
 
         // Break tables the others can now absorb: the shortest first, the highest-numbered
         // of equally short ones.
@@ -609,7 +630,7 @@ public class TournamentDirectorService {
                             .thenComparing(TournamentTable::getTableNumber, Comparator.reverseOrder()))
                     .orElseThrow();
             if (!isBetweenHands(games.get(victim.getId()))) {
-                tablesToBreak.add(victim.getId());
+                noDeal.add(victim.getId());
                 break;
             }
             for (UUID playerId : new ArrayList<>(victim.getPlayerIds())) {
@@ -648,15 +669,77 @@ public class TournamentDirectorService {
             movePlayer(t, mover, longest, shortest, games, moves);
         }
 
-        boolean finalTable = false;
-        if (active.size() == 1 && t.getTables().size() > 1 && !active.get(0).isFinalTable()) {
-            active.get(0).markFinalTable();
-            finalTable = true;
+        if (!moves.isEmpty() || !closed.isEmpty()) {
+            events.publish(t, new TournamentTablesRebalanced(t.getId(), active.size(), moves, closed, false));
+        }
+    }
+
+    /**
+     * Forms the final table: every remaining player draws a new seat at a fresh table, whose
+     * first button is drawn too. Every other table is closed.
+     */
+    private void formFinalTable(Tournament t, Map<UUID, Game> games, List<TournamentTable> active) {
+        record Seated(UUID playerId, String name, int chips, int timeBank, UUID fromTableId, int fromTableNumber) {
+        }
+        List<Seated> players = new ArrayList<>();
+        for (TournamentTable table : active) {
+            Game game = games.get(table.getId());
+            for (UUID playerId : new ArrayList<>(table.getPlayerIds())) {
+                TournamentRegistration reg = t.findRegistration(playerId).orElseThrow();
+                int bank = seatAt(game, playerId).map(Player::getTimeBankSeconds).orElse(reg.getTimeBankSeconds());
+                int chips = pokerGameService.unseatTournamentPlayer(game.getId(), playerId);
+                table.removePlayer(playerId);
+                players.add(new Seated(playerId, reg.getPlayerName(), chips, bank, table.getId(), table.getTableNumber()));
+            }
+        }
+        List<UUID> closed = new ArrayList<>();
+        for (TournamentTable table : active) {
+            closeTable(table);
+            closed.add(table.getId());
         }
 
-        if (!moves.isEmpty() || !closed.isEmpty() || finalTable) {
-            publish(new TournamentTablesRebalanced(t.getId(), active.size(), moves, closed, finalTable));
+        TournamentTable finalTable = openTable(t);
+        BlindLevel level = t.getCurrentBlindLevel();
+        Game game = pokerGameService.createTournamentTable(t.getId(), t.getName() + " · Final table",
+                t.getSeatsPerTable(), level.getSmallBlind(), level.getBigBlind(), level.getAnte());
+        finalTable.setGameId(game.getId());
+        finalTable.markFinalTable();
+        games.put(finalTable.getId(), game);
+
+        Collections.shuffle(players, SEAT_DRAW);
+        List<Integer> seats = new ArrayList<>();
+        for (int s = 0; s < t.getSeatsPerTable(); s++) {
+            seats.add(s);
         }
+        Collections.shuffle(seats, SEAT_DRAW);
+        List<TournamentTablesRebalanced.PlayerMove> moves = new ArrayList<>();
+        for (int i = 0; i < players.size(); i++) {
+            Seated p = players.get(i);
+            pokerGameService.seatTournamentPlayer(game.getId(), p.playerId(), p.name(), p.chips(), seats.get(i),
+                    p.timeBank());
+            finalTable.seatPlayer(p.playerId());
+            t.findRegistration(p.playerId()).ifPresent(r -> {
+                r.setTimeBankSeconds(p.timeBank());
+                r.updateChips(p.chips());
+            });
+            moves.add(new TournamentTablesRebalanced.PlayerMove(p.playerId(), p.name(), p.fromTableId(),
+                    p.fromTableNumber(), finalTable.getId(), finalTable.getTableNumber()));
+        }
+        t.setFinalTablePending(false);
+
+        events.publish(t, new TournamentTableCreated(t.getId(), finalTable.getId(), finalTable.getTableNumber(),
+                finalTable.getPlayerIds(), true));
+        events.publish(t, new TournamentTablesRebalanced(t.getId(), 1, moves, closed, true));
+        // Its own event, numbered after the rebalance: a client that has seen a number ignores
+        // anything carrying it again, so it cannot share the rebalance's.
+        events.notice(t, "FINAL_TABLE_REACHED", Map.of("activeTableCount", 1,
+                "tableNumber", finalTable.getTableNumber(), "players", players.size()));
+        for (Seated p : players) {
+            events.notifyPlayer(t, p.name(), "MOVED", Map.of(
+                    "toTableNumber", finalTable.getTableNumber(), "finalTable", true,
+                    "gameId", String.valueOf(game.getId())));
+        }
+        log.info("Tournament {}: final table formed with {} players (seats redrawn)", t.getId(), players.size());
     }
 
     private void movePlayer(Tournament t, UUID playerId, TournamentTable from, TournamentTable to,
@@ -665,14 +748,20 @@ public class TournamentDirectorService {
         Game fromGame = games.get(from.getId());
         Game toGame = games.get(to.getId());
 
+        int bank = seatAt(fromGame, playerId).map(Player::getTimeBankSeconds).orElse(reg.getTimeBankSeconds());
         int chips = pokerGameService.unseatTournamentPlayer(fromGame.getId(), playerId);
         from.removePlayer(playerId);
 
         pokerGameService.seatTournamentPlayer(toGame.getId(), playerId, reg.getPlayerName(), chips,
-                TournamentSeating.worstFreeSeat(toGame));
+                TournamentSeating.worstFreeSeat(toGame), bank);
         to.seatPlayer(playerId);
+        reg.setTimeBankSeconds(bank);
 
-        moves.add(new TournamentTablesRebalanced.PlayerMove(playerId, from.getId(), to.getId()));
+        moves.add(new TournamentTablesRebalanced.PlayerMove(playerId, reg.getPlayerName(), from.getId(),
+                from.getTableNumber(), to.getId(), to.getTableNumber()));
+        events.notifyPlayer(t, reg.getPlayerName(), "MOVED", Map.of(
+                "fromTableNumber", from.getTableNumber(), "toTableNumber", to.getTableNumber(),
+                "finalTable", false, "gameId", String.valueOf(to.getGameId())));
         log.debug("Tournament {}: moved {} from table {} to table {}",
                 t.getId(), reg.getPlayerName(), from.getTableNumber(), to.getTableNumber());
     }
@@ -687,6 +776,13 @@ public class TournamentDirectorService {
         });
     }
 
+    private static Optional<Player> seatAt(Game game, UUID userId) {
+        if (game == null) {
+            return Optional.empty();
+        }
+        return game.getPlayers().stream().filter(p -> userId.equals(p.getUserId())).findFirst();
+    }
+
     // =====================================================================
     // Hand for hand, and dealing
     // =====================================================================
@@ -697,12 +793,12 @@ public class TournamentDirectorService {
         boolean shouldBe = multiTable && onTheBubble && !t.isLateRegistrationOpen();
         if (shouldBe != t.isHandForHand()) {
             t.setHandForHand(shouldBe);
-            notice(t, "HAND_FOR_HAND", Map.of("active", shouldBe, "playersRemaining", t.getPlayersRemaining()));
+            events.notice(t, "HAND_FOR_HAND", Map.of("active", shouldBe, "playersRemaining", t.getPlayersRemaining()));
         }
     }
 
-    private void dealReadyTables(Tournament t, Map<UUID, Game> games, Instant now) {
-        if (!t.getStatus().isPlayable()) {
+    private void dealReadyTables(Tournament t, Map<UUID, Game> games, Instant now, Set<UUID> noDeal) {
+        if (!t.getStatus().isPlayable() || t.isFinalTablePending()) {
             return;
         }
         BlindLevel level = t.getCurrentBlindLevel();
@@ -710,13 +806,16 @@ public class TournamentDirectorService {
 
         if (t.isHandForHand()) {
             // Every table deals together, once every one of them is ready.
-            boolean allReady = active.stream().allMatch(table -> isReadyToDeal(table, games.get(table.getId())));
-            if (!allReady || !waitedLongEnough(t.getId(), now)) {
+            boolean allReady = active.stream().allMatch(table -> isReadyToDeal(table, games.get(table.getId()))
+                    && waitedLongEnough(table, games.get(table.getId()), now));
+            if (!allReady) {
                 return;
             }
+            int round = t.nextHandForHandRound();
             for (TournamentTable table : active) {
                 Game game = games.get(table.getId());
                 if (pokerGameService.readyPlayerCount(game) >= 2) {
+                    table.setDealtRound(round);
                     pokerGameService.startTournamentHand(game.getId(), level.getSmallBlind(),
                             level.getBigBlind(), level.getAnte());
                 }
@@ -726,16 +825,13 @@ public class TournamentDirectorService {
 
         for (TournamentTable table : active) {
             Game game = games.get(table.getId());
-            if (tablesToBreak.contains(table.getId()) || !isReadyToDeal(table, game)) {
+            if (noDeal.contains(table.getId()) || !isReadyToDeal(table, game)) {
                 continue;
             }
-            if (pokerGameService.readyPlayerCount(game) < 2) {
-                readySince.remove(game.getId());
+            if (pokerGameService.readyPlayerCount(game) < 2 || !waitedLongEnough(table, game, now)) {
                 continue;
             }
-            if (!waitedLongEnough(game.getId(), now)) {
-                continue;
-            }
+            table.setDealtRound(0);
             pokerGameService.startTournamentHand(game.getId(), level.getSmallBlind(),
                     level.getBigBlind(), level.getAnte());
         }
@@ -749,22 +845,76 @@ public class TournamentDirectorService {
         return !game.isFinished() || game.getHandNumber() <= table.getLastSettledHand();
     }
 
-    /** The pause before a deal, so the last hand's result can be read. */
-    private boolean waitedLongEnough(UUID key, Instant now) {
-        Instant since = readySince.computeIfAbsent(key, k -> now);
-        if (Duration.between(since, now).getSeconds() < dealDelaySeconds) {
-            return false;
+    /**
+     * The pause before a deal, so the last hand's result can be read: counted from when that
+     * hand ended (stored with the table), or from when a new table was opened.
+     */
+    private boolean waitedLongEnough(TournamentTable table, Game game, Instant now) {
+        Instant since = game.getHandEndedAt() != null ? game.getHandEndedAt() : table.getCreatedAt();
+        return since == null || !now.isBefore(since.plusSeconds(dealDelaySeconds));
+    }
+
+    // =====================================================================
+    // Integrity
+    // =====================================================================
+
+    /**
+     * Every chip the tournament has sold must be somewhere: on a table (stacks and pots),
+     * bought and waiting, or with a player not yet seated. A mismatch is logged (once while it
+     * lasts) for an administrator to look at.
+     */
+    private void checkChips(Tournament t, Map<UUID, Game> games) {
+        long expected = t.getExpectedChipsInPlay();
+        long actual = chipsAccountedFor(t, games);
+        if (expected != actual) {
+            Long last = loggedMismatch.put(t.getId(), actual - expected);
+            if (last == null || last != actual - expected) {
+                log.error("Tournament {}: chips accounted for {} but {} sold (difference {})",
+                        t.getId(), actual, expected, actual - expected);
+            }
+        } else {
+            loggedMismatch.remove(t.getId());
         }
-        readySince.remove(key);
-        return true;
+    }
+
+    /** The chips found: at the active tables, pending, and with active entries not seated. */
+    public static long chipsAccountedFor(Tournament t, Map<UUID, Game> games) {
+        long total = 0;
+        Set<UUID> seated = new HashSet<>();
+        for (TournamentTable table : t.getActiveTables()) {
+            Game game = games.get(table.getId());
+            if (game == null) {
+                continue;
+            }
+            total += game.getCurrentPot();
+            for (Player p : game.getPlayers()) {
+                total += p.getChips();
+                if (p.getUserId() != null) {
+                    seated.add(p.getUserId());
+                }
+            }
+        }
+        for (TournamentRegistration reg : t.getRegistrations()) {
+            if (!reg.isActive()) {
+                continue;
+            }
+            total += reg.getPendingChips();
+            if (!seated.contains(reg.getPlayerId())) {
+                total += reg.getCurrentChips();
+            }
+        }
+        if (t.getStatus() == TournamentStatus.COMPLETED) {
+            return t.getExpectedChipsInPlay();
+        }
+        return total;
     }
 
     // =====================================================================
     // Helpers
     // =====================================================================
 
-    private Map<UUID, Game> loadGames(Tournament t) {
-        Map<UUID, Game> games = new HashMap<>();
+    public Map<UUID, Game> loadGames(Tournament t) {
+        Map<UUID, Game> games = new LinkedHashMap<>();
         for (TournamentTable table : t.getActiveTables()) {
             if (table.getGameId() != null) {
                 gameRepository.findById(table.getGameId()).ifPresent(g -> games.put(table.getId(), g));
@@ -788,13 +938,5 @@ public class TournamentDirectorService {
 
     private static String tableName(Tournament t, TournamentTable table) {
         return t.getName() + " · Table " + table.getTableNumber();
-    }
-
-    private void notice(Tournament t, String type, Map<String, Object> data) {
-        publish(new TournamentNotice(t.getId(), type, data));
-    }
-
-    private void publish(TournamentEvent event) {
-        eventPublisher.publishEvent(event);
     }
 }

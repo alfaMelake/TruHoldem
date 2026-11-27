@@ -34,33 +34,6 @@
   &.is-hosted {
     background: none;
   }
-
-  // In a tournament on a phone the tournament's bar is the only one, and the room is drawn
-  // behind it. All that is left of this one is the mark that the connection is down, over
-  // the corner of the table.
-  @media (width <= 900px), (height <= 500px) {
-    &.is-tournament {
-      background: none;
-
-      .table-bar {
-        position: absolute;
-        top: 0;
-        right: 0;
-        padding: var(--space-1) var(--space-2);
-        background: none;
-
-        > :not(.bar-tools),
-        .bar-tools > :not(.connection),
-        .connection.is-live {
-          display: none;
-        }
-      }
-
-      .connection {
-        color: var(--warning);
-      }
-    }
-  }
 }
 
 // --------------------------------------------------------------- overlays --
@@ -282,6 +255,9 @@
   aspect-ratio: var(--felt-ratio);
   // Seats and bets measure their offsets in cqw, i.e. against the felt.
   container-type: inline-size;
+  // The figures for the pot and the bets, and a chip's width, go by the seats' pictures.
+  --amount-size: clamp(11px, calc(var(--avatar-size) * 0.22), 14px);
+  --chip-w: calc(var(--avatar-size) * 0.3);
 }
 
 // The table: rail, trim, cloth and the betting line, one picture cut from Stake's
@@ -312,14 +288,9 @@
 // Name and stakes printed into the cloth under everything else.
 .felt-print {
   position: absolute;
-  top: 50%;
+  top: 46%;
   left: 50%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  // Far enough apart that the caption sits under the pot, not behind it.
-  gap: 5cqw;
-  transform: translate(-50%, -42%);
+  transform: translate(-50%, -50%);
   pointer-events: none;
   user-select: none;
 }
@@ -334,16 +305,30 @@
   white-space: nowrap;
 }
 
+// In the pile's place under the board until there is a pile, and over the row rather than
+// in it, so the board stays put when one gives way to the other; out of the way while the
+// note about a runout is under it.
 .felt-caption {
+  position: absolute;
+  top: 2px;
+  left: 50%;
   color: rgb(255 255 255 / 32%);
   font-size: clamp(10px, 1.3cqw, 15px);
   font-weight: var(--weight-semibold);
   white-space: nowrap;
+  translate: -50% 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.table-centre:has(.runout-note) .felt-caption,
+.felt-caption.is-quiet {
+  visibility: hidden;
 }
 
 // ---------------------------------------------------------------- centre --
-// The board, with the pot under it rather than over it: the band between the top
-// seat and the board is where that seat's bet goes.
+// The whole pot over the board, and the chips already in it under the board. Each has a
+// row that keeps its height while it is empty, so the board never moves as they come and go.
 .table-centre {
   position: absolute;
   top: 48%;
@@ -352,21 +337,67 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: 3px;
   width: 72%;
   transform: translate(-50%, -50%);
 
-  .board {
-    order: 1;
-  }
-
-  .pot {
-    order: 2;
-  }
-
+  // Under everything else, where the table's name is; it is hidden while this is up.
   .runout-note {
-    order: 3;
+    position: absolute;
+    top: calc(100% + 4px);
   }
+}
+
+.pot-row,
+.pile-row {
+  display: flex;
+  justify-content: center;
+}
+
+.pot-row {
+  position: relative;
+  align-items: flex-end;
+  min-height: calc(var(--amount-size) * 1.4 + 2px);
+}
+
+// With an all-in the pot divides: the main pot and each side pot, in small pills over the
+// pot figure. Placed out of the flow, so the board never moves when they come and go.
+.pot-breakdown {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 3px;
+  pointer-events: auto;
+}
+
+.side-pot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0 0.5em;
+  background: rgb(40 48 58 / 52%);
+  border-radius: var(--radius-pill);
+  color: rgb(236 248 255 / 88%);
+  font-size: calc(var(--amount-size) * 0.82);
+  line-height: 1.45;
+  white-space: nowrap;
+
+  .numeric {
+    font-family: var(--font-sans);
+    letter-spacing: 0;
+  }
+}
+
+.side-pot-label {
+  opacity: 0.7;
+}
+
+.pile-row {
+  position: relative;
+  align-items: flex-start;
+  min-height: calc(var(--chip-w) * 1.2);
 }
 
 // The green coin Stake draws in front of every amount.
@@ -393,16 +424,41 @@
   }
 }
 
-.pot {
+// The pot, a bet, and what is in the pile: light figures on a dark wash the cloth shows
+// through, in the site's own letters.
+.pot,
+.bet-pill,
+.pile-amount {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px var(--space-3);
-  background: var(--plate);
+  gap: 0.28em;
+  padding: 1px 0.62em;
+  background: rgb(40 48 58 / 64%);
   border-radius: var(--radius-pill);
-  color: #fff;
-  font-size: var(--text-base);
-  font-weight: var(--weight-bold);
+  color: rgb(236 248 255);
+  font-size: var(--amount-size);
+  font-weight: var(--weight-normal);
+  line-height: 1.4;
+  white-space: nowrap;
+
+  .numeric,
+  &.numeric {
+    font-family: var(--font-sans);
+    letter-spacing: 0;
+  }
+}
+
+// The chips gathered from the betting rounds before this one, beside how much they come to.
+.pot-pile {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  animation: fade-in var(--duration-base) var(--ease-out);
+
+  // Room to its left for a second column, which the canvas stands beside the first.
+  .chip-stack {
+    margin-left: calc(var(--chip-w) * 0.96);
+  }
 }
 
 .board {
@@ -546,6 +602,17 @@
 .table-screen[data-seats='2'] {
   .seat-0 { --x: 50; --y: 96; }
   .seat-1 { --x: 50; --y: 3; }
+}
+
+// The seat at the top in the middle bets beside its nameplate, on its right: under it is
+// the pot, over the board. An upright phone has the height for it to bet under it.
+.table-screen[data-seats='2'] .seat-1,
+.table-screen[data-seats='4'] .seat-2,
+.table-screen[data-seats='6'] .seat-3 {
+  .bet-stack {
+    --ux: 1;
+    --uy: 0;
+  }
 }
 
 .table-screen[data-seats='3'] {
@@ -731,10 +798,6 @@
     app-playing-card {
       --card-width: var(--hero-card-w);
     }
-
-    app-playing-card:nth-child(2) {
-      margin-left: -2px;
-    }
   }
 
   // Shown by somebody else: side by side on their picture, the foot of them behind the
@@ -747,6 +810,64 @@
     app-playing-card {
       --card-width: calc(var(--seat-w) * 0.34);
     }
+  }
+}
+
+// One of your cards, with the switch over its top half that shows it to the table. A card
+// the table can see stands a little higher, with an eye over it.
+.hero-card {
+  position: relative;
+  display: block;
+  flex: none;
+  transition: translate var(--duration-base) var(--ease-out);
+
+  & + & {
+    margin-left: -2px;
+  }
+
+  &.is-shown {
+    translate: 0 calc(var(--hero-card-w) * -0.13);
+  }
+}
+
+.card-show {
+  position: absolute;
+  inset: 0 0 50%;
+  z-index: 1;
+  // Half the card and no more, whatever the floor for a finger is elsewhere.
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px 4px 0 0;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+}
+
+.card-eye {
+  position: absolute;
+  bottom: calc(100% + 1px);
+  left: 50%;
+  display: block;
+  color: #fff;
+  line-height: 0;
+  opacity: 0.6;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 45%));
+  translate: -50% 0;
+  pointer-events: none;
+  animation: eye-in var(--duration-base) var(--ease-out);
+}
+
+// Up from nothing to however see-through the eye is.
+@keyframes eye-in {
+  from {
+    opacity: 0;
   }
 }
 
@@ -998,9 +1119,9 @@
   white-space: nowrap;
 }
 
-// The turn clock: Stake fills the nameplate of the seat to act purple, and the fill
-// empties towards the left as its time runs out, red for the last quarter. Behind the
-// name and stack -- the nameplate is a stacking context, so z-index -1 is still on
+// The turn clock: the nameplate of the seat to act fills purple and empties towards the
+// left over the first ten seconds, then fills red and empties again over the last thirty.
+// Behind the name and stack -- the nameplate is a stacking context, so z-index -1 is still on
 // top of its own background. Scaled from the server's clock, a step each tick, with
 // a transition as long as the tick so it runs down smoothly in between.
 .pod-clock {
@@ -1009,9 +1130,9 @@
   z-index: -1;
   background: var(--turn);
   transform-origin: left center;
-  transition: transform 200ms linear, background-color 300ms var(--ease-out);
+  transition: transform 200ms linear;
 
-  &.is-urgent {
+  &.is-final {
     background: var(--danger);
   }
 }
@@ -1030,10 +1151,10 @@
   --len: max(hypot(var(--dx), var(--dy)), 0.001);
   --ux: calc(var(--dx) / var(--len));
   --uy: calc(var(--dy) / var(--len));
-  // The seat box plus the pill's half size, and room for the dealer button on the
-  // one seat that has it beside its nameplate.
-  --half-w: calc(var(--seat-w) / 2 + var(--pill-half-w, 44px) + var(--dealer-room, 0px));
-  --half-h: calc(var(--seat-h) / 2 + 12px);
+  // The seat box plus half the bet's own, and room for the dealer button on the one
+  // seat that has it beside its nameplate. The bet is its chips standing on its amount.
+  --half-w: calc(var(--seat-w) / 2 + var(--pill-half-w, 28px) + var(--dealer-room, 0px));
+  --half-h: calc(var(--seat-h) / 2 + var(--chip-w) * 0.6 + var(--amount-size) * 0.7 + 3px);
   // A seat in the lower half lifts its bet a little, clear of your own cards.
   --lift: calc(min(0, 50 - var(--y)) * var(--bet-lift, 0.6px));
   --reach: calc(min(
@@ -1045,8 +1166,9 @@
   left: 50%;
   z-index: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 1px;
   transform:
     translate(-50%, -50%)
     translate(calc(var(--ux) * var(--reach)), calc(var(--uy) * var(--reach) + var(--lift)));
@@ -1075,36 +1197,38 @@
   }
 }
 
-// A small stack of blue chips: one disc and two rims below it.
+// Where a stack of chips stands, one chip wide: a bet's on its amount, the pile's beside
+// its own. The canvas paints the chips here; without it they are drawn in HTML, a few
+// chips seen from the side.
 .chip-stack {
-  width: 18px;
-  height: 18px;
+  position: relative;
+  width: var(--chip-w);
+  height: calc(var(--chip-w) * 1.2);
   flex: none;
-  background:
-    radial-gradient(circle, #fff 0 22%, transparent 23%),
-    radial-gradient(circle, var(--table-felt-light) 0 66%, #fff 67% 100%);
-  border-radius: 50%;
-  box-shadow:
-    0 3px 0 -1px #2d6fd0,
-    0 3px 0 0 #fff,
-    0 6px 0 -1px #2d6fd0,
-    0 6px 0 0 #fff;
-  transform: translateY(-4px);
-}
 
-.bet-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px 2px 4px;
-  background: var(--plate);
-  border-radius: var(--radius-pill);
-}
+  // The chips' edges, striped where the inlays are.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: calc(var(--chip-w) * 0.27) 0 0;
+    background:
+      linear-gradient(90deg,
+        transparent 16%, rgb(255 255 255 / 80%) 16% 26%, transparent 26% 45%,
+        rgb(255 255 255 / 80%) 45% 55%, transparent 55% 74%, rgb(255 255 255 / 80%) 74% 84%, transparent 84%),
+      repeating-linear-gradient(180deg,
+        #1f5fcf 0 calc(var(--chip-w) * 0.13), #0d3478 calc(var(--chip-w) * 0.13) calc(var(--chip-w) * 0.146));
+    border-radius: 0 0 50% 50% / 0 0 calc(var(--chip-w) * 0.27) calc(var(--chip-w) * 0.27);
+  }
 
-.bet-amount {
-  color: #fff;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-bold);
+  // The top chip's face.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: calc(var(--chip-w) * 0.54);
+    background: radial-gradient(closest-side, #3d82f0 0 50%, rgb(255 255 255 / 85%) 53% 64%, #2a66d6 67%);
+    border-radius: 50%;
+  }
 }
 
 // What a hand that is face up comes to so far, under its nameplate. A second line goes
@@ -1252,6 +1376,10 @@
   .table-centre,
   .bet-stack {
     z-index: 2;
+  }
+
+  .hero-card {
+    transition: none;
   }
 
   .board app-playing-card:not(.is-placeholder),
@@ -2488,32 +2616,26 @@ app-table-fx {
     }
   }
 
-  // The name is behind the board, and the caption under the pot, above the bets of the
-  // lower seats.
+  // The name is behind the board; what a table with no hand yet has to say is where the
+  // name is.
   .felt-print {
-    inset: 0;
-    display: block;
-    transform: none;
-  }
-
-  .felt-logo,
-  .felt-caption {
-    position: absolute;
-    left: 50%;
-    transform: translate(-50%, -50%);
-  }
-
-  .felt-logo {
     top: 46%;
   }
 
-  .felt-caption {
-    top: 62.5%;
+  .table-screen[data-seats='2'] .seat-1,
+  .table-screen[data-seats='4'] .seat-2,
+  .table-screen[data-seats='6'] .seat-3 {
+    .bet-stack {
+      --ux: 0;
+      --uy: 1;
+    }
   }
 
-  // The note under the pot is where it is, and what a table with no hand yet has to say is
-  // where the name is.
-  .felt:has(.runout-note) .felt-caption,
+  // A full table bets beside its middle seats, level with this: kept between those bets.
+  .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .felt-caption {
+    max-width: calc(var(--table-w) * 0.34);
+  }
+
   .felt:has(.table-empty) .felt-logo {
     visibility: hidden;
   }
@@ -2650,8 +2772,8 @@ app-table-fx {
     --chat-foot: calc(var(--tools-room) + 4px);
   }
 
-  // A narrow oval leaves little room between the seats, so the bet is a slim pill
-  // with just its coin, and lower seats lift theirs clear of your own bet.
+  // A narrow oval leaves little room between the seats, so lower seats lift their bets
+  // clear of your own.
   .bet-stack {
     --pill-half-w: 24px;
     --bet-lift: 0.25px;
@@ -2661,22 +2783,9 @@ app-table-fx {
     --dealer-room: 0px;
   }
 
-  .chip-stack {
-    display: none;
-  }
-
   // No wider than the screen has room for beside a seat at its edge.
   .seat:not(.hero) .hand-label {
     width: calc(var(--seat-w) * 1.05);
-  }
-
-  .bet-pill {
-    gap: 4px;
-    padding: 1px 6px 1px 3px;
-  }
-
-  .bet-amount {
-    font-size: var(--text-xs);
   }
 
   // Hand number is reference information, not something acted on; the phase and
@@ -3058,15 +3167,26 @@ app-table-fx {
 // Nine round an upright table: the bets level with the pot go under it, beside it as it is.
 @media (width <= 680px) and (orientation: portrait) and (height <= 820px) {
   .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) {
-    .pot {
-      padding: 1px 10px;
-      font-size: 13px;
-    }
-
     .seat-2 .bet-stack,
     .seat-7 .bet-stack {
       --lift: 14px;
     }
+  }
+}
+
+// A tall phone with a full table: the board a little higher, clear of the cards of the
+// seats either side of it.
+@media (width <= 680px) and (orientation: portrait) and (height > 740px) {
+  .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .table-centre {
+    top: 46.5%;
+  }
+}
+
+// The narrowest phones with a full table: no room for the table's name between the bets
+// either side of the board; the bars over the table say which it is.
+@media (width <= 340px) and (orientation: portrait) {
+  .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .felt-caption {
+    display: none;
   }
 }
 
@@ -3085,51 +3205,52 @@ app-table-fx {
   }
 }
 
-// Phones on their side.
+// Phones on their side: the pot, the board, the pile and your own bet one over another,
+// with nothing to spare.
 @media (orientation: landscape) and (height <= 500px) {
-  // The board, the pot and your own bet, one over another with nothing to spare; and the
-  // table's name and stakes as far down, so the pot is over neither.
-  .felt-print {
-    top: 54%;
-  }
-
   .table-centre {
-    top: 51%;
-    gap: 0;
+    top: 49%;
+    gap: 2px;
   }
 
   .board {
     padding-block: 0;
   }
-
-  .pot {
-    padding: 0 9px;
-    font-size: 12.5px;
-    line-height: 19px;
-  }
 }
 
-// A bet is a slim pill with just its coin, as on an upright phone.
 @media (orientation: landscape) and (height <= 500px) {
   .bet-stack {
     --pill-half-w: 24px;
   }
 
-  .chip-stack {
-    display: none;
-  }
+  // A full table bets beside its middle seats, level with the board, and its own bars say
+  // which table it is and at what stakes.
+  .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) {
+    .felt-caption {
+      display: none;
+    }
 
-  .bet-pill {
-    gap: 4px;
-    padding: 0 6px 0 3px;
-  }
-
-  .bet-amount {
-    font-size: var(--text-xs);
+    // The board a little higher, clear of the bets of the seats either side of it.
+    .table-centre {
+      top: 47%;
+    }
   }
 
   .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) :is(.seat-3, .seat-6) .bet-stack {
     --lift: 8px;
+  }
+}
+
+// A full table on a short felt has no height between its rows of seats for a bet to stand
+// on its amount: its chips go beside it instead.
+@media not ((width <= 680px) and (orientation: portrait)) {
+  @container (width < 760px) {
+    .table-screen:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .bet-stack {
+      --pill-half-w: 26px;
+      --half-h: calc(var(--seat-h) / 2 + 12px);
+      flex-direction: row;
+      gap: 3px;
+    }
   }
 }
 

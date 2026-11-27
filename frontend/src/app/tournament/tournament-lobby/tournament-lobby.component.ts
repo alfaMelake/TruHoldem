@@ -1,5 +1,6 @@
 import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy, computed, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { interval, map } from 'rxjs';
@@ -8,6 +9,7 @@ import { IconComponent } from '../../shared/icon/icon.component';
 import { TournamentStore } from '../../store/tournament.store';
 import { BlindTimerComponent } from '../blind-timer/blind-timer.component';
 import { TournamentLeaderboardComponent } from '../tournament-leaderboard/tournament-leaderboard.component';
+import { TournamentCreateComponent } from '../tournament-create/tournament-create.component';
 import {
   MyTournamentStatus,
   TournamentDetail,
@@ -25,7 +27,8 @@ import {
 @Component({
   selector: 'app-tournament-lobby',
   standalone: true,
-  imports: [DecimalPipe, DatePipe, RouterLink, IconComponent, BlindTimerComponent, TournamentLeaderboardComponent],
+  imports: [DecimalPipe, DatePipe, FormsModule, RouterLink, IconComponent, BlindTimerComponent, TournamentLeaderboardComponent,
+    TournamentCreateComponent],
   providers: [TournamentStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -52,9 +55,10 @@ import {
             </span>
           </div>
           <p class="subtitle">
-            {{ typeText() }} · {{ t.seatsPerTable }}-handed
+            {{ typeText() }} · {{ t.seatsPerTable }}-handed · play chips
             @if (t.createdByName) { · organised by {{ t.createdByName }} }
           </p>
+          @if (t.description) { <p class="description" data-cy="tournament-description">{{ t.description }}</p> }
         </header>
 
         @if (error()) {
@@ -91,23 +95,54 @@ import {
                   @case ('AWAITING_REBUY') {
                     <span class="warn" data-cy="rebuy-offer">You are out of chips — rebuy within {{ rebuyCountdown() }}s to stay in.</span>
                   }
+                  @case ('DISQUALIFIED') {
+                    <span class="warn" data-cy="my-disqualified">Your entry was disqualified.</span>
+                  }
                   @default {
-                    <span class="muted">You finished {{ ordinal(me()!.finishPosition) }}
-                      @if ((me()!.prizeWon) > 0) { — won <strong class="money">{{ me()!.prizeWon | number }}</strong> }
-                    </span>
+                    @if (me()!.finishPosition) {
+                      <span class="muted">You finished {{ ordinal(me()!.finishPosition) }}
+                        @if ((me()!.prizeWon) > 0) { — won <strong class="money">{{ me()!.prizeWon | number }}</strong> }
+                      </span>
+                    } @else {
+                      <span class="muted" data-cy="my-place-pending">You are out. Your place is settled when late registration closes.</span>
+                    }
                   }
                 }
+                @if (me()!.entryNumber > 1) { <span class="muted"> · entry {{ me()!.entryNumber }}</span> }
+              } @else if (me()?.waitlisted) {
+                <span class="ok" data-cy="waitlist-position">You are number {{ me()!.waitlistPosition }} on the waiting list.</span>
+              } @else if (opensIn()) {
+                <span class="muted" data-cy="registration-opens">Registration opens {{ t.registrationOpensAt | date:'EEE d MMM, HH:mm' }}
+                  (in {{ opensIn() }}).</span>
               } @else if (canRegister()) {
                 <span class="muted">{{ spotsLeft() }} of {{ t.maxPlayers }} seats left.</span>
+              } @else if (t.status === 'REGISTERING' && spotsLeft() === 0) {
+                <span class="muted">Full{{ t.waitlistEnabled ? ' · ' + t.waitlistCount + ' waiting' : '' }}.</span>
               } @else if (isInProgress(t.status)) {
                 <span class="muted">Registration is closed. You can watch any table.</span>
               }
             </div>
 
             <div class="actions">
-              @if (!me()?.registered && canRegister()) {
+              @if (!me()?.registered && me()?.canRegister) {
                 <button type="button" class="btn btn-primary" (click)="store.register(t.id)" [disabled]="busy()" data-cy="register-btn">
                   Register · {{ t.buyIn | number }}
+                </button>
+              }
+              @if (me()?.canJoinWaitlist) {
+                <button type="button" class="btn btn-secondary" (click)="store.joinWaitlist(t.id)" [disabled]="busy()" data-cy="join-waitlist-btn">
+                  Join the waiting list
+                </button>
+              }
+              @if (me()?.waitlisted) {
+                <button type="button" class="btn btn-secondary" (click)="store.leaveWaitlist(t.id)" [disabled]="busy()" data-cy="leave-waitlist-btn">
+                  Leave the waiting list
+                </button>
+              }
+              @if (me()?.canReenter) {
+                <button type="button" class="btn btn-primary" (click)="store.reenter(t.id)" [disabled]="busy()" data-cy="reenter-btn">
+                  Re-enter · {{ t.buyIn | number }}
+                  <span class="btn-sub">({{ me()!.reentriesLeft }} left)</span>
                 </button>
               }
               @if (me()?.canUnregister) {
@@ -131,23 +166,31 @@ import {
                 </a>
               }
 
-              @if (me()?.organiser) {
+              <!-- The organiser runs it until it starts; after that, only an administrator can step in
+                   (the server decides either way). -->
+              @if (me()?.canControl) {
                 @if (t.status === 'REGISTERING') {
+                  <button type="button" class="btn btn-secondary" (click)="editing.set(true)" [disabled]="busy()" data-cy="edit-btn">
+                    Edit
+                  </button>
                   <button type="button" class="btn btn-secondary" (click)="store.start(t.id)"
                     [disabled]="busy() || t.registeredPlayers < t.minPlayers" data-cy="start-btn"
                     [title]="t.registeredPlayers < t.minPlayers ? 'Needs ' + t.minPlayers + ' players' : 'Start now'">
                     Start now
                   </button>
                 }
-                @if (isPlaying(t.status) || t.status === 'ON_BREAK') {
+                @if (me()?.admin && (isPlaying(t.status) || t.status === 'ON_BREAK')) {
                   <button type="button" class="btn btn-secondary" (click)="store.pause(t.id)" [disabled]="busy()" data-cy="pause-btn">Pause</button>
                 }
-                @if (t.status === 'PAUSED') {
+                @if (me()?.admin && t.status === 'PAUSED') {
                   <button type="button" class="btn btn-secondary" (click)="store.resume(t.id)" [disabled]="busy()" data-cy="resume-btn">Resume</button>
                 }
                 <button type="button" class="btn btn-quiet" (click)="confirmingCancel.set(true)" [disabled]="busy()" data-cy="cancel-btn">
                   Cancel tournament
                 </button>
+              }
+              @if (me()?.admin) {
+                <a class="btn btn-ghost" [routerLink]="['/admin/tournaments', t.id]" data-cy="manage-btn">Manage</a>
               }
             </div>
           }
@@ -192,12 +235,15 @@ import {
               <div><dt>Breaks</dt><dd>
                 @if (t.breakEveryLevels > 0) { {{ t.breakDurationMinutes }} min every {{ t.breakEveryLevels }} levels } @else { None }
               </dd></div>
+              @if (t.registrationOpensAt && t.status === 'REGISTERING') {
+                <div><dt>Registration opens</dt><dd>{{ t.registrationOpensAt | date:'EEE d MMM, HH:mm' }}</dd></div>
+              }
               @if (t.status === 'REGISTERING') {
                 <div><dt>Starts</dt><dd>
                   @if (t.scheduledStartTime) {
                     {{ t.scheduledStartTime | date:'EEE d MMM, HH:mm' }}
                     <span class="muted">(in {{ startsIn() }})</span>
-                  } @else if (t.type === 'SIT_AND_GO') { When full } @else { When the organiser starts it }
+                  } @else if (t.type === 'SIT_AND_GO') { When full } @else { When it is started }
                 </dd></div>
               }
               <div><dt>Late registration</dt><dd>
@@ -211,8 +257,12 @@ import {
                     <span class="muted">({{ t.totalAddOns }} so far)</span></dd></div>
                 }
               }
-              @if (t.type === 'BOUNTY') {
-                <div><dt>Bounty</dt><dd class="numeric">{{ t.bountyAmount | number }} per knockout</dd></div>
+              @if (t.type === 'REENTRY') {
+                <div><dt>Re-entries</dt><dd data-cy="reentries">Up to {{ t.maxReentries }} per player, while late registration is open</dd></div>
+              }
+              <div><dt>Time bank</dt><dd data-cy="time-bank">{{ t.timeBankSeconds ? t.timeBankSeconds + ' s per entry' : 'None' }}</dd></div>
+              @if (t.waitlistEnabled) {
+                <div><dt>Waiting list</dt><dd data-cy="waitlist-count">{{ t.waitlistCount }} waiting</dd></div>
               }
             </dl>
           </section>
@@ -229,8 +279,11 @@ import {
                 </div>
               }
             </div>
-            @if (t.status === 'REGISTERING' || t.lateRegistrationOpen) {
-              <p class="hint">Grows with every entry{{ t.type === 'REBUY' ? ', rebuy and add-on' : '' }}.</p>
+            @if (!t.payoutsFinal) {
+              <p class="hint" data-cy="payouts-provisional">Provisional: the pool grows with every entry{{ t.type === 'REBUY' ? ', rebuy and add-on' : '' }},
+                and the payouts are fixed once late registration{{ t.type === 'REBUY' ? ' and the rebuy period' : '' }} closes.</p>
+            } @else {
+              <p class="hint" data-cy="payouts-final">Final: the field is complete.</p>
             }
           </section>
 
@@ -264,7 +317,7 @@ import {
           <section class="panel" data-cy="blinds-panel">
             <h2>Blind structure</h2>
             <div class="blinds-table" data-cy="blind-structure">
-              <div class="blinds-header"><span>Level</span><span>Blinds</span><span>Ante</span></div>
+              <div class="blinds-header"><span>Level</span><span>Blinds</span><span>BB ante</span></div>
               @for (level of t.blindLevels; track level.level) {
                 <div class="blinds-row"
                   [class.current]="isInProgress(t.status) && t.currentLevel === level.level"
@@ -281,7 +334,7 @@ import {
                   </div>
                 }
               }
-              <p class="hint">The last level repeats if play goes beyond it.</p>
+              <p class="hint">Past the last level the blinds keep rising by the same steps.</p>
             </div>
           </section>
         </div>
@@ -290,13 +343,24 @@ import {
           <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
             <div class="modal-panel">
               <div class="modal-header"><h2 class="modal-title" id="cancel-title">Cancel this tournament?</h2></div>
-              <div class="modal-body"><p>Its tables close straight away and nobody is paid. This cannot be undone.</p></div>
+              <div class="modal-body">
+                <p>Its tables close straight away and nobody is paid. This cannot be undone.</p>
+                <label class="field-group">
+                  <span class="field-label">Reason{{ me()?.admin && t.status !== 'REGISTERING' ? '' : ' (optional)' }}</span>
+                  <textarea class="form-control" rows="2" maxlength="500" name="cancelReason"
+                    [ngModel]="cancelReason()" (ngModelChange)="cancelReason.set($event)" data-cy="cancel-reason"></textarea>
+                </label>
+              </div>
               <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" (click)="confirmingCancel.set(false)">Keep it</button>
                 <button type="button" class="btn btn-danger" (click)="cancel()" data-cy="confirm-cancel-btn">Cancel tournament</button>
               </div>
             </div>
           </div>
+        }
+
+        @if (editing()) {
+          <app-tournament-create [editing]="t" (saved)="onSaved()" (closed)="editing.set(false)" />
         }
       }
     </div>
@@ -311,6 +375,9 @@ import {
     .title-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-2); }
     .title-row h1 { margin: 0; font-size: var(--text-xl); color: var(--text-primary); }
     .subtitle { margin: var(--space-1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+    .description { margin: var(--space-2) 0 0; color: var(--text-secondary); font-size: var(--text-sm); max-width: 70ch; }
+    .btn-sub { font-weight: var(--weight-normal); opacity: 0.8; }
+    .field-group { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-3); }
 
     .status-badge { padding: 2px var(--space-3); border-radius: var(--radius-pill); font-size: var(--text-xs);
       font-weight: var(--weight-semibold); text-transform: uppercase; background: var(--fill-muted); color: var(--text-secondary); }
@@ -388,6 +455,9 @@ export class TournamentLobbyComponent implements OnInit, OnDestroy {
   private readonly now = toSignal(interval(1000).pipe(map(() => Date.now())), { initialValue: Date.now() });
 
   readonly confirmingCancel = signal(false);
+  readonly cancelReason = signal('');
+  /** The settings dialog is open: the organiser (or an administrator) changing them before the start. */
+  readonly editing = signal(false);
 
   readonly isInProgress = isInProgress;
   readonly isPlaying = isPlaying;
@@ -442,6 +512,14 @@ export class TournamentLobbyComponent implements OnInit, OnDestroy {
     return formatClock((new Date(start).getTime() - this.now()) / 1000);
   });
 
+  /** How long until registration opens, or '' once it has. */
+  readonly opensIn = computed(() => {
+    const t = this.t();
+    if (!t?.registrationOpensAt || t.status !== 'REGISTERING') return '';
+    const seconds = (new Date(t.registrationOpensAt).getTime() - this.now()) / 1000;
+    return seconds > 0 ? formatClock(seconds) : '';
+  });
+
   readonly winnerName = computed(() =>
     this.t()?.players.find(p => p.finishPosition === 1)?.playerName ?? '');
 
@@ -461,8 +539,15 @@ export class TournamentLobbyComponent implements OnInit, OnDestroy {
     const t = this.t();
     this.confirmingCancel.set(false);
     if (t) {
-      this.store.cancel(t.id);
+      this.store.cancel(t.id, this.cancelReason().trim() || null);
+      this.cancelReason.set('');
     }
+  }
+
+  onSaved(): void {
+    this.editing.set(false);
+    const t = this.t();
+    if (t) this.store.loadTournament(t.id);
   }
 
   isOverStatus(): boolean {

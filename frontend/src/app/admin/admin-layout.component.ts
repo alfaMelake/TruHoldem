@@ -1,0 +1,71 @@
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+
+import { IconComponent, IconName } from '../shared/icon/icon.component';
+
+/** One section of the administration area. */
+interface AdminSection {
+  path: string;
+  label: string;
+  icon: IconName;
+}
+
+/**
+ * The administration area: a navigation rail and the section on show.
+ *
+ * Administrators only. The route is guarded here, and every call the sections make is
+ * checked again by the server, which refuses anyone without the ADMIN role whatever this
+ * client shows. Sections are listed in {@link SECTIONS}; cash-game management is meant to
+ * be added there as a section of its own, beside the tournaments.
+ */
+export const SECTIONS: AdminSection[] = [
+  { path: 'tournaments', label: 'Tournaments', icon: 'tournament' },
+  { path: 'audit', label: 'Audit log', icon: 'history' },
+];
+
+@Component({
+  selector: 'app-admin-layout',
+  standalone: true,
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="admin" data-cy="admin-layout">
+      <nav class="admin-nav" aria-label="Administration">
+        <span class="admin-title">Admin</span>
+        @for (section of sections; track section.path) {
+          <a class="admin-link" [routerLink]="section.path" routerLinkActive="is-active"
+            [attr.data-cy]="'admin-nav-' + section.path">
+            <app-icon [name]="section.icon" [size]="16" />
+            {{ section.label }}
+          </a>
+        }
+      </nav>
+      <main class="admin-main">
+        <router-outlet />
+      </main>
+    </div>
+  `,
+  styles: [`
+    .admin { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 100%; max-width: 1440px; margin: 0 auto; }
+    .admin-nav { display: flex; flex-direction: column; gap: 2px; padding: var(--space-5) var(--space-3);
+      border-right: 1px solid var(--border-subtle); }
+    .admin-title { padding: 0 var(--space-3) var(--space-3); color: var(--text-muted); font-size: var(--text-2xs);
+      text-transform: uppercase; letter-spacing: 0.08em; }
+    .admin-link { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3);
+      border-radius: var(--radius-sm); color: var(--text-secondary); font-size: var(--text-sm); text-decoration: none; }
+    .admin-link:hover { background: var(--fill-subtle); color: var(--text-primary); }
+    .admin-link.is-active { background: var(--accent-dim); color: var(--text-primary); }
+    .admin-main { min-width: 0; padding: var(--space-5) var(--space-5) var(--space-10); }
+
+    @media (width <= 760px) {
+      .admin { grid-template-columns: minmax(0, 1fr); }
+      .admin-nav { flex-direction: row; flex-wrap: wrap; align-items: center; padding: var(--space-3) var(--space-4);
+        border-right: 0; border-bottom: 1px solid var(--border-subtle); }
+      .admin-title { padding: 0 var(--space-2) 0 0; }
+      .admin-main { padding: var(--space-4) var(--space-4) var(--space-8); }
+    }
+  `],
+})
+export class AdminLayoutComponent {
+  readonly sections = SECTIONS;
+}

@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        The rules-correctness work on the engine: one settlement for every hand, kept pot by
+        pot; the account of each settlement in the hand history.
+    -->
+    <changeSet id="24-pot-shares" author="truholdem">
+        <comment>How each pot of the last hand was paid: a row per eligible seat per pot</comment>
+        <createTable tableName="game_pot_shares">
+            <column name="game_id" type="UUID">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="game_pot_shares_pkey"/>
+            </column>
+            <column name="share_order" type="INTEGER">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="game_pot_shares_pkey"/>
+            </column>
+            <column name="pot_index" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="pot_amount" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="player_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="won" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint
+                baseTableName="game_pot_shares"
+                baseColumnNames="game_id"
+                constraintName="fk_pot_shares_game"
+                referencedTableName="poker_games"
+                referencedColumnNames="id"
+                onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="24-raise-rights-and-action-guards" author="truholdem">
+        <comment>
+            acted_bet_level: the bet a seat last acted at this round (-1 none), which decides
+            whether a short all-in has re-opened the betting to it. last_action_id: the
+            client's id of its last accepted action, so a retried action is not applied twice.
+            action_sequence: moves on with every decision, so a stale action is refused.
+        </comment>
+        <addColumn tableName="players">
+            <column name="acted_bet_level" type="INTEGER" defaultValueNumeric="-1">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_action_id" type="VARCHAR(64)"/>
+        </addColumn>
+        <addColumn tableName="poker_games">
+            <column name="action_sequence" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="24-blind-obligations" author="truholdem">
+        <comment>
+            New and returning cash players wait for the big blind or post; missed blinds are
+            owed. The last hand's blind seats mark which seats the blinds passed over.
+        </comment>
+        <addColumn tableName="players">
+            <column name="waiting_for_big_blind" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="post_blind_now" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="missed_small_blind" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="missed_big_blind" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <addColumn tableName="poker_games">
+            <column name="last_small_blind_seat" type="INTEGER" defaultValueNumeric="-1">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_big_blind_seat" type="INTEGER" defaultValueNumeric="-1">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="24-table-owner" author="truholdem">
+        <comment>The account that made a table, which (with administrators) alone may remove it</comment>
+        <addColumn tableName="poker_games">
+            <column name="created_by_user_id" type="UUID"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="24-hand-settlement" author="truholdem">
+        <comment>The account of how each recorded hand was settled</comment>
+        <addColumn tableName="hand_histories">
+            <column name="settlement" type="VARCHAR(4000)"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

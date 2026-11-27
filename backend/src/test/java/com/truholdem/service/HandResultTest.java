@@ -283,8 +283,9 @@ class HandResultTest {
             // What they came back with is theirs.
             assertThat(c.getChips()).isEqualTo(2000);
             HandHistory hand = saved();
-            assertThat(hand.getPlayers()).extracting(HandHistory.HandHistoryPlayer::getChipsBet).containsExactly(60, 10, 20);
-            assertThat(hand.getFinalPot()).isEqualTo(90);
+            // a's raise to 60 was only ever matched up to c's blind of 20: 40 of it comes back.
+            assertThat(hand.getPlayers()).extracting(HandHistory.HandHistoryPlayer::getChipsBet).containsExactly(20, 10, 20);
+            assertThat(hand.getFinalPot()).isEqualTo(50);
         }
 
         @Test
@@ -324,19 +325,23 @@ class HandResultTest {
             act(PlayerAction.FOLD, 0);
 
             HandHistory hand = saved();
+            // a's flop bet of 100 was never called, so it comes back rather than being "won".
             assertThat(hand.getActions()).extracting(HandHistory.ActionRecord::playerName)
-                    .containsExactly("b", "c", "a", "b", "c", "b", "a", "b");
+                    .containsExactly("b", "c", "a", "b", "c", "b", "a", "b", "a");
             assertThat(hand.getActions()).extracting(HandHistory.ActionRecord::action)
-                    .containsExactly("BLIND", "BLIND", "RAISE", "CALL", "FOLD", "CHECK", "BET", "FOLD");
+                    .containsExactly("BLIND", "BLIND", "RAISE", "CALL", "FOLD", "CHECK", "BET", "FOLD", "UNCALLED");
             assertThat(hand.getActions()).extracting(HandHistory.ActionRecord::amount)
-                    .containsExactly(10, 20, 60, 50, 0, 0, 100, 0);
+                    .containsExactly(10, 20, 60, 50, 0, 0, 100, 0, 100);
             // It ended on the flop.
             assertThat(hand.getBoard()).hasSize(3);
             assertThat(hand.getPlayers()).extracting(HandHistory.HandHistoryPlayer::getStartingChips).containsOnly(1000);
             assertThat(hand.getPlayers()).extracting(HandHistory.HandHistoryPlayer::getChipsBet)
-                    .containsExactly(160, 60, 20);
+                    .containsExactly(60, 60, 20);
             assertThat(hand.getPlayers()).extracting(HandHistory.HandHistoryPlayer::getChipsWon)
-                    .containsExactly(240, 0, 0);
+                    .containsExactly(140, 0, 0);
+            assertThat(hand.getFinalPot()).isEqualTo(140);
+            assertThat(hand.getSettlement())
+                    .isEqualTo("Returned 100 to a (nobody matched it). Main pot 140, eligible [a] -> a 140.");
             // Nobody showed.
             assertThat(hand.getPlayers()).noneMatch(HandHistory.HandHistoryPlayer::isShown);
         }

@@ -150,7 +150,7 @@ export const CHIP = {
   rx: 44,
   ry: 25,
   /** Thickness of one chip's edge; also how far each chip in a stack sits above the last. */
-  edge: 8,
+  edge: 14,
   pad: 4,
 } as const;
 export const CHIP_HEIGHT = CHIP.pad * 2 + CHIP.ry * 2 + CHIP.edge;

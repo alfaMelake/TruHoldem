@@ -28,7 +28,7 @@ import { LoadingScreenComponent } from '../../shared/loading-screen/loading-scre
 import { PlayingCardComponent } from '../../shared/playing-card/playing-card.component';
 import { TablesComponent } from '../../tables/tables.component';
 import { BuyInDialogComponent } from '../buy-in-dialog/buy-in-dialog.component';
-import { GameTableComponent } from '../game-table.component';
+import { GameTableComponent, TURN_FINAL_SECONDS } from '../game-table.component';
 
 /** A horizontal swipe has to travel this far, mostly sideways, to change tables. */
 const SWIPE_MIN_PX = 60;
@@ -58,12 +58,19 @@ const shortStakes = (stakes: string): string =>
       return amount >= 1000 ? `${+(amount / 1000).toFixed(2)}K` : digits;
     });
 
-/** The countdown drawn round a tab while the player is on the clock there. */
+/**
+ * The countdown drawn round a tab while the player is on the clock there, in the same two
+ * stages as the nameplate's: the first part of the turn in purple, then the last
+ * {@link TURN_FINAL_SECONDS} in red, each draining the ring from end to end. A straddle
+ * decision is all one purple stage.
+ */
 interface TurnRing {
   /** The table and its deadline: a new deadline is a new ring. */
   key: string;
-  /** The whole turn, in ms. */
-  total: number;
+  /** The purple stage, in ms; 0 for a turn no longer than the red one. */
+  first: number;
+  /** The red stage, in ms; 0 for a straddle decision. */
+  last: number;
   /** Negative: how far into the turn the ring starts. */
   delay: number;
 }
@@ -282,7 +289,14 @@ export class MultiTableComponent implements OnInit {
       if (!ring || Math.abs(ring.endsAt - state.turnEndsAt) > RING_JITTER_MS) {
         const total = state.turnSeconds * 1000;
         const left = Math.min(total, Math.max(0, state.turnEndsAt - now));
-        ring = { key: `${id}:${state.turnEndsAt}`, total, delay: -(total - left), endsAt: state.turnEndsAt };
+        const last = state.straddle ? 0 : Math.min(TURN_FINAL_SECONDS * 1000, total);
+        ring = {
+          key: `${id}:${state.turnEndsAt}`,
+          first: total - last,
+          last,
+          delay: -(total - left),
+          endsAt: state.turnEndsAt,
+        };
         this.ringCache.set(id, ring);
       }
       rings.set(id, ring);

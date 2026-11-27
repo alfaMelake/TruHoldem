@@ -4,7 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 
 import { TournamentTableComponent } from './tournament-table.component';
 import { TournamentStore } from '../../store/tournament.store';
-import { GameTableComponent } from '../../game-table/game-table.component';
+import { TournamentGameTableComponent } from '../tournament-game-table/tournament-game-table.component';
 import { FakeTournamentStore } from '../testing/fake-tournament-store';
 import { detail, me, standing } from '../testing/tournament-fixtures';
 import { TournamentTable } from '../../model/tournament';
@@ -14,15 +14,15 @@ const opening = signal(false);
 
 /** Stands in for the real table, which needs a live server -- and for the page's query for it. */
 @Component({
-  selector: 'app-game-table',
+  selector: 'app-tournament-game-table',
   standalone: true,
-  template: '<div data-cy="game-table" [attr.data-table]="tableId()"></div>',
-  providers: [{ provide: GameTableComponent, useExisting: forwardRef(() => StubGameTableComponent) }],
+  template: '<div data-cy="game-table" [attr.data-table]="tableId()" [attr.data-number]="tableNumber()"></div>',
+  providers: [{ provide: TournamentGameTableComponent, useExisting: forwardRef(() => StubGameTableComponent) }],
 })
 class StubGameTableComponent {
   readonly opening = opening;
   readonly tableId = input<string | null>(null);
-  readonly tournamentMode = input(false);
+  readonly tableNumber = input<number | null>(null);
   readonly exitTable = output<void>();
   readonly tableClosed = output<void>();
 }
@@ -63,7 +63,7 @@ describe('TournamentTableComponent', () => {
         set: { providers: [{ provide: TournamentStore, useValue: store }] },
       })
       .overrideComponent(TournamentTableComponent, {
-        remove: { imports: [GameTableComponent] },
+        remove: { imports: [TournamentGameTableComponent] },
         add: { imports: [StubGameTableComponent] },
       })
       .compileComponents();
@@ -225,7 +225,7 @@ describe('TournamentTableComponent', () => {
       }));
       fixture.detectChanges();
 
-      expect(el('panel-blinds')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('100,000/200,000 · ante 25,000');
+      expect(el('panel-blinds')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('100,000/200,000 · BB ante 25,000');
     });
 
     it('turns the sound on and off', () => {
@@ -236,6 +236,59 @@ describe('TournamentTableComponent', () => {
       press('tournament-sound-btn');
       expect(sound().getAttribute('aria-pressed')).toBe(before);
     });
+  });
+
+  it("shows the viewer's stack, in chips and in big blinds, and the table number on the table", async () => {
+    store.me$.next(me({ registered: true, status: 'PLAYING', chips: 3000, tableId: 'table-1', tableNumber: 1, gameId: 'game-1' }));
+    await create();
+    expect(el('my-stack')?.textContent).toContain('3,000');
+    expect(el('my-stack')?.textContent).toContain('150 BB');
+    expect(el('game-table')?.getAttribute('data-number')).toBe('1');
+  });
+
+  it('says payouts are provisional until the field is final', async () => {
+    await create();
+    expect(el('payouts-provisional')).not.toBeNull();
+    store.detail$.next(detail({ status: 'RUNNING', tables, payoutsFinal: true }));
+    fixture.detectChanges();
+    expect(el('payouts-provisional')).toBeNull();
+    expect(el('panel-payouts')?.textContent).toContain('260');
+  });
+
+  it('tells a player out before the field is final that their place comes later, and offers a re-entry', async () => {
+    store.detail$.next(detail({ status: 'LATE_REGISTRATION', type: 'REENTRY', tables, buyIn: 100, lateRegistrationOpen: true }));
+    store.me$.next(me({ registered: true, status: 'ELIMINATED', finishPosition: null, canReenter: true }));
+    await create();
+
+    expect(el('eliminated-overlay')?.textContent).toContain('out');
+    expect(el('place-pending')).not.toBeNull();
+    el('reenter-btn')!.click();
+    expect(store.reenter).toHaveBeenCalledWith('tournament-1');
+  });
+
+  it('says so when the tournament moves the player to another table', async () => {
+    // Built with real timers: faking them first would fake the scheduling the setup relies on.
+    await create();
+    jest.useFakeTimers();
+    try {
+      store.lastNotice$.next({ type: 'MOVED', tournamentId: 'tournament-1',
+        data: { tournamentName: 'Sunday Cup', fromTableNumber: 1, toTableNumber: 2, finalTable: false } });
+      fixture.detectChanges();
+      expect(el('tournament-notice')?.textContent).toContain('moved from table 1 to table 2');
+
+      jest.advanceTimersByTime(8_100);
+      fixture.detectChanges();
+      expect(el('tournament-notice')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('marks hand-for-hand and a final table about to form', async () => {
+    store.detail$.next(detail({ status: 'RUNNING', tables, handForHand: true, finalTablePending: true }));
+    await create();
+    expect(el('hand-for-hand')).not.toBeNull();
+    expect(el('final-table-pending')).not.toBeNull();
   });
 
   it('goes back to the lobby when the table is left', async () => {

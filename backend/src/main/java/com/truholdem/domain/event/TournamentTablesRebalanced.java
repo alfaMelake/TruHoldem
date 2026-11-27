@@ -40,5 +40,7 @@ public final class TournamentTablesRebalanced extends TournamentEvent {
     }
     
     
-    public record PlayerMove(UUID playerId, UUID fromTableId, UUID toTableId) {}
+    /** One player moved: who, from which table to which (ids and numbers, for the player's notice). */
+    public record PlayerMove(UUID playerId, String playerName, UUID fromTableId, int fromTableNumber,
+                             UUID toTableId, int toTableNumber) {}
 }

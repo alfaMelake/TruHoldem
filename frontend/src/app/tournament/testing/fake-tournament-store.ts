@@ -17,6 +17,7 @@ export class FakeTournamentStore {
   readonly busy$ = new BehaviorSubject<boolean>(false);
   readonly error$ = new BehaviorSubject<string | null>(null);
   readonly lastEvent$ = new BehaviorSubject<TournamentMessage | null>(null);
+  readonly lastNotice$ = new BehaviorSubject<TournamentMessage | null>(null);
 
   readonly loadTournaments = jest.fn();
   readonly followLobby = jest.fn();
@@ -26,6 +27,10 @@ export class FakeTournamentStore {
   readonly clearError = jest.fn();
   readonly register = jest.fn();
   readonly unregister = jest.fn();
+  readonly reenter = jest.fn();
+  readonly joinWaitlist = jest.fn();
+  readonly leaveWaitlist = jest.fn();
+  readonly update = jest.fn();
   readonly start = jest.fn();
   readonly pause = jest.fn();
   readonly resume = jest.fn();

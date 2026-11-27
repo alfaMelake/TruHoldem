@@ -35,6 +35,7 @@ export function measureAnchors(felt: HTMLElement, origin: DOMRect): SceneAnchors
     boxOf,
   );
   const potEl = felt.querySelector('[data-cy="pot-display"]');
+  const pileEl = laidOut(felt.querySelector('.pot-pile .chip-stack'));
   const centreEl = felt.querySelector('.table-centre');
   const centre = centreEl ? boxOf(centreEl) : null;
   const feltBox = boxOf(felt);
@@ -45,6 +46,7 @@ export function measureAnchors(felt: HTMLElement, origin: DOMRect): SceneAnchors
     centre: centre ? { x: centre.x, y: centre.y } : { x: feltBox.x, y: feltBox.y },
     board,
     pot: potEl ? boxOf(potEl) : null,
+    pile: pileEl ? boxOf(pileEl) : null,
     seats,
   };
 }

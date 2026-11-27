@@ -522,6 +522,23 @@ describe('HandHistoryService', () => {
       expect(chips('Bob')).toEqual([500, 490, 490, 470, 470, 0, 1010]);
     });
 
+    it('should count a straddle as the straddler’s bet, and say so', () => {
+      const straddled: ReplayData = {
+        ...allIn,
+        actions: [
+          { playerName: 'Alice', action: 'BLIND', amount: 10, phase: 'PRE_FLOP', total: 10 },
+          { playerName: 'Bob', action: 'BLIND', amount: 20, phase: 'PRE_FLOP', total: 20 },
+          { playerName: 'Carol', action: 'STRADDLE', amount: 40, phase: 'PRE_FLOP', total: 40 },
+        ],
+      };
+      const last = states(straddled)[3];
+
+      expect(last.pot).toBe(70);
+      expect(last.currentBet).toBe(40);
+      expect(last.players.find(p => p.name === 'Carol')!.chips).toBe(860);
+      expect(service.formatAction(straddled.actions[2])).toBe('Carol straddles to $40');
+    });
+
     it('should show the rest of the board at the end, when nobody was left to act', () => {
       const all = states(allIn);
 
@@ -556,15 +573,25 @@ describe('HandHistoryService', () => {
   });
 
   describe('The player\'s own hands', () => {
-    it('should be asked for as theirs', () => {
+    const mine = (scope: string) => (r: { url: string; params: { get(k: string): string | null } }) =>
+      r.url === `${apiUrl}/mine` && r.params.get('scope') === scope;
+
+    it('should be asked for as theirs, cash hands unless told otherwise', () => {
       service.getOwnHands().subscribe(hands => expect(hands).toEqual([]));
-      httpMock.expectOne(`${apiUrl}/mine`).flush([]);
+      httpMock.expectOne(mine('cash')).flush([]);
+    });
+
+    it('should keep tournament hands apart, one tournament at a time if asked', () => {
+      service.getOwnHands('tournament', 't-1').subscribe();
+      const req = httpMock.expectOne(mine('tournament'));
+      expect(req.request.params.get('tournamentId')).toBe('t-1');
+      req.flush([]);
     });
 
     it('should not be passed off as none when they cannot be had', () => {
       const failed = jest.fn();
       service.getOwnHands().subscribe({ error: failed });
-      httpMock.expectOne(`${apiUrl}/mine`).flush(null, { status: 500, statusText: 'Server Error' });
+      httpMock.expectOne(mine('cash')).flush(null, { status: 500, statusText: 'Server Error' });
       expect(failed).toHaveBeenCalled();
     });
   });

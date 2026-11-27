@@ -90,6 +90,62 @@ public class Player implements Persistable<UUID> {
     private int consecutiveTimeouts;
 
     /**
+     * Seconds of time bank left: extra time used automatically when the turn clock runs out.
+     * A tournament gives each entry a bank; cash seats have none.
+     */
+    @Column(name = "time_bank_seconds", nullable = false, columnDefinition = "integer not null default 0")
+    private int timeBankSeconds;
+
+    /** When this seat started drawing on its time bank this turn; null when it is not. */
+    @Column(name = "time_bank_started_at")
+    private java.time.Instant timeBankStartedAt;
+
+    /**
+     * Sat down at a tournament table since its last hand (moved there, a late entry). Such a
+     * seat is dealt in at once unless it is the next small blind or button seat.
+     */
+    @Column(name = "new_to_table", nullable = false, columnDefinition = "boolean not null default false")
+    private boolean newToTable;
+
+    public int getTimeBankSeconds() {
+        return timeBankSeconds;
+    }
+
+    public void setTimeBankSeconds(int timeBankSeconds) {
+        this.timeBankSeconds = Math.max(0, timeBankSeconds);
+    }
+
+    public java.time.Instant getTimeBankStartedAt() {
+        return timeBankStartedAt;
+    }
+
+    public void setTimeBankStartedAt(java.time.Instant timeBankStartedAt) {
+        this.timeBankStartedAt = timeBankStartedAt;
+    }
+
+    public boolean isUsingTimeBank() {
+        return timeBankStartedAt != null;
+    }
+
+    /** Charges the bank for the time used since it started, and stops using it. */
+    public void settleTimeBank(java.time.Instant now) {
+        if (timeBankStartedAt == null) {
+            return;
+        }
+        long used = Math.max(0, (java.time.Duration.between(timeBankStartedAt, now).toMillis() + 999) / 1000);
+        timeBankSeconds = (int) Math.max(0, timeBankSeconds - used);
+        timeBankStartedAt = null;
+    }
+
+    public boolean isNewToTable() {
+        return newToTable;
+    }
+
+    public void setNewToTable(boolean newToTable) {
+        this.newToTable = newToTable;
+    }
+
+    /**
      * Link to the authenticated user who owns this player.
      *
      * <p>Every seat belongs to a signed-in account -- that ownership is what decides
@@ -120,8 +176,8 @@ public class Player implements Persistable<UUID> {
     private Instant refillDeadline;
 
     /**
-     * Which hole cards the player has chosen to show the table once the hand is over:
-     * bit 0 the first card, bit 1 the second. Cleared with the hand.
+     * Which hole cards the player has chosen to show the table, during the hand or after
+     * it: bit 0 the first card, bit 1 the second. Cleared with the hand.
      */
     @Column(name = "shown_cards", columnDefinition = "integer not null default 0")
     private int shownCards;
@@ -137,6 +193,51 @@ public class Player implements Persistable<UUID> {
     /** The owning account's picture, copied on when the seat is taken. */
     @Column(name = "avatar_url")
     private String avatarUrl;
+
+    /**
+     * The bet this seat last acted at in the current betting round -- the table's current bet
+     * once its action was made -- or -1 when it has not acted in this round. Blinds and
+     * straddles are not actions.
+     *
+     * <p>What decides whether the seat may raise again: only once the bet has gone up by at
+     * least a full raise since it acted (TDA "re-opening the bet"). An all-in for less than a
+     * full raise does not re-open the betting to a seat that has already acted, though several
+     * such all-ins adding up to a full raise do.
+     */
+    @Column(name = "acted_bet_level", columnDefinition = "integer not null default -1")
+    private int actedBetLevel = -1;
+
+    /**
+     * The id the client gave this seat's last accepted action. The same id arriving again is
+     * the same action retried -- a double click, a resent request -- and is not applied twice.
+     */
+    @Column(name = "last_action_id", length = 64)
+    private String lastActionId;
+
+    /**
+     * Cash tables: seated but not dealt in until the big blind reaches this seat -- a player
+     * who has just sat down, rejoined, or come back owing blinds they missed. Waiting costs
+     * nothing; {@link #postBlindNow} is the way to be dealt in sooner. So nobody can play
+     * without paying for it by leaving before their big blind and sitting down again after.
+     */
+    @Column(name = "waiting_for_big_blind", columnDefinition = "boolean not null default false")
+    private boolean waitingForBigBlind;
+
+    /**
+     * The waiting player has chosen to post now: dealt into the next hand wherever they sit,
+     * posting a big blind (live) -- and a small blind (dead) if they missed one -- unless the
+     * hand puts them in a blind anyway.
+     */
+    @Column(name = "post_blind_now", columnDefinition = "boolean not null default false")
+    private boolean postBlindNow;
+
+    /** Cash tables: the small blind passed this seat while it sat out. */
+    @Column(name = "missed_small_blind", columnDefinition = "boolean not null default false")
+    private boolean missedSmallBlind;
+
+    /** Cash tables: the big blind passed this seat while it sat out. */
+    @Column(name = "missed_big_blind", columnDefinition = "boolean not null default false")
+    private boolean missedBigBlind;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "game_id")
@@ -204,6 +305,63 @@ public class Player implements Persistable<UUID> {
     public void resetBetForNewRound() {
         this.betAmount = 0;
         this.hasActed = false;
+        this.actedBetLevel = -1;
+    }
+
+    public int getActedBetLevel() {
+        return actedBetLevel;
+    }
+
+    public void setActedBetLevel(int actedBetLevel) {
+        this.actedBetLevel = actedBetLevel;
+    }
+
+    public String getLastActionId() {
+        return lastActionId;
+    }
+
+    public boolean isWaitingForBigBlind() {
+        return waitingForBigBlind;
+    }
+
+    public void setWaitingForBigBlind(boolean waitingForBigBlind) {
+        this.waitingForBigBlind = waitingForBigBlind;
+    }
+
+    public boolean isPostBlindNow() {
+        return postBlindNow;
+    }
+
+    public void setPostBlindNow(boolean postBlindNow) {
+        this.postBlindNow = postBlindNow;
+    }
+
+    public boolean isMissedSmallBlind() {
+        return missedSmallBlind;
+    }
+
+    public void setMissedSmallBlind(boolean missedSmallBlind) {
+        this.missedSmallBlind = missedSmallBlind;
+    }
+
+    public boolean isMissedBigBlind() {
+        return missedBigBlind;
+    }
+
+    public void setMissedBigBlind(boolean missedBigBlind) {
+        this.missedBigBlind = missedBigBlind;
+    }
+
+    /** Clears every blind obligation: the seat has paid, or been dealt in as a blind. */
+    public void clearBlindObligations() {
+        this.waitingForBigBlind = false;
+        this.postBlindNow = false;
+        this.missedSmallBlind = false;
+        this.missedBigBlind = false;
+    }
+
+    public void setLastActionId(String lastActionId) {
+        this.lastActionId = lastActionId;
     }
 
     

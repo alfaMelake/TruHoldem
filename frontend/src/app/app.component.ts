@@ -5,6 +5,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Subject, catchError, filter, map, of, startWith, takeUntil } from 'rxjs';
 import { AuthService } from './services/auth.service';
 import { SoundService } from './services/sound.service';
+import { TournamentNoticesService } from './services/tournament-notices.service';
 import { WalletService } from './services/wallet.service';
 import { NotificationComponent } from './shared/notification/notification.component';
 import { BrandLogoComponent } from './shared/brand-logo/brand-logo.component';
@@ -19,7 +20,12 @@ import { BRAND } from './shared/brand';
  * its page padding and stops the page scrolling for these. Everything else keeps
  * the normal scrolling document.
  */
-const IMMERSIVE_ROUTES = [/^\/game(\/|\?|$)/, /^\/tournaments\/[^/]+\/play(\/|\?|$)/];
+const IMMERSIVE_ROUTES = [
+  /^\/game(\/|\?|$)/,
+  /^\/tournaments\/[^/]+\/play(\/|\?|$)/,
+  // The tournament table's preview, in development builds.
+  /^\/dev\/tournament-table(\/|\?|$)/,
+];
 
 function isTablePage(url: string): boolean {
   return IMMERSIVE_ROUTES.some((route) => route.test(url));
@@ -36,6 +42,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly soundService = inject(SoundService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly tournamentNotices = inject(TournamentNoticesService);
   private readonly destroy$ = new Subject<void>();
 
   protected readonly wallet = inject(WalletService);
@@ -46,6 +53,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
   /** The signed-in account's name, or null when nobody is signed in. */
   readonly username = signal<string | null>(null);
+
+  /** The account is an administrator: the Admin link is shown. The server checks the role itself. */
+  readonly isAdmin = signal(false);
 
   readonly accountMenuOpen = signal(false);
   readonly mobileNavOpen = signal(false);
@@ -88,7 +98,13 @@ export class AppComponent implements OnInit, OnDestroy {
 
     this.auth.currentUser$
       .pipe(takeUntil(this.destroy$))
-      .subscribe((user) => this.username.set(user?.username ?? null));
+      .subscribe((user) => {
+        this.username.set(user?.username ?? null);
+        this.isAdmin.set(!!user?.roles?.includes('ADMIN'));
+      });
+
+    // Moved, out, a rebuy on offer, a result: told wherever the player is.
+    this.tournamentNotices.start();
 
     // A menu left open across a navigation would hang over the new page.
     this.router.events

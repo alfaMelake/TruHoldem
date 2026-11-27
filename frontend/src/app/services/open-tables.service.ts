@@ -37,6 +37,8 @@ export interface TableTabState {
   turnEndsAt: number | null;
   /** The whole length of a turn, in seconds. */
   turnSeconds: number | null;
+  /** The decision due is whether to straddle, on its own short clock drawn all in purple. */
+  straddle: boolean;
   /** The player folded the hand being played here. */
   folded: boolean;
   /** Chat messages that arrived while the chat board was shut. */

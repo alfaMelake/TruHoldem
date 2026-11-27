@@ -12,6 +12,8 @@ import { provideAnimationsAsync } from '@angular/platform-browser/animations/asy
 
 import { routes } from './app.routes';
 import { authInterceptor } from './interceptors/auth.interceptor';
+import { environment } from '../environments/environment';
+import { tournamentPreviewInterceptor } from './dev/tournament-preview/preview.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -44,7 +46,8 @@ export const appConfig: ApplicationConfig = {
     
     provideHttpClient(
       withFetch(), 
-      withInterceptors([authInterceptor])
+      // The tournament table preview's made-up data: development builds only.
+      withInterceptors(environment.production ? [authInterceptor] : [authInterceptor, tournamentPreviewInterceptor])
     ),
 
     

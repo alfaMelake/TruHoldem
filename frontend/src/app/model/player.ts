@@ -37,8 +37,24 @@ export class Player {
 	refillSecondsRemaining?: number | null;
 	/** Chips added during a hand, which join the stack when it ends. */
 	pendingTopUp?: number;
+	/** Tournament tables: seconds of time bank left, spent once the turn clock runs out. */
+	timeBankSeconds?: number;
+	/** Tournament tables: the turn clock ran out and this seat is on its time bank now. */
+	usingTimeBank?: boolean;
 	/** The owner's profile picture, if they have one. */
 	avatarUrl?: string | null;
+	/**
+	 * Whether this seat may bet or raise now, rather than only call or fold. Decided by the
+	 * server: a seat that has already acted and faces only a short all-in may not raise.
+	 */
+	canRaise?: boolean;
+	/** Cash tables: not dealt in until the big blind reaches this seat, or it posts. */
+	waitingForBigBlind?: boolean;
+	/** The waiting seat has chosen to post and be dealt into the next hand. */
+	postBlindNow?: boolean;
+	/** Blinds this seat missed while sitting out, owed if it posts to come back early. */
+	missedSmallBlind?: boolean;
+	missedBigBlind?: boolean;
 	chips: number;
 	betAmount: number;
 	totalBetInRound: number;

@@ -26,5 +26,9 @@
     <include file="db/changelog/19-lobby-tables.xml"/>
     <include file="db/changelog/20-phone-sign-in.xml"/>
     <include file="db/changelog/21-hand-history-results.xml"/>
+    <include file="db/changelog/22-forty-second-turns.xml"/>
+    <include file="db/changelog/23-straddles.xml"/>
+    <include file="db/changelog/24-engine-rules.xml"/>
+    <include file="db/changelog/25-tournament-system.xml"/>
 
 </databaseChangeLog>

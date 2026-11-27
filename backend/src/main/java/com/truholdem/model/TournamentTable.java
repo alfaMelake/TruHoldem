@@ -82,6 +82,21 @@ public class TournamentTable {
     @Column(name = "last_settled_hand", columnDefinition = "integer not null default 0")
     private int lastSettledHand;
 
+    /**
+     * The hand-for-hand round the hand being played here was dealt in; 0 when it was dealt
+     * outside hand-for-hand. Players busted in a hand-for-hand round are ranked together.
+     */
+    @Column(name = "dealt_round", nullable = false, columnDefinition = "integer not null default 0")
+    private int dealtRound;
+
+    public int getDealtRound() {
+        return dealtRound;
+    }
+
+    public void setDealtRound(int dealtRound) {
+        this.dealtRound = dealtRound;
+    }
+
     private Instant createdAt;
 
     private Instant closedAt;
