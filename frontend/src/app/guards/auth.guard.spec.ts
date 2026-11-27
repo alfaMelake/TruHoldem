@@ -3,6 +3,7 @@ import { UrlTree } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
 import { authGuard, adminGuard } from './auth.guard';
 import { AuthService } from '../services/auth.service';
+import { startAdminPreview, stopAdminPreview } from '../dev/admin-preview/admin-preview-mode';
 
 describe('Auth Guards', () => {
   let authService: jasmine.SpyObj<AuthService>;
@@ -79,6 +80,19 @@ describe('Auth Guards', () => {
 
       expect(result instanceof UrlTree).toBe(true);
       expect((result as UrlTree).toString()).toBe('/');
+    });
+
+    it('lets a tab in the admin preview through, with sample data and no account (development builds)', () => {
+      authService.isAuthenticated.and.returnValue(false);
+      startAdminPreview();
+      try {
+        const result = TestBed.runInInjectionContext(() => adminGuard({} as never, {} as never));
+        expect(result).toBe(true);
+      } finally {
+        stopAdminPreview();
+      }
+      const after = TestBed.runInInjectionContext(() => adminGuard({} as never, {} as never));
+      expect((after as UrlTree).toString()).toBe('/auth/login');
     });
   });
 });

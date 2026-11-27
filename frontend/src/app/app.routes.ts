@@ -1,6 +1,8 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
 import { gameGuard, replayGuard } from './guards/game.guard';
 import { adminGuard, authGuard } from './guards/auth.guard';
+import { startAdminPreview } from './dev/admin-preview/admin-preview-mode';
 import { lobbyGuard } from './guards/lobby.guard';
 import { environment } from '../environments/environment';
 
@@ -126,6 +128,16 @@ export const routes: Routes = [
   ...(environment.production
     ? []
     : [
+        // The admin dashboard with sample data and no server: turns the preview on for this
+        // tab, then opens the real admin pages.
+        {
+          path: 'dev/admin',
+          children: [],
+          canActivate: [() => {
+            startAdminPreview();
+            return inject(Router).createUrlTree(['/admin/tournaments']);
+          }],
+        },
         // The tournament table page with made-up data, to look at and work on its design
         // without a server or a running tournament. Pick the state in its corner.
         { path: 'dev/tournament-table', redirectTo: 'dev/tournament-table/preview', pathMatch: 'full' as const },
