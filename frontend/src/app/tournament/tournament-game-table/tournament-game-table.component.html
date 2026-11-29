@@ -224,7 +224,7 @@
 
 				<div class="bet-stack" *ngIf="player.betAmount > 0" data-cy="player-bet">
 					<span class="chip-stack" aria-hidden="true"></span>
-					<span class="bet-pill">
+					<span class="bet-pill" *ngIf="showBetAmounts()">
 						<span class="bet-amount numeric">{{ player.betAmount | chips: chipUnit() }}</span>
 					</span>
 				</div>
@@ -375,7 +375,7 @@
 					<button type="button" class="amount-input numeric" (click)="toggleKeypad()"
 						[disabled]="!canRaise()" [attr.aria-expanded]="keypadOpen()"
 						[attr.aria-label]="'Bet amount ' + betDisplay()" data-cy="raise-input">
-						{{ canRaise() ? betDisplay() : '—' }}
+						{{ canRaise() ? (chipUnit() && betDraft() === null && !keypadOpen() ? (betAmount() | chips: chipUnit()) : betDisplay()) : '—' }}
 					</button>
 
 					<button type="button" class="amount-step" (click)="nudgeBet(1)"
@@ -396,7 +396,7 @@
 
 				<ng-container *ngIf="canPlayerAct(); else notYourTurn">
 					<div class="action-buttons" *ngIf="!raising()" data-cy="action-buttons">
-						<button class="act act-fold" (click)="fold()" data-cy="fold-btn" type="button">
+						<button class="act act-fold" (click)="requestFold()" data-cy="fold-btn" type="button">
 							Fold
 						</button>
 
@@ -486,7 +486,7 @@
 					<ng-container *ngIf="!phone() || raising(); else raiseLabel">
 						<ng-container *ngIf="canRaise() && betIsAllIn(); else betLabel">All-In</ng-container>
 						<ng-template #betLabel>Bet</ng-template>
-						<span class="act-sub numeric">{{ !canRaise() ? '—' : betDraft() !== null || (keypadOpen() && !phone()) ? betDisplay() : (betAmount() | number) }}</span>
+						<span class="act-sub numeric">{{ !canRaise() ? '—' : betDraft() !== null || (keypadOpen() && !phone()) ? betDisplay() : (betAmount() | chips: chipUnit()) }}</span>
 					</ng-container>
 					<ng-template #raiseLabel>Raise</ng-template>
 				</button>
@@ -536,6 +536,24 @@
 			<ng-template #noStats>
 				<p class="profile-empty">{{ profileStatsLoading() ? 'Loading stats…' : 'No stats yet.' }}</p>
 			</ng-template>
+		</div>
+	</div>
+
+	<!-- Folding when checking is free: asked first, if Settings says so. Gone if the turn is. -->
+	<div class="modal-backdrop" *ngIf="foldConfirmOpen() && canPlayerAct() && canCheck()" role="dialog"
+		aria-modal="true" aria-labelledby="fold-confirm-title" tabindex="-1" (keydown.escape)="cancelFold()"
+		(click)="$event.target === $event.currentTarget && cancelFold()" data-cy="fold-confirm">
+		<div class="modal-panel">
+			<div class="modal-header">
+				<h2 class="modal-title" id="fold-confirm-title">Fold when you can check?</h2>
+			</div>
+			<div class="modal-body">
+				<p>Checking costs nothing and keeps you in the hand.</p>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn-danger" (click)="confirmFold()" data-cy="confirm-fold-btn">Fold anyway</button>
+				<button type="button" class="btn-primary" (click)="checkInstead()" data-cy="check-instead-btn">Check</button>
+			</div>
 		</div>
 	</div>
 

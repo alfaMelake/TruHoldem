@@ -30,5 +30,7 @@
     <include file="db/changelog/23-straddles.xml"/>
     <include file="db/changelog/24-engine-rules.xml"/>
     <include file="db/changelog/25-tournament-system.xml"/>
+    <include file="db/changelog/26-pot-settlement.xml"/>
+    <include file="db/changelog/27-run-it-twice.xml"/>
 
 </databaseChangeLog>

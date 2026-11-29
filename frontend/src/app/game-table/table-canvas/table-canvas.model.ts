@@ -46,6 +46,11 @@ export interface SceneState {
   board: CardLike[];
   /** The rabbit hunt's cards, drawn faded after the board. */
   rabbit: CardLike[];
+  /**
+   * Run twice: the second run's own cards, once it is being dealt -- each drawn under the
+   * first run's card in its place. Empty, or absent, when the board runs once.
+   */
+  secondRun?: CardLike[];
   dealerId: string | null;
   backColor: string;
   /** Seats the table has, to count round from the button when dealing. */
@@ -95,7 +100,7 @@ export interface SceneAnchors {
   height: number;
   /** The middle of the board, where cards are dealt from and mucked to. */
   centre: { x: number; y: number };
-  /** The board's cards in order: the community cards, then any rabbit cards. */
+  /** The board's cards in order: the community cards, then any rabbit cards, then any second run's. */
   board: Box[];
   /** The pot's label, over the board. */
   pot: Box | null;

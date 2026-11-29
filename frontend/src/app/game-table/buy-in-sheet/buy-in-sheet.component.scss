@@ -1,0 +1,451 @@
+// The Buy-In sheet, measured from the reference: a 375-wide design scaled to the screen
+// (`--mu` is one design px), its own colours for the sheet, the words and the icons, and the
+// site's blue for the slider and Buy-In And Accept.
+
+:host {
+  display: contents;
+}
+
+.bi-backdrop {
+  --mu: clamp(1px, 100vw / 375, 1.1px);
+  --bi-sheet: #12232d;
+  --bi-title: #f5ffff;
+  --bi-text: #f3ffff;
+  --bi-label: #aab7c0;
+  --bi-icon: #acc4d0;
+  --bi-close: #a8bac8;
+  --bi-field: #0f212f;
+  --bi-field-text: #aebfcf;
+  --bi-button: #2f4553;
+  --bi-button-text: #eefdff;
+  --bi-mark: #f8fdff;
+  --bi-note: #a8b8c5;
+  --bi-blue: var(--accent);
+  --bi-thumb: calc(18 * var(--mu));
+  // Where the sheet's layer starts: under the app's header, except on a phone. It is at the
+  // end of the page, above the header, so this is what keeps the header uncovered.
+  --bi-top: var(--header-height);
+
+  inset: var(--bi-top) 0 0;
+}
+
+@media (width <= 900px) {
+  .bi-backdrop {
+    --bi-top: var(--header-height-mobile);
+  }
+}
+
+.bi-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: calc(375 * var(--mu) + 2px);
+  max-height: calc(100dvh - var(--bi-top) - var(--space-8));
+  overflow-y: auto;
+  padding: 0 calc(16 * var(--mu)) calc(23.4 * var(--mu));
+  background: var(--bi-sheet);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+  color: var(--bi-text);
+  font-family: var(--font-sans);
+  font-weight: 400;
+  animation: modal-in var(--duration-base) var(--ease-out);
+}
+
+// The buttons here have their own sizes, measured; the touch floor elsewhere would undo them.
+button {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  font-family: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--bi-blue);
+    outline-offset: 2px;
+  }
+}
+
+// ------------------------------------------------------------------ heading --
+.bi-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(66.6 * var(--mu));
+}
+
+.bi-title {
+  position: relative;
+  top: calc(-1.4 * var(--mu));
+  margin: 0;
+  color: var(--bi-title);
+  font-size: calc(22.5 * var(--mu));
+  font-weight: 700;
+  line-height: 1;
+}
+
+.bi-close {
+  display: grid;
+  place-items: center;
+  width: calc(32 * var(--mu));
+  height: calc(32 * var(--mu));
+  margin-right: calc(-4.2 * var(--mu));
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  color: var(--bi-close);
+
+  svg {
+    width: calc(14 * var(--mu));
+    height: calc(14 * var(--mu));
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+  }
+
+  &:hover:not(:disabled) {
+    color: var(--bi-text);
+  }
+}
+
+// ---------------------------------------------------------------- the facts --
+.bi-facts {
+  flex: none;
+  margin: calc(39.65 * var(--mu)) 0 0;
+  font-size: calc(14 * var(--mu));
+  line-height: calc(28.1 * var(--mu));
+}
+
+.bi-fact {
+  position: relative;
+  padding-left: calc(36.3 * var(--mu));
+  white-space: nowrap;
+
+  dt,
+  dd {
+    display: inline;
+    margin: 0;
+  }
+
+  dt {
+    color: var(--bi-label);
+  }
+
+  // A word space after the label: the template's own spaces between tags are not kept.
+  dd {
+    margin-left: calc(4 * var(--mu));
+    color: var(--bi-text);
+  }
+
+  // Available balance has no icon, and starts under the middle of the icons.
+  &.is-plain {
+    padding-left: calc(12.1 * var(--mu));
+
+    dd {
+      margin-left: calc(8 * var(--mu));
+    }
+  }
+}
+
+.bi-chip,
+.bi-card {
+  position: absolute;
+}
+
+.bi-chip {
+  top: calc(5.75 * var(--mu));
+  left: calc(2.6 * var(--mu));
+  width: calc(18.4 * var(--mu));
+  height: calc(18.4 * var(--mu));
+  color: var(--bi-icon);
+}
+
+.bi-card {
+  top: calc(6.7 * var(--mu));
+  left: calc(-0.6 * var(--mu));
+  width: calc(24.8 * var(--mu));
+  height: calc(16.3 * var(--mu));
+}
+
+// --------------------------------------------------------------- the amount --
+.bi-amount {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(8 * var(--mu));
+  height: calc(41.2 * var(--mu));
+  margin-top: calc(37.4 * var(--mu));
+}
+
+input.bi-input {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0 calc(8 * var(--mu)) calc(4 * var(--mu));
+  background: var(--bi-field);
+  border: 0;
+  border-radius: calc(4 * var(--mu));
+  box-shadow: none;
+  color: var(--bi-field-text);
+  font-family: var(--font-sans);
+  font-size: calc(13 * var(--mu));
+  font-variant-numeric: normal;
+
+  &:focus {
+    outline: none;
+    box-shadow: inset 0 0 0 1px var(--bi-blue);
+  }
+
+  &:disabled {
+    opacity: 1;
+    cursor: default;
+  }
+}
+
+.bi-auto {
+  padding: 0 calc(6 * var(--mu)) calc(1.3 * var(--mu));
+  background: var(--bi-button);
+  border: 0;
+  border-radius: calc(6 * var(--mu));
+  color: var(--bi-button-text);
+  font-size: calc(16 * var(--mu));
+  line-height: calc(15.7 * var(--mu));
+}
+
+// --------------------------------------------------------------- the slider --
+// The stops and the rail are drawn under a bare range input, whose thumb they follow: a
+// thumb's middle runs from half its width in from one end to half its width from the other.
+.bi-slider {
+  position: relative;
+  flex: none;
+  margin: calc(28.6 * var(--mu)) calc(7 * var(--mu)) 0;
+}
+
+.bi-track {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--bi-thumb);
+  pointer-events: none;
+}
+
+.bi-rail {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--bi-thumb) / 2);
+  width: calc(100% - var(--bi-thumb));
+  height: calc(4 * var(--mu));
+  background: var(--bi-button);
+  transform: translateY(-50%);
+
+  &.is-on {
+    width: calc(var(--fill) * (100% - var(--bi-thumb)));
+    background: var(--bi-blue);
+  }
+}
+
+.bi-stop {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--bi-thumb) / 2 + var(--at) * (100% - var(--bi-thumb)));
+  width: calc(10.5 * var(--mu));
+  height: calc(10.5 * var(--mu));
+  background: var(--bi-button);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+
+  &.is-on {
+    background: var(--bi-blue);
+  }
+}
+
+input.bi-range {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--bi-thumb);
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  appearance: none;
+  cursor: pointer;
+
+  &::-webkit-slider-runnable-track {
+    height: var(--bi-thumb);
+    background: transparent;
+    border: 0;
+  }
+
+  &::-webkit-slider-thumb {
+    width: var(--bi-thumb);
+    height: var(--bi-thumb);
+    margin-top: 0;
+    background: var(--bi-blue);
+    border: 0;
+    border-radius: 50%;
+    box-shadow: none;
+    appearance: none;
+    transition: none;
+  }
+
+  &:hover::-webkit-slider-thumb,
+  &:focus-visible::-webkit-slider-thumb {
+    transform: none;
+  }
+
+  &:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--bi-text);
+    outline-offset: 1px;
+  }
+
+  &::-moz-range-track {
+    height: var(--bi-thumb);
+    background: transparent;
+    border: 0;
+  }
+
+  &::-moz-range-thumb {
+    width: var(--bi-thumb);
+    height: var(--bi-thumb);
+    background: var(--bi-blue);
+    border: 0;
+    border-radius: 50%;
+    box-shadow: none;
+  }
+
+  &:disabled {
+    opacity: 1;
+    cursor: default;
+  }
+}
+
+.bi-marks {
+  position: relative;
+  height: calc(13 * var(--mu));
+  margin-top: calc(1 * var(--mu));
+  color: var(--bi-mark);
+  font-size: calc(13 * var(--mu));
+  font-weight: 700;
+  line-height: 1;
+}
+
+.bi-mark {
+  position: absolute;
+  top: 0;
+  left: calc(var(--bi-thumb) / 2 + var(--at) * (100% - var(--bi-thumb)));
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+// ------------------------------------------------------------ quick amounts --
+.bi-presets {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, 1fr);
+  gap: calc(8 * var(--mu));
+  margin-top: calc(42.6 * var(--mu));
+}
+
+.bi-preset {
+  height: calc(40 * var(--mu));
+  padding: 0 0 calc(1.3 * var(--mu));
+  background: var(--bi-button);
+  border: 0;
+  border-radius: calc(6 * var(--mu));
+  color: var(--bi-button-text);
+  font-size: calc(16 * var(--mu));
+  white-space: nowrap;
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+// --------------------------------------------------- notes about this buy-in --
+.bi-line {
+  flex: none;
+  margin: calc(16 * var(--mu)) 0 0;
+  color: var(--bi-note);
+  font-size: calc(12 * var(--mu));
+  line-height: 1.35;
+
+  &.is-error {
+    color: var(--danger-hover);
+  }
+}
+
+// ------------------------------------------------------------------ the foot --
+// On a phone the sheet is the screen's height and this sits at the bottom of it; in a box
+// it follows the quick amounts.
+.bi-foot {
+  flex: none;
+  margin-top: auto;
+  padding-top: calc(40 * var(--mu));
+}
+
+.bi-accept {
+  display: block;
+  width: 100%;
+  height: calc(44 * var(--mu));
+  padding: 0;
+  background: var(--bi-blue);
+  border: 0;
+  border-radius: calc(6 * var(--mu));
+  color: var(--bi-text);
+  font-size: calc(16 * var(--mu));
+
+  &:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+// ------------------------------------------------------------------ a phone --
+// The whole screen, header and footer too, its top corners rounded, coming up from the
+// bottom. Buy-In And Accept stays where the reference has it, clear of the bottom edge.
+@media (width <= 680px) {
+  .bi-backdrop {
+    --bi-top: 0px;
+
+    align-items: stretch;
+    padding: 0;
+  }
+
+  .bi-panel {
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    padding-bottom: calc(66.7 * var(--mu));
+    border: 0;
+    border-radius: calc(13 * var(--mu)) calc(13 * var(--mu)) 0 0;
+    box-shadow: none;
+    animation: bi-rise var(--duration-base) var(--ease-out);
+  }
+}
+
+@keyframes bi-rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bi-panel {
+    animation: none;
+  }
+}

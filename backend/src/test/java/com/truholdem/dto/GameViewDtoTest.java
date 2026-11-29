@@ -4,6 +4,7 @@ import com.truholdem.model.Card;
 import com.truholdem.model.Game;
 import com.truholdem.model.GamePhase;
 import com.truholdem.model.Player;
+import com.truholdem.model.PotShare;
 import com.truholdem.model.Suit;
 import com.truholdem.model.Value;
 
@@ -143,15 +144,40 @@ class GameViewDtoTest {
         @DisplayName("a contested hand reveals the winner to everyone")
         void contestedHandRevealsTheWinner() {
             Game game = table();
+            Player alice = game.getPlayers().get(0);
             Player bob = game.getPlayers().get(1);
             game.setPhase(GamePhase.SHOWDOWN);
             game.setFinished(true);
             game.getWinnerIds().add(bob.getId());
+            // As the settlement records it: one pot both could win, and bob took it.
+            game.getPotShares().add(new PotShare(0, 200, alice.getId(), 0));
+            game.getPotShares().add(new PotShare(0, 200, bob.getId(), 200));
 
             GameViewDto view = GameViewDto.forViewer(game, ALICE_USER);
 
             assertThat(seatNamed(view, "bob").hand()).hasSize(2);
             assertThat(seatNamed(view, "bob").revealed()).isTrue();
+        }
+
+        @Test
+        @DisplayName("a seat that only took a pot nobody else could win is not turned face up")
+        void uncontestedSidePotRevealsNothing() {
+            Game game = table();
+            Player alice = game.getPlayers().get(0);
+            Player bob = game.getPlayers().get(1);
+            game.setPhase(GamePhase.SHOWDOWN);
+            game.setFinished(true);
+            game.getWinnerIds().add(alice.getId());
+            game.getWinnerIds().add(bob.getId());
+            // Alice won the main pot both could win; bob took back a side pot only he could win.
+            game.getPotShares().add(new PotShare(0, 200, alice.getId(), 200));
+            game.getPotShares().add(new PotShare(0, 200, bob.getId(), 0));
+            game.getPotShares().add(new PotShare(1, 150, bob.getId(), 150));
+
+            GameViewDto view = GameViewDto.forViewer(game, ALICE_USER);
+
+            assertThat(seatNamed(view, "bob").hand()).isEmpty();
+            assertThat(seatNamed(view, "bob").revealed()).isFalse();
         }
 
         @Test

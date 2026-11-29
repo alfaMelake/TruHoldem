@@ -100,7 +100,7 @@ test.describe('a table starting with a player already waiting', () => {
     const sit = async (client: PokerClient) => {
       await client.page.goto('/tables');
       await client.page.getByTestId('table-card').filter({ hasText: LOBBY_TABLE }).getByTestId('join-table-btn').click();
-      await client.page.getByTestId('buyin-join-btn').click();
+      await client.page.getByTestId('buyin-accept-btn').click();
       await expect(client.page.getByTestId('poker-table')).toBeVisible();
     };
 

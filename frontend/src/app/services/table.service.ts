@@ -175,6 +175,11 @@ export class TableService {
     return this.http.post<Game>(`${this.API_URL}/${tableId}/straddle/${playerId}`, { straddle }, ownErrors());
   }
 
+  /** Answers the choice put to the players all in: run the board twice (true) or once. */
+  runIt(tableId: string, playerId: string, twice: boolean): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/run-it/${playerId}`, { twice }, ownErrors());
+  }
+
   startHand(tableId: string): Observable<unknown> {
     return this.http.post(`${this.API_URL}/${tableId}/start`, {});
   }

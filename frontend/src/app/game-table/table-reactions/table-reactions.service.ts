@@ -200,7 +200,8 @@ export class TableReactionsService implements OnDestroy {
 
     if (reaction.kind === 'EMOTE' && isEmote(reaction.item)) {
       this.showEmote(reaction.fromPlayerId, reaction.item);
-    } else if (reaction.kind === 'THROW' && isThrowable(reaction.item) && reaction.targetPlayerId) {
+    } else if (reaction.kind === 'THROW' && isThrowable(reaction.item) && reaction.targetPlayerId
+      && this.settings.allowThrowables()) {
       this._flights.next({
         key: this.nextKey++,
         item: reaction.item,

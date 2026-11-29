@@ -31,7 +31,9 @@ export function measureAnchors(felt: HTMLElement, origin: DOMRect): SceneAnchors
   });
 
   const board = Array.from(
-    felt.querySelectorAll('.board [data-cy="community-card"], .board [data-cy="rabbit-card"]'),
+    felt.querySelectorAll(
+      '.board [data-cy="community-card"], .board [data-cy="rabbit-card"], .board [data-cy="second-run-card"]',
+    ),
     boxOf,
   );
   const potEl = felt.querySelector('[data-cy="pot-display"]');

@@ -332,9 +332,36 @@ class TableExtrasTest {
             allInAndCall(instant, table);
 
             assertThat(table.isFinished()).isTrue();
-            assertThat(alice.getPendingTopUp()).isZero();
             // Alice won bob's stack too; the top-up only adds what still fits under 2000.
             assertThat(alice.getChips()).isEqualTo(2000);
+            // What does not fit is not thrown away: it waits, still hers, and shows on her seat.
+            assertThat(alice.getPendingTopUp()).isEqualTo(300);
+            assertThat(broadcastSeat(table, alice).pendingTopUp()).isEqualTo(300);
+        }
+
+        @Test
+        @DisplayName("adds a top-up that did not fit once the stack has room for it")
+        void carriesWhatDidNotFitForward() {
+            Game table = table(instant);
+            Player alice = seat(instant, table, "alice", aliceUser);
+            Player bob = seat(instant, table, "bob", bobUser);
+            instant.startTableHand(table.getId());
+            instant.topUp(table.getId(), alice.getId(), 300);
+            rig(table, alice, bob);
+            allInAndCall(instant, table);
+            assertThat(alice.getPendingTopUp()).isEqualTo(300);
+
+            // Bob refills and wins the next hand's 1000 each: alice is down to 1000, and the 300
+            // that waited now fits and joins her stack.
+            instant.refill(table.getId(), bob.getId(), 1000);
+            instant.startTableHand(table.getId());
+            rig(table, bob, alice);
+            allInAndCall(instant, table);
+
+            assertThat(table.isFinished()).isTrue();
+            assertThat(bob.getChips()).isEqualTo(2000);
+            assertThat(alice.getChips()).isEqualTo(1000 + 300);
+            assertThat(alice.getPendingTopUp()).isZero();
         }
 
         @Test

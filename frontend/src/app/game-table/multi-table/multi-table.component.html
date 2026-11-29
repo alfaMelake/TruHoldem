@@ -9,22 +9,70 @@
 				<app-icon [name]="menuOpen() ? 'close' : 'menu'" [size]="18" [strokeWidth]="2.75" />
 			</button>
 
-			<div class="mt-menu-list" *ngIf="menuOpen()" role="menu" data-cy="table-menu">
-				<button type="button" role="menuitem" class="mt-menu-item" (click)="goToLobby()" data-cy="lobby-btn">
-					<app-icon name="back" [size]="16" />
-					Lobby
-				</button>
-				<button type="button" role="menuitem" class="mt-menu-item" (click)="toggleSound()"
-					[attr.aria-pressed]="soundEnabled()" data-cy="sound-btn">
-					<app-icon [name]="soundEnabled() ? 'volume' : 'volume-off'" [size]="16" />
-					{{ soundEnabled() ? 'Sound on' : 'Sound off' }}
-				</button>
-				<button type="button" role="menuitem" class="mt-menu-item is-danger" *ngIf="open.activeId()"
-					(click)="closeActiveTable()" data-cy="leave-table-btn">
-					<app-icon name="logout" [size]="16" />
-					{{ activeSeated() ? 'Leave table' : 'Close table' }}
-				</button>
-			</div>
+			<!-- The menu: a panel from the left, over the header and the table, whose dimmed
+			     remainder closes it. Items that can do nothing now are shown faded, and stay so. -->
+			<ng-container *ngIf="menuOpen()">
+				<div class="mt-scrim" appToBody (click)="closeMenus()" aria-hidden="true" data-cy="table-menu-scrim"></div>
+				<nav class="mt-drawer" appToBody role="menu" aria-label="Table menu" data-cy="table-menu">
+					@if (menuPage() === 'settings') {
+						<!-- Settings: its own page in the panel, with the way back at the top. -->
+						<div class="mt-drawer-page" data-cy="table-menu-settings">
+							<button type="button" role="menuitem" class="mt-drawer-back" #menuBack (click)="closeSettings()"
+								aria-label="Back to the menu" data-cy="menu-settings-back">
+								<app-table-menu-icon class="mt-drawer-back-icon" name="back" />
+								<span class="mt-drawer-title">Settings</span>
+							</button>
+							@for (setting of settings; track setting.cy) {
+								<button type="button" role="menuitem" class="mt-drawer-item is-setting" (click)="openSetting(setting.section)"
+									[attr.data-cy]="setting.cy">
+									<span>{{ setting.name }}</span>
+									<app-table-menu-icon class="mt-drawer-chevron is-small" name="chevron" />
+								</button>
+							}
+						</div>
+					} @else {
+						<button type="button" role="menuitem" class="mt-drawer-item" (click)="standUp()"
+							[class.is-off]="!canStandUp()" [attr.aria-disabled]="!canStandUp()" data-cy="menu-stand-up">
+							<app-table-menu-icon class="mt-drawer-icon" name="stand-up" />
+							<span>Stand Up</span>
+						</button>
+						<button type="button" role="menuitem" class="mt-drawer-item" (click)="leaveGame()"
+							[class.is-off]="!open.activeId()" [attr.aria-disabled]="!open.activeId()" data-cy="leave-table-btn">
+							<app-table-menu-icon class="mt-drawer-icon is-wide" name="leave" />
+							<span>Leave Game</span>
+						</button>
+						<button type="button" role="menuitem" class="mt-drawer-item" (click)="addMoney()"
+							[class.is-off]="!canAddMoney()" [attr.aria-disabled]="!canAddMoney()" data-cy="menu-add-money">
+							<app-table-menu-icon class="mt-drawer-icon is-wide" name="add-money" />
+							<span>Add Money To Table</span>
+						</button>
+						<button type="button" role="menuitem" class="mt-drawer-item" (click)="replay()" data-cy="menu-replay">
+							<app-table-menu-icon class="mt-drawer-icon" name="replay" />
+							<span>Replay</span>
+						</button>
+						<button type="button" role="menuitem" class="mt-drawer-item" (click)="openTableSettings()"
+							data-cy="menu-table-settings">
+							<app-table-menu-icon class="mt-drawer-icon is-table" name="table-settings" />
+							<span>Table Settings</span>
+						</button>
+						<button type="button" role="menuitem" class="mt-drawer-item" (click)="openSettings()" data-cy="menu-settings">
+							<app-table-menu-icon class="mt-drawer-icon is-gear" name="settings" />
+							<span>Settings</span>
+							<app-table-menu-icon class="mt-drawer-chevron" name="chevron" />
+						</button>
+						<button type="button" role="menuitem" class="mt-drawer-item" (click)="goToLobby()" data-cy="lobby-btn">
+							<app-table-menu-icon class="mt-drawer-icon is-wide" name="lobby" />
+							<span>Back To Lobby</span>
+						</button>
+					}
+				</nav>
+			</ng-container>
+
+			<!-- The table's Settings, opened from the menu on the page its item names. -->
+			@if (settingsSheet(); as sheet) {
+				<app-table-settings-sheet [section]="sheet.section" (back)="backFromSettingsSheet()"
+					(closed)="closeSettingsSheet()" />
+			}
 		</div>
 
 		<!-- The menu's Lobby, in one tap. -->
@@ -196,6 +244,6 @@
 		[reached]="restoring() ? 0.3 : 0.55"></app-loading-screen>
 
 	<!-- Quick Join's buy-in: the same dialog as an empty seat's, for the table it found. -->
-	<app-buy-in-dialog *ngIf="quickJoinTable() as table" [table]="table" heading="Quick Join"
+	<app-buy-in-dialog *ngIf="quickJoinTable() as table" [table]="table"
 		(joined)="onQuickJoined(table, $event)" (closed)="closeQuickJoin()"></app-buy-in-dialog>
 </div>

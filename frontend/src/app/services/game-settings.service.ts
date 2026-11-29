@@ -22,9 +22,39 @@ export interface GameSettings {
   /** Emotes and throwables played on the table, and chat shown over the seats. */
   showReactions: boolean;
 
+  /** Nothing from the hand just finished is offered to show: your cards are mucked. */
   autoMuck: boolean;
   showPotOdds: boolean;
   confirmActions: boolean;
+
+  /** With several tables open, the one where it is your turn comes on screen. */
+  showTableOnTurn: boolean;
+  /** A new seat waits for the big blind to reach it, rather than posting one to play at once. */
+  waitForBigBlind: boolean;
+  /** What each player has bet this round, written by their seat. The pot shows either way. */
+  showBetAmounts: boolean;
+  /** At a tournament table, stacks, bets and the pot counted in big blinds. */
+  tournamentStackInBigBlinds: boolean;
+  /** Fold asks first when checking would cost nothing. */
+  confirmFoldWhenCheck: boolean;
+  /** Things thrown at the seats: played on the table, and offered to throw. */
+  allowThrowables: boolean;
+}
+
+/**
+ * The Table settings page of the table's Settings: one box each. Animation is the card and
+ * chip animations together; Display Stack In BB is `stackInBigBlinds`, for cash tables.
+ */
+export interface TableSettings {
+  showTableOnTurn: boolean;
+  waitForBigBlind: boolean;
+  showBetAmounts: boolean;
+  tournamentStackInBigBlinds: boolean;
+  confirmFoldWhenCheck: boolean;
+  allowThrowables: boolean;
+  autoMuck: boolean;
+  stackInBigBlinds: boolean;
+  animations: boolean;
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
@@ -36,10 +66,31 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   stackInBigBlinds: false,
   streamMode: false,
   showReactions: true,
-  autoMuck: true,
+  autoMuck: false,
   showPotOdds: true,
   confirmActions: true,
+  showTableOnTurn: true,
+  waitForBigBlind: false,
+  showBetAmounts: true,
+  tournamentStackInBigBlinds: false,
+  confirmFoldWhenCheck: true,
+  allowThrowables: true,
 };
+
+const tableSettingsOf = (settings: GameSettings): TableSettings => ({
+  showTableOnTurn: settings.showTableOnTurn,
+  waitForBigBlind: settings.waitForBigBlind,
+  showBetAmounts: settings.showBetAmounts,
+  tournamentStackInBigBlinds: settings.tournamentStackInBigBlinds,
+  confirmFoldWhenCheck: settings.confirmFoldWhenCheck,
+  allowThrowables: settings.allowThrowables,
+  autoMuck: settings.autoMuck,
+  stackInBigBlinds: settings.stackInBigBlinds,
+  animations: settings.showCardAnimations && settings.showChipAnimations,
+});
+
+/** What Reset Settings puts the Table settings page back to. */
+export const DEFAULT_TABLE_SETTINGS: TableSettings = tableSettingsOf(DEFAULT_GAME_SETTINGS);
 
 const STORAGE_KEY = 'truholdem_game_settings';
 
@@ -60,6 +111,15 @@ export class GameSettingsService {
   readonly autoMuck = computed(() => this._settings().autoMuck);
   readonly showPotOdds = computed(() => this._settings().showPotOdds);
   readonly confirmActions = computed(() => this._settings().confirmActions);
+  readonly showTableOnTurn = computed(() => this._settings().showTableOnTurn);
+  readonly waitForBigBlind = computed(() => this._settings().waitForBigBlind);
+  readonly showBetAmounts = computed(() => this._settings().showBetAmounts);
+  readonly tournamentStackInBigBlinds = computed(() => this._settings().tournamentStackInBigBlinds);
+  readonly confirmFoldWhenCheck = computed(() => this._settings().confirmFoldWhenCheck);
+  readonly allowThrowables = computed(() => this._settings().allowThrowables);
+
+  /** The Table settings page's boxes, as they are saved. */
+  readonly tableSettings = computed(() => tableSettingsOf(this._settings()));
 
   constructor() {
     effect(() => this.save(this._settings()));
@@ -71,6 +131,12 @@ export class GameSettingsService {
 
   resetToDefaults(): void {
     this._settings.set({ ...DEFAULT_GAME_SETTINGS });
+  }
+
+  /** Saves the Table settings page: Animation sets both kinds of animation. */
+  saveTableSettings(table: TableSettings): void {
+    const { animations, ...rest } = table;
+    this.update({ ...rest, showCardAnimations: animations, showChipAnimations: animations });
   }
 
   private load(): GameSettings {

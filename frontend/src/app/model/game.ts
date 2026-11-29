@@ -131,6 +131,30 @@ export class Game {
 	 */
 	runningOut?: boolean;
 
+	/**
+	 * Cash tables: the players all in are choosing to run the rest of the board once or
+	 * twice. Nobody's cards are turned over and nothing is dealt until they have.
+	 */
+	runItDeciding?: boolean;
+
+	/** Seconds left to choose, while `runItDeciding`. */
+	runItSecondsRemaining?: number | null;
+
+	/** How long the players have to choose, in seconds. */
+	runItSeconds?: number;
+
+	/** How many times the hand's board is run: 1, or 2 once every player all in agreed. */
+	runCount?: number;
+
+	/** Run twice: how many board cards both runs share (out before the runs began). */
+	runItSharedCards?: number;
+
+	/**
+	 * Run twice: the second run's board, shared cards first, as far as it has been dealt.
+	 * `communityCards` is the first run's. Empty when the board runs once.
+	 */
+	secondBoard?: Card[];
+
 	constructor() {
 		this.currentPot = 0;
 		this.players = [];

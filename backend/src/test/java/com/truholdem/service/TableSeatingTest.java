@@ -19,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.truholdem.model.Game;
+import com.truholdem.model.PlayerAction;
 import com.truholdem.model.Player;
 import com.truholdem.model.TableStatus;
 import com.truholdem.repository.GameRepository;
@@ -312,8 +313,9 @@ class TableSeatingTest {
 
             pokerGameService.leaveTable(table.getId(), carol.getId());
             // The hand is still live between alice and bob; end it so the table is free.
-            table.setFinished(true);
-            table.setTableStatus(TableStatus.WAITING);
+            while (table.isHandInProgress()) {
+                pokerGameService.playerAct(table.getId(), table.getCurrentPlayer().getId(), PlayerAction.FOLD, 0);
+            }
 
             Game next = pokerGameService.startTableHand(table.getId());
 

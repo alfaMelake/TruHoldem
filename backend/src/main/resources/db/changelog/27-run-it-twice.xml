@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Run it once or twice, at cash tables.
+
+        poker_games.run_it_deadline     - until when the players all in may choose; null when
+                                          nobody is being asked.
+        poker_games.run_count           - how many times the hand's board is run: 1, or 2.
+        poker_games.run_it_shared_cards - board cards out before the runs began, shared by both.
+        game_second_board_cards         - the second run's board, shared cards first.
+        players.run_it_choice           - ONCE or TWICE; null until the seat answers.
+
+        Only adds: every existing table and hand carries on running its board once.
+    -->
+    <changeSet id="27-run-it-table" author="truholdem">
+        <comment>Whether a table's all-in players are choosing to run the board once or twice, and how many times it runs</comment>
+        <addColumn tableName="poker_games">
+            <column name="run_it_deadline" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="run_count" type="INTEGER" defaultValueNumeric="1">
+                <constraints nullable="false"/>
+            </column>
+            <column name="run_it_shared_cards" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="27-run-it-choice" author="truholdem">
+        <comment>Each seat's answer to running the board once or twice</comment>
+        <addColumn tableName="players">
+            <column name="run_it_choice" type="VARCHAR(8)"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="27-second-board" author="truholdem">
+        <comment>The second board of a hand run twice</comment>
+        <createTable tableName="game_second_board_cards">
+            <column name="game_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_second_board_game" references="poker_games(id)"
+                             deleteCascade="true"/>
+            </column>
+            <column name="suit" type="VARCHAR(10)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="card_value" type="VARCHAR(10)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="second_board_order" type="INT">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addPrimaryKey tableName="game_second_board_cards" columnNames="game_id, second_board_order"
+                       constraintName="pk_game_second_board_cards"/>
+    </changeSet>
+
+</databaseChangeLog>

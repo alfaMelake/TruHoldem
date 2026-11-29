@@ -8,6 +8,7 @@ import { Card } from '../../model/card';
 import { Game } from '../../model/game';
 import { AuthService } from '../../services/auth.service';
 import { OpenTablesService, TableTabState } from '../../services/open-tables.service';
+import { GameSettingsService } from '../../services/game-settings.service';
 import { MyTable, TableService, TableSummary } from '../../services/table.service';
 import { TablesComponent } from '../../tables/tables.component';
 import { BuyInDialogComponent, BuyInTable } from '../buy-in-dialog/buy-in-dialog.component';
@@ -33,6 +34,11 @@ class StubTableComponent {
   askToLeave = jest.fn();
   openAddStack = jest.fn();
   adoptSeat = jest.fn();
+  standUp = jest.fn();
+  askToStandUp = jest.fn();
+  leaveGame = jest.fn();
+  readonly canStandUp = signal(true);
+  readonly canAddMoney = signal(true);
   readonly tableInfo = computed<TableInfo>(() => ({
     name: `Table ${this.tableId()}`,
     game: "Texas Hold'em",
@@ -147,6 +153,58 @@ describe('MultiTableComponent', () => {
   }
 
   afterEach(() => localStorage.clear());
+
+  describe('Show Table On Your Turn', () => {
+    beforeEach(async () => {
+      await setup();
+      open.open('t2', 'Bole');
+      open.open('t3', 'Adama');
+      open.activate('t1');
+      fixture.detectChanges();
+    });
+
+    const turn = (id: string, endsIn: number) =>
+      open.report(id, state({ heroTurn: true, turnSeconds: 40, turnEndsAt: Date.now() + endsIn }));
+    const done = (id: string) => open.report(id, state({ heroTurn: false }));
+    const settle = () => {
+      fixture.detectChanges();
+      TestBed.tick();
+    };
+
+    it('brings the table where it is your turn on screen', () => {
+      turn('t2', 30_000);
+      settle();
+      expect(open.activeId()).toBe('t2');
+    });
+
+    it('waits while you are deciding on the table in front of you, then shows the next', () => {
+      turn('t1', 30_000);
+      settle();
+      turn('t3', 20_000);
+      settle();
+      expect(open.activeId()).toBe('t1');
+
+      done('t1');
+      settle();
+      expect(open.activeId()).toBe('t3');
+    });
+
+    it('shows each turn once: looking elsewhere while it waits is left alone', () => {
+      turn('t2', 30_000);
+      settle();
+      open.activate('t1');
+      done('t3');
+      settle();
+      expect(open.activeId()).toBe('t1');
+    });
+
+    it('stays put with the box unticked', () => {
+      TestBed.inject(GameSettingsService).update({ showTableOnTurn: false });
+      turn('t2', 30_000);
+      settle();
+      expect(open.activeId()).toBe('t1');
+    });
+  });
 
   describe('tabs', () => {
     beforeEach(async () => {
@@ -456,7 +514,6 @@ describe('MultiTableComponent', () => {
       const dialog = fixture.debugElement.query(By.directive(StubBuyInDialogComponent));
       expect(dialog).toBeTruthy();
       expect(dialog.componentInstance.table().id).toBe('q1');
-      expect(dialog.componentInstance.heading()).toBe('Quick Join');
       // Nobody is seated, and nothing opened, until the buy-in is confirmed.
       expect(open.tables().map(t => t.id)).toEqual(['t1']);
     });
@@ -513,6 +570,167 @@ describe('MultiTableComponent', () => {
       expect(component.pickerOpen()).toBe(false);
       expect(el('table-notice')!.textContent).toContain('6 tables');
       expect(open.count()).toBe(6);
+    });
+  });
+
+  describe('the table menu', () => {
+    const item = (cy: string) => document.body.querySelector(`[data-cy="${cy}"]`) as HTMLElement | null;
+    const view = () => fixture.debugElement.queryAll(By.directive(StubTableComponent))
+      .map(d => d.componentInstance as StubTableComponent)
+      .find(v => v.tableId() === 't1')!;
+    const openMenu = () => {
+      el('table-menu-btn')!.click();
+      fixture.detectChanges();
+    };
+    const press = (cy: string) => {
+      item(cy)!.click();
+      fixture.detectChanges();
+    };
+
+    beforeEach(async () => setup());
+
+    it('slides out over the whole page with its seven items, in order', () => {
+      openMenu();
+      const drawer = item('table-menu')!;
+      expect(drawer.parentElement).toBe(document.body);
+      const names = Array.from(drawer.querySelectorAll('.mt-drawer-item')).map(e => e.textContent!.trim());
+      expect(names).toEqual(['Stand Up', 'Leave Game', 'Add Money To Table', 'Replay', 'Table Settings', 'Settings', 'Back To Lobby']);
+      expect(item('menu-settings')!.querySelector('.mt-drawer-chevron')).toBeTruthy();
+    });
+
+    it('stands up and adds money through the table on screen, and closes', () => {
+      openMenu();
+      press('menu-stand-up');
+      // The table asks first; standing up waits for its yes.
+      expect(view().askToStandUp).toHaveBeenCalled();
+      expect(view().standUp).not.toHaveBeenCalled();
+      expect(item('table-menu')).toBeNull();
+
+      openMenu();
+      press('menu-add-money');
+      expect(view().openAddStack).toHaveBeenCalled();
+    });
+
+    it('fades Stand Up without a seat and Add Money with a full stack, which then do nothing', () => {
+      view().canStandUp.set(false);
+      view().canAddMoney.set(false);
+      openMenu();
+      expect(item('menu-stand-up')!.classList).toContain('is-off');
+      expect(item('menu-add-money')!.getAttribute('aria-disabled')).toBe('true');
+
+      press('menu-stand-up');
+      press('menu-add-money');
+      expect(view().askToStandUp).not.toHaveBeenCalled();
+      expect(view().openAddStack).not.toHaveBeenCalled();
+      expect(item('table-menu')).toBeTruthy();
+    });
+
+    it('leaves the game through the table, which asks first from a seat', () => {
+      openMenu();
+      press('leave-table-btn');
+      expect(view().leaveGame).toHaveBeenCalled();
+    });
+
+    it('goes back to the lobby like the home button', () => {
+      openMenu();
+      press('lobby-btn');
+      expect(navigate).toHaveBeenCalledWith(['/tables']);
+    });
+
+    it('opens the Settings sheet on Table settings from Table Settings, and its arrow goes back to the menu', () => {
+      openMenu();
+      press('menu-table-settings');
+      expect(navigate).not.toHaveBeenCalled();
+      expect(item('table-menu')).toBeNull();
+      expect(item('table-settings-sheet')!.parentElement).toBe(document.body);
+      expect(item('ts-section-btn')!.textContent).toContain('Table Settings');
+      expect(item('ts-table-page')).toBeTruthy();
+
+      press('ts-back-btn');
+      expect(item('table-settings-sheet')).toBeNull();
+      // Back on the menu's own list, where Table Settings was.
+      expect(item('menu-stand-up')).toBeTruthy();
+    });
+
+    it('keeps Replay, which does nothing yet', () => {
+      openMenu();
+      press('menu-replay');
+      expect(navigate).not.toHaveBeenCalled();
+      expect(item('table-menu')).toBeTruthy();
+    });
+
+    it('opens Settings as a page of its own in the panel, with the way back on top', () => {
+      openMenu();
+      press('menu-settings');
+
+      expect(item('menu-stand-up')).toBeNull();
+      const page = item('table-menu-settings')!;
+      expect(page.closest('[data-cy="table-menu"]')).toBeTruthy();
+      expect(item('menu-settings-back')!.textContent!.trim()).toBe('Settings');
+      // The arrow back, drawn as a shaft with a head.
+      expect(item('menu-settings-back')!.querySelector('.mt-drawer-back-icon path')!.getAttribute('d'))
+        .toContain('h21.2');
+      const names = Array.from(page.querySelectorAll('.mt-drawer-item')).map(e => e.textContent!.trim());
+      expect(names).toEqual([
+        "Table's Skins", 'Shortcut Buttons Settings', 'Sound Settings', 'Chat Settings', 'Auto Buy-In And Auto Rebuy',
+      ]);
+      expect(page.querySelectorAll('.mt-drawer-item .mt-drawer-chevron').length).toBe(5);
+    });
+
+    it("opens the Settings sheet from Settings' items, each on the page it names", () => {
+      const pages: [string, string][] = [
+        ['setting-skins', 'Table themes'],
+        ['setting-shortcuts', 'Rates slider'],
+        ['setting-sound', 'Sound Settings'],
+        ['setting-chat', 'Chat settings'],
+        ['setting-auto-rebuy', 'Buy-in & Rebuy'],
+      ];
+      for (const [cy, title] of pages) {
+        openMenu();
+        press('menu-settings');
+        press(cy);
+        expect(item('table-menu')).toBeNull();
+        expect(item('ts-section-btn')!.textContent).toContain(title);
+        press('ts-close-btn');
+        expect(item('table-settings-sheet')).toBeNull();
+      }
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it("goes back from the sheet to Settings' list in the menu", () => {
+      openMenu();
+      press('menu-settings');
+      press('setting-chat');
+      press('ts-back-btn');
+      expect(item('table-settings-sheet')).toBeNull();
+      expect(item('table-menu-settings')).toBeTruthy();
+
+      press('menu-settings-back');
+      expect(item('table-menu-settings')).toBeNull();
+      expect(item('menu-stand-up')).toBeTruthy();
+    });
+
+    it('opens on its own list again after closing from Settings', () => {
+      openMenu();
+      press('menu-settings');
+      press('table-menu-scrim');
+      expect(item('table-menu')).toBeNull();
+
+      openMenu();
+      expect(item('menu-stand-up')).toBeTruthy();
+      expect(item('table-menu-settings')).toBeNull();
+    });
+
+    it('closes on the dimmed page beside it, or on Escape, and is gone from the page with it', () => {
+      openMenu();
+      press('table-menu-scrim');
+      expect(item('table-menu')).toBeNull();
+      expect(item('table-menu-scrim')).toBeNull();
+
+      openMenu();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      fixture.detectChanges();
+      expect(item('table-menu')).toBeNull();
     });
   });
 

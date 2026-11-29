@@ -30,6 +30,7 @@ import { UiStateService } from '../services/ui-state.service';
 import { SoundService } from '../services/sound.service';
 import { PlayerStatsSummary, StatisticsService } from '../services/statistics.service';
 import { WalletService } from '../services/wallet.service';
+import { BuyInSheetComponent } from './buy-in-sheet/buy-in-sheet.component';
 import { OpenTablesService, TableTabState } from '../services/open-tables.service';
 import { GameUpdateMessage, WebSocketService } from '../services/websocket.service';
 import { PlayingCardComponent } from '../shared/playing-card/playing-card.component';
@@ -194,7 +195,8 @@ interface FlyingChip {
   styleUrls: ['./game-table.component.scss'],
   imports: [
     NgFor, NgIf, NgClass, NgTemplateOutlet, DecimalPipe, PlayingCardComponent, IconComponent, TableChatComponent,
-    BuyInDialogComponent, TableCanvasComponent, TableFxComponent, ChipsPipe, BetSliderComponent,
+    BuyInDialogComponent, BuyInSheetComponent, TableCanvasComponent, TableFxComponent, ChipsPipe,
+    BetSliderComponent,
   ],
   providers: [GameStore, TableChatService, TableReactionsService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -423,8 +425,16 @@ export class GameTableComponent implements OnInit, OnDestroy {
    * What amounts are counted in for the `chips` pipe: the big blind when Settings asks
    * for big blinds and the table has one, otherwise 0 for plain chips.
    */
-  readonly chipUnit = computed(() =>
-    this.gameSettings.stackInBigBlinds() ? Math.max(0, this.game()?.bigBlind ?? 0) : 0);
+  readonly chipUnit = computed(() => {
+    // Display Stack In BB at a cash table, Display Tournament Chip Stack In BB at a tournament's.
+    const inBigBlinds = this.isCashTable()
+      ? this.gameSettings.stackInBigBlinds()
+      : this.gameSettings.tournamentStackInBigBlinds();
+    return inBigBlinds ? Math.max(0, this.game()?.bigBlind ?? 0) : 0;
+  });
+
+  /** Display Bet Amounts: each player's bet written by their seat. The pot shows either way. */
+  readonly showBetAmounts = this.gameSettings.showBetAmounts;
 
   /**
    * Stream Mode keeps your own cards face down, and what you hold unsaid, while the hand
@@ -723,9 +733,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly topUpBusy = signal(false);
   readonly topUpError = signal<string | null>(null);
 
-  /** The largest stack a cash table allows, in big blinds. */
-  readonly maxStackBb = MAX_BUY_IN_BIG_BLINDS;
-
   /** How many chips still fit under the table maximum, counting any already waiting. */
   readonly topUpRoom = computed(() => {
     const me = this.humanPlayer();
@@ -735,14 +742,11 @@ export class GameTableComponent implements OnInit, OnDestroy {
     return Math.max(0, this.wallet.maxBuyIn(room));
   });
 
-  /** The quick amounts, in big blinds, that still fit; Max fills the stack. */
-  readonly topUpPresets = computed(() => {
-    const bigBlind = this.game()?.bigBlind ?? 0;
+  /** The least the Buy-In sheet offers to add: a big blind, or the room left when that is less. */
+  readonly topUpMin = computed(() => {
     const room = this.topUpRoom();
-    const steps = [10, 25, 50]
-      .map(bb => ({ label: `+${bb} BB`, amount: bb * bigBlind }))
-      .filter(p => p.amount > 0 && p.amount < room);
-    return [...steps, { label: 'Max', amount: room }];
+    const bigBlind = this.game()?.bigBlind ?? 0;
+    return room <= 0 ? 0 : Math.min(room, Math.max(1, bigBlind));
   });
 
   /** During a hand the player is in, added chips wait for it to end. */
@@ -751,9 +755,12 @@ export class GameTableComponent implements OnInit, OnDestroy {
     return !!me && this.handInProgress() && !this.isGameFinished() && !me.sittingOut;
   });
 
-  /** The stack once the chips are on it. */
-  readonly topUpStackAfter = computed(() =>
-    (this.humanPlayer()?.chips ?? 0) + (this.humanPlayer()?.pendingTopUp ?? 0) + this.topUpAmount());
+  /** What the sheet says about chips added now: during a hand, when they arrive. */
+  readonly topUpNotice = computed(() =>
+    this.topUpWaits() ? "You're in this hand: the chips join your stack when it ends." : null);
+
+  /** The spendable balance the Buy-In sheet shows, when the account has one. */
+  readonly walletBalance = computed(() => this.wallet.balance());
 
   /**
    * The Add Stack button, for this table by its own rules: a spectator buys in, an empty
@@ -782,7 +789,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
       return;
     }
     if (this.topUpRoom() <= 0) {
-      this.errorHandler.addInfo(`Your stack is already at the table maximum of ${MAX_BUY_IN_BIG_BLINDS} big blinds.`);
+      this.errorHandler.addInfo(this.stackRoom() > 0
+        ? 'Your balance has no chips left to add.'
+        : `Your stack is already at the table maximum of ${MAX_BUY_IN_BIG_BLINDS} big blinds.`);
       return;
     }
     this.topUpAmount.set(this.topUpRoom());
@@ -797,7 +806,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   setTopUp(value: number | string): void {
     const amount = Math.round(Number(value) || 0);
-    this.topUpAmount.set(Math.min(Math.max(amount, 1), this.topUpRoom()));
+    this.topUpAmount.set(Math.min(Math.max(amount, this.topUpMin()), this.topUpRoom()));
   }
 
   confirmTopUp(): void {
@@ -946,7 +955,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   /** Something can be thrown at a seat by a seated viewer, at anybody but themselves. */
   canThrowAt(player: Player): boolean {
-    return !!this.humanPlayer() && !this.isHero(player);
+    return !!this.humanPlayer() && !this.isHero(player) && this.gameSettings.allowThrowables();
   }
 
   /** Throws from the profile card, which closes so the throw can be seen landing. */
@@ -1039,6 +1048,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly canShowCards = computed(() => {
     const me = this.humanPlayer();
     if (!this.isGameFinished() || !me || (me.hand?.length ?? 0) < 2 || me.sittingOut) return false;
+    // Auto Muck Cards: nothing from the hand just played is offered to show.
+    if (this.gameSettings.autoMuck()) return false;
     return this.heroShown() !== (1 << (me.hand?.length ?? 0)) - 1 && !me.revealed;
   });
 
@@ -1048,6 +1059,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
    */
   readonly canToggleShown = computed(() => {
     const me = this.humanPlayer();
+    if (this.gameSettings.autoMuck() && this.isGameFinished()) return false;
     return !!me && (me.hand?.length ?? 0) > 0 && !me.revealed;
   });
 
@@ -1141,6 +1153,156 @@ export class GameTableComponent implements OnInit, OnDestroy {
       });
   }
 
+  // ----------------------------------------------------------- run it twice --
+  //
+  // Cash tables: when every player left in a hand is all in (or all in but one who has
+  // called) with cards still to come, each of them is asked at once whether to run the rest
+  // of the board once or twice. Nobody's cards are turned over until they have all answered
+  // or the time is up; no answer is once, and the board runs twice only if all say twice.
+
+  /** The players all in are choosing to run the board once or twice. */
+  readonly runItDeciding = computed(() => !!this.game()?.runItDeciding && !this.isGameFinished());
+
+  /** The viewer is one of them and has yet to answer: Once and Twice are offered. */
+  readonly runItAsked = computed(() =>
+    this.runItDeciding() && this.humanPlayer()?.runItChoice === 'PENDING' && this.runItAnswer() === null);
+
+  /** What the viewer answered this hand, kept here so it shows at once and stays shown. */
+  readonly runItAnswer = signal<'ONCE' | 'TWICE' | null>(null);
+
+  /** How many of the players asked have answered, out of how many. */
+  readonly runItAnswered = computed(() => {
+    const asked = (this.game()?.players ?? []).filter(p => !!p.runItChoice);
+    return { answered: asked.filter(p => p.runItChoice !== 'PENDING').length, asked: asked.length };
+  });
+
+  /** What the table is told while the choice is open, under the question. */
+  readonly runItStatus = computed(() => {
+    const answer = this.runItAnswer() ?? this.viewerRunItChoice();
+    const { answered, asked } = this.runItAnswered();
+    if (answer) {
+      return `You chose ${answer === 'TWICE' ? 'twice' : 'once'} · waiting for the others`;
+    }
+    return `Players all in are choosing · ${answered} of ${asked} answered`;
+  });
+
+  /** The viewer's own answer as the server has it, if it has one. */
+  private readonly viewerRunItChoice = computed<'ONCE' | 'TWICE' | null>(() => {
+    const choice = this.humanPlayer()?.runItChoice;
+    return choice === 'ONCE' || choice === 'TWICE' ? choice : null;
+  });
+
+  /** An answer is on its way to the server, so the buttons take one press. */
+  readonly runItSent = signal(false);
+
+  /** Seconds left to choose, counted down here from the server's figure. */
+  readonly runItSecondsLeft = signal<number | null>(null);
+
+  /** Whole seconds left, as the prompt shows them. */
+  readonly runItSecondsShown = computed(() => Math.ceil(this.runItSecondsLeft() ?? 0));
+
+  /** The share of the time to choose that is left, for the bar under the question. */
+  readonly runItTimeShare = computed(() => {
+    const left = this.runItSecondsLeft();
+    const total = this.game()?.runItSeconds || 10;
+    return left === null ? 0 : Math.max(0, Math.min(1, left / total));
+  });
+
+  private runItTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** The server's figure the countdown is running from. */
+  private runItAnchor: number | null = null;
+
+  /**
+   * Re-anchors the countdown on each new figure the server sends, and stops it when the
+   * choice closes. The same figure again -- the table re-read, nothing new from the server --
+   * leaves the count running rather than putting it back.
+   */
+  private readonly runItClock = effect(() => {
+    const deciding = this.runItDeciding();
+    const remaining = deciding ? this.game()?.runItSecondsRemaining ?? null : null;
+    untracked(() => {
+      if (!deciding) {
+        this.runItAnswer.set(null);
+      }
+      if (remaining !== null && remaining === this.runItAnchor && this.runItTimer) {
+        return;
+      }
+      this.runItAnchor = remaining;
+      this.restartRunItTimer(remaining);
+    });
+  });
+
+  private restartRunItTimer(remainingSeconds: number | null): void {
+    if (this.runItTimer) {
+      clearInterval(this.runItTimer);
+      this.runItTimer = null;
+    }
+    if (remainingSeconds === null) {
+      this.runItSecondsLeft.set(null);
+      return;
+    }
+    const endsAt = Date.now() + remainingSeconds * 1000;
+    const draw = () => {
+      const left = Math.max(0, (endsAt - Date.now()) / 1000);
+      this.runItSecondsLeft.set(left);
+      if (left <= 0 && this.runItTimer) {
+        clearInterval(this.runItTimer);
+        this.runItTimer = null;
+      }
+    };
+    draw();
+    this.runItTimer = setInterval(draw, 250);
+  }
+
+  /** Answers the choice: run the board twice (true) or once. An answer cannot be changed. */
+  decideRunIt(twice: boolean): void {
+    const tableId = this.currentTableId;
+    const me = this.humanPlayer();
+    if (!tableId || !me || !this.runItAsked() || this.runItSent()) return;
+    this.runItSent.set(true);
+    this.tableService.runIt(tableId, me.id, twice)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: view => {
+          this.runItSent.set(false);
+          this.runItAnswer.set(twice ? 'TWICE' : 'ONCE');
+          this.applyOwnView(view);
+        },
+        error: err => {
+          this.runItSent.set(false);
+          this.reportFailure(err, 'Could not send your choice.');
+        },
+      });
+  }
+
+  /** The board is being run twice. */
+  readonly runsTwice = computed(() => (this.game()?.runCount ?? 1) === 2);
+
+  /** How many board cards both runs share. */
+  readonly runItShared = computed(() => this.game()?.runItSharedCards ?? 0);
+
+  /**
+   * The second run has begun dealing: the first run's own cards rise, and the second run's
+   * are placed under them.
+   */
+  readonly secondRunStarted = computed(() =>
+    this.runsTwice() && (this.game()?.secondBoard?.length ?? 0) > this.runItShared());
+
+  /** Run twice: the second run's own cards, as far as they are dealt; none until it begins. */
+  readonly secondRunCards = computed(() =>
+    this.secondRunStarted() ? (this.game()?.secondBoard ?? []).slice(this.runItShared()) : []);
+
+  /**
+   * The second run, in the board's five places: nothing where both runs share a card (it is
+   * already on the board), the second run's card under the first run's where they differ.
+   */
+  readonly secondRunSlots = computed(() => {
+    const board = this.game()?.secondBoard ?? [];
+    const shared = this.runItShared();
+    return Array.from({ length: 5 }, (_, i) => ({ card: i >= shared ? board[i] ?? null : null }));
+  });
+
   /**
    * The viewer's own hole cards as their seat draws them: the cards, or a back for each
    * while the straddles are being decided and the server has yet to turn them over.
@@ -1217,7 +1379,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
   // --------------------------------------------------------- player menu --
 
-  /** The options menu at the right of the action dock, which holds Sit Out. */
+  /**
+   * The seat's options, behind the tick at the right of the action dock: Sit Out, Auto
+   * Straddle and Fold to Any Bet.
+   */
   readonly playerMenuOpen = signal(false);
 
   togglePlayerMenu(): void {
@@ -1227,6 +1392,33 @@ export class GameTableComponent implements OnInit, OnDestroy {
   closePlayerMenu(): void {
     this.playerMenuOpen.set(false);
   }
+
+  /** On a phone the options cover the action buttons: they give way when the turn comes. */
+  private readonly closeOptionsOnTurn = effect(() => {
+    if (this.canPlayerAct() || this.straddleChoice()) untracked(() => this.closePlayerMenu());
+  });
+
+  /** Auto Straddle: every straddle offered to this seat is taken, without asking. */
+  readonly autoStraddle = signal(false);
+
+  /** Fold to Any Bet: each turn, a free check is taken and any bet is folded to. */
+  readonly foldToAnyBet = signal(false);
+
+  toggleAutoStraddle(): void {
+    this.autoStraddle.update(on => !on);
+  }
+
+  toggleFoldToAnyBet(): void {
+    this.foldToAnyBet.update(on => !on);
+  }
+
+  private readonly takeStraddle = effect(() => {
+    const offered = this.straddleChoice();
+    const auto = this.autoStraddle();
+    untracked(() => {
+      if (offered && auto && !this.straddleSent()) this.decideStraddle(true);
+    });
+  });
 
   // ---------------------------------------------------------------- refill --
 
@@ -1316,6 +1508,14 @@ export class GameTableComponent implements OnInit, OnDestroy {
       // Nothing saved, nothing to clear.
     }
   }
+
+  /** What the Buy-In sheet says when it opens for an empty stack: how long the seat is held. */
+  readonly refillNotice = computed(() => {
+    const clock = this.awaySecondsLeft() === null ? null : this.awayClock();
+    return clock
+      ? `You're out of chips: buy in again within ${clock} to keep your seat.`
+      : "You're out of chips: buy in again to keep your seat.";
+  });
 
   /** Seeds the refill amount when the prompt opens. */
   private readonly seedRefill = effect(() => {
@@ -1409,6 +1609,12 @@ export class GameTableComponent implements OnInit, OnDestroy {
       }
       if (this.hadSeat && game && this.isCashTable()) {
         this.hadSeat = false;
+        if (this.standingUp) {
+          // Stood up on purpose, and confirmed first: still at the table, watching, until they
+          // sit down again. Nothing to say about it.
+          this.standingUp = false;
+          return;
+        }
         if (this.hosted()) {
           // Among other open tables, losing a seat is not leaving the table: it stays
           // open, to watch or to sit down at again.
@@ -1477,9 +1683,18 @@ export class GameTableComponent implements OnInit, OnDestroy {
   /** Takes the queued action the moment the turn arrives. */
   private readonly firePreAction = effect(() => {
     const canAct = this.canPlayerAct();
+    const foldToAnyBet = this.foldToAnyBet();
     untracked(() => {
+      if (!canAct) return;
+      if (foldToAnyBet) {
+        // Fold to Any Bet stands in for whatever was queued: a free check, or a fold.
+        this.preAction.set(null);
+        if (this.canCheck()) this.check();
+        else this.fold();
+        return;
+      }
       const queued = this.preAction();
-      if (!canAct || !queued) return;
+      if (!queued) return;
       this.preAction.set(null);
 
       const free = this.canCheck();
@@ -1591,6 +1806,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
       winningAmount: this.winningAmount(),
       board: dealt ? this.communityCards() : [],
       rabbit: this.visibleRabbitCards(),
+      secondRun: dealt ? this.secondRunCards() : [],
       dealerId: dealer?.id ?? null,
       backColor: this.cardBackColor(),
       seatCount: this.seatCount(),
@@ -1711,6 +1927,93 @@ export class GameTableComponent implements OnInit, OnDestroy {
       this.leaveTable();
     }
   }
+
+  // ------------------------------------------------------------ table menu --
+
+  /** Asked to stand up and not yet out of the seat: the seat going is not news then. */
+  private standingUp = false;
+
+  /** Standing up is for a seat at a cash table, and only once. */
+  readonly canStandUp = computed(() => {
+    const me = this.humanPlayer();
+    return !!me && this.isCashTable() && !me.leaving;
+  });
+
+  /** In a hand still being played, with cards: leaving folds them. */
+  readonly leavingMidHand = computed(() =>
+    !!this.humanPlayer() && this.handInProgress() && !this.isGameFinished() && !this.isFolded());
+
+  /** Stand Up asks first: the seat goes, and mid-hand the cards with it. */
+  readonly standUpConfirmOpen = signal(false);
+
+  /** Stand Up in the table menu: asks before giving up the seat. */
+  askToStandUp(): void {
+    if (this.canStandUp()) this.standUpConfirmOpen.set(true);
+  }
+
+  cancelStandUp(): void {
+    this.standUpConfirmOpen.set(false);
+  }
+
+  confirmStandUp(): void {
+    this.standUpConfirmOpen.set(false);
+    this.standUp();
+  }
+
+  /**
+   * Stand Up: gives up the seat but not the table, which stays open to watch until the
+   * player sits down again. Mid-hand the seat is folded out at once and cleared at the next
+   * deal, as leaving does; the stack goes back with the player.
+   */
+  standUp(): void {
+    const tableId = this.currentTableId;
+    const me = this.humanPlayer();
+    if (!tableId || !me || !this.canStandUp()) return;
+    this.standingUp = true;
+    this.tableService.leaveTable(tableId, me.id).subscribe({
+      next: () => this.store.loadTable(tableId),
+      error: err => {
+        this.standingUp = false;
+        this.reportFailure(err, 'You could not stand up from this table.');
+      },
+    });
+  }
+
+  /**
+   * Leave Game: from a seat, asks first and then gives up the seat and closes the table;
+   * watching, there is nothing to give up, so the table just closes.
+   */
+  leaveGame(): void {
+    // A seat already being given up (stood up mid-hand) is no seat to ask about.
+    const me = this.humanPlayer();
+    if (me && !me.leaving && this.isCashTable()) {
+      this.leaveConfirmOpen.set(true);
+      return;
+    }
+    this.leaveTable();
+  }
+
+  /**
+   * Room left under the table maximum on the viewer's own stack, counting chips already
+   * waiting to join it: 0 at a full stack or above, and with no seat.
+   */
+  readonly stackRoom = computed(() => {
+    const me = this.humanPlayer();
+    const bigBlind = this.game()?.bigBlind ?? 0;
+    if (!me || bigBlind <= 0) return 0;
+    return Math.max(0, bigBlind * MAX_BUY_IN_BIG_BLINDS - me.chips - (me.pendingTopUp ?? 0));
+  });
+
+  /**
+   * Add Money To Table is for a seated player whose stack is below the table maximum, and
+   * nobody else: not a spectator, not a full stack (or one above it), not a seat being
+   * given up.
+   */
+  readonly canAddMoney = computed(() => {
+    const me = this.humanPlayer();
+    if (!me || !this.isCashTable() || me.leaving) return false;
+    return this.stackRoom() > 0;
+  });
 
   /** The burger menu in the table bar; leaving lives there now the site header is gone. */
   readonly tableMenuOpen = signal(false);
@@ -2069,6 +2372,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.clearTimers();
     if (this.awayTimer) clearInterval(this.awayTimer);
+    if (this.runItTimer) clearInterval(this.runItTimer);
     if (this.chipTimer) clearTimeout(this.chipTimer);
 
     // Only this table's feed goes: other tables may be open alongside it, and the
@@ -2259,6 +2563,33 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
 
 
+
+  /** Fold asked to be confirmed, checking being free. */
+  readonly foldConfirmOpen = signal(false);
+
+  /** The Fold button: asks first when checking would cost nothing, if Settings says to. */
+  requestFold(): void {
+    if (this.gameSettings.confirmFoldWhenCheck() && this.canPlayerAct() && this.canCheck()) {
+      this.foldConfirmOpen.set(true);
+      return;
+    }
+    this.fold();
+  }
+
+  cancelFold(): void {
+    this.foldConfirmOpen.set(false);
+  }
+
+  confirmFold(): void {
+    this.foldConfirmOpen.set(false);
+    this.fold();
+  }
+
+  /** Check, from the question: free, and still in the hand. */
+  checkInstead(): void {
+    this.foldConfirmOpen.set(false);
+    this.check();
+  }
 
   fold(): void {
     const player = this.humanPlayer();
@@ -2481,6 +2812,33 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const game = this.game();
     if (!me || !game) return 0;
     return (game.bigBlind ?? 0) + (me.missedSmallBlind ? game.smallBlind ?? 0 : 0);
+  });
+
+  /** Whether the seat was waiting for the big blind when last looked at. */
+  private wasWaitingForBigBlind = false;
+
+  /**
+   * Wait For BB, unticked: a seat that comes in waiting for the big blind posts one at once
+   * instead, to be dealt the next hand. Once each time it starts waiting, so a player who
+   * then presses Wait For Big Blind is left waiting.
+   */
+  private readonly autoPostBlind = effect(() => {
+    const waiting = this.waitingForBigBlind();
+    untracked(() => {
+      const started = waiting && !this.wasWaitingForBigBlind;
+      this.wasWaitingForBigBlind = waiting;
+      if (!started || this.gameSettings.waitForBigBlind() || this.postingBlindNow()) return;
+      const tableId = this.currentTableId;
+      const me = this.humanPlayer();
+      if (!tableId || !me) return;
+      this.tableService.postBlind(tableId, me.id, true)
+        .pipe(takeUntil(this.destroy$))
+        .subscribe({
+          next: view => this.applyOwnView(view),
+          // The Post Now button is still there to press: nothing to report.
+          error: () => undefined,
+        });
+    });
   });
 
   /** Post now (true) or go back to waiting for the big blind (false). */
@@ -2709,11 +3067,14 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const faceUp = this.runningOut() || contenders.every(p => p.revealed);
     if (!faceUp && !this.isGameFinished()) return labels;
 
+    // Run twice: the hand on the board being dealt -- the first run's, then the second's
+    // once it begins.
+    const board = this.secondRunStarted() ? this.game()?.secondBoard ?? [] : this.communityCards();
     for (const player of contenders) {
       const hand = player.hand ?? [];
       const whole = hand.length >= Math.max(2, player.cardCount ?? 2);
       const hidden = this.isHero(player) && this.hideOwnCards() && !player.revealed;
-      const label = whole && !hidden ? labelBestHand(hand, this.communityCards()) : null;
+      const label = whole && !hidden ? labelBestHand(hand, board) : null;
       if (label) labels.set(player.id, label);
     }
     return labels;

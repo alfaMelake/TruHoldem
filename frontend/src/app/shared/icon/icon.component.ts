@@ -74,6 +74,9 @@ const ICON_PATHS: Record<string, string> = {
     '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 3.6c5.2 0 9.4 3.5 9.4 7.9s-4.2 7.9-9.4 7.9c-1 0-2-.1-2.9-.4l-4.4 1.8 1-3.9c-1.9-1.4-3.1-3.3-3.1-5.4 0-4.4 4.2-7.9 9.4-7.9Zm-4.4 6.4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm4.4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm4.4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/>',
   'options-solid':
     '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 2.6a9.4 9.4 0 1 1 0 18.8 9.4 9.4 0 0 1 0-18.8Zm-1.4 4.6L8.9 8.9l3.1 3.1-3.1 3.1 1.7 1.7 4.8-4.8-4.8-4.8Z"/>',
+  // A solid disc with a tick cut out of it: the table's own options, by the dock.
+  'check-solid':
+    '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 2.6a9.4 9.4 0 1 1 0 18.8 9.4 9.4 0 0 1 0-18.8Zm-5.1 10 1.7-1.7 2 2 4.8-4.8 1.7 1.7-6.5 6.5Z"/>',
   // Solid, for the small figures on a lobby card: a head and shoulders, and a chip face on.
   'user-solid':
     '<path fill="currentColor" stroke="none" d="M12 .6a5.2 5.2 0 1 1 0 10.4 5.2 5.2 0 0 1 0-10.4Zm0 12.5c6.3 0 11 3 11 7.6v2.1c0 .4-.3.7-.7.7H1.7a.7.7 0 0 1-.7-.7v-2.1c0-4.6 4.7-7.6 11-7.6Z"/>',

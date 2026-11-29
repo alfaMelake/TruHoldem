@@ -68,6 +68,15 @@ public class HandHistory {
     @Column(name = "settlement", length = 4000)
     private String settlement;
 
+    /**
+     * How many boards the hand's pots were played on: one, or two when the players all in
+     * agreed to run it twice. The board kept here ({@code hand_history_board}) is run 1; the
+     * structured settlement record ({@code hand_settlements}) keeps each run's board and
+     * payouts by run number, and the settlement text names both boards.
+     */
+    @Column(name = "runout_count", nullable = false, columnDefinition = "integer not null default 1")
+    private int runoutCount = 1;
+
     
     @ElementCollection
     @CollectionTable(name = "hand_history_players", joinColumns = @JoinColumn(name = "hand_history_id"))
@@ -254,6 +263,9 @@ public class HandHistory {
     public String getSettlement() { return settlement; }
     public void setSettlement(String settlement) { this.settlement = settlement == null || settlement.length() <= 4000 ? settlement : settlement.substring(0, 4000); }
     public void setFinalPot(int finalPot) { this.finalPot = finalPot; }
+
+    public int getRunoutCount() { return runoutCount; }
+    public void setRunoutCount(int runoutCount) { this.runoutCount = runoutCount; }
 
     public List<HandHistoryPlayer> getPlayers() { return players; }
     public void setPlayers(List<HandHistoryPlayer> players) { this.players = players; }

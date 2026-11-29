@@ -83,6 +83,15 @@ public class HandHistoryService {
         }
     }
 
+    /** How many times the hand being recorded runs its board: once, or twice. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void recordRunCount(UUID gameId, int runs) {
+        HandHistory history = activeHandHistories.get(gameId);
+        if (history != null) {
+            history.setRunoutCount(runs);
+        }
+    }
+
     /** Keeps the account of how the hand being recorded was settled. */
     @Transactional(propagation = Propagation.SUPPORTS)
     public void recordSettlement(UUID gameId, String settlement) {

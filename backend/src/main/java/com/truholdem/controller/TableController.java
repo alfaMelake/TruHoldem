@@ -243,6 +243,22 @@ public class TableController {
         return ResponseEntity.ok(viewFor(pokerGameService.decideStraddle(tableId, playerId, request.straddle())));
     }
 
+    /** Whether to run the board twice: true for twice, false for once. */
+    public record RunItRequest(boolean twice) {
+    }
+
+    @PostMapping("/{tableId}/run-it/{playerId}")
+    @Operation(summary = "Run it once, or twice",
+            description = "Answers the choice put to every player all in at a cash table with cards still to "
+                    + "come. The board is run twice only if every one of them says twice; an answer cannot be "
+                    + "changed, and a player who has not answered when the ten seconds are up runs it once. "
+                    + "Nobody's cards are turned over until the choice is made.")
+    public ResponseEntity<GameViewDto> runIt(@PathVariable UUID tableId, @PathVariable UUID playerId,
+                                             @RequestBody RunItRequest request) {
+        authorizationService.validatePlayerAction(tableId, playerId);
+        return ResponseEntity.ok(viewFor(pokerGameService.decideRunIt(tableId, playerId, request.twice())));
+    }
+
     @DeleteMapping("/{tableId}")
     @Operation(summary = "Remove a table",
             description = "Deletes the table and its seats. Only the account that created the table, or an "

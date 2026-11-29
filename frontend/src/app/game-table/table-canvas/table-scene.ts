@@ -663,17 +663,20 @@ export class TableScene {
       this.board.clear();
     }
 
+    // Run twice, the second run's cards come last, so each is drawn over the first run's
+    // card it sits under.
     const wanted = [
-      ...state.board.map(card => ({ card, ghost: false })),
-      ...state.rabbit.map(card => ({ card, ghost: true })),
+      ...state.board.map(card => ({ card, ghost: false, run: 1 })),
+      ...state.rabbit.map(card => ({ card, ghost: true, run: 1 })),
+      ...(state.secondRun ?? []).map(card => ({ card, ghost: false, run: 2 })),
     ];
     const keep = new Set<string>();
     const incoming: Incoming[] = [];
 
-    wanted.forEach(({ card, ghost }, index) => {
+    wanted.forEach(({ card, ghost, run }, index) => {
       const box = anchors.board[index];
       if (!box) return;
-      const key = `${ghost ? 'rabbit' : 'board'}:${cardKey(card)}`;
+      const key = `${ghost ? 'rabbit' : run === 2 ? 'run2' : 'board'}:${cardKey(card)}`;
       keep.add(key);
       const alpha = ghost ? GHOST_ALPHA : 1;
       let view = this.board.get(key);

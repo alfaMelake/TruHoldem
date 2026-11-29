@@ -412,8 +412,10 @@ class HandResultTest {
             act(PlayerAction.FOLD, 0);
 
             HandHistory hand = saved();
+            // House rule 3: b, the only seat left, never matched the second half of c's big
+            // blind, so it goes back to c and is recorded as such.
             assertThat(hand.getActions()).extracting(r -> r.playerName() + " " + r.action())
-                    .containsExactly("b BLIND", "c BLIND", "c FOLD", "a FOLD");
+                    .containsExactly("b BLIND", "c BLIND", "c FOLD", "a FOLD", "c UNCALLED");
         }
 
         @Test

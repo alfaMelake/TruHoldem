@@ -170,5 +170,5 @@ export class SceneDirector {
  */
 export function storyKey(state: SceneState | null): string {
   if (!state) return '';
-  return `${state.handNumber}|${state.board.length}|${state.rabbit.length}|${state.finished}`;
+  return `${state.handNumber}|${state.board.length}|${state.rabbit.length}|${state.secondRun?.length ?? 0}|${state.finished}`;
 }

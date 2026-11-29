@@ -1,0 +1,98 @@
+<!-- The Buy-In sheet: the game and what it costs, the amount, and taking it to the table.
+     At the end of the page (appToBody), so that on a phone it covers the header and footer. -->
+<div class="modal-backdrop bi-backdrop" appToBody #backdrop role="dialog" aria-modal="true" [attr.aria-labelledby]="titleId"
+	tabindex="-1" (click)="onBackdropClick($event)" (keydown.escape)="close()"
+	[attr.data-cy]="cy() + '-modal'">
+	<div class="bi-panel">
+		<header class="bi-head">
+			<h2 class="bi-title" [id]="titleId">Buy-In</h2>
+			<button type="button" class="bi-close" (click)="close()" [disabled]="busy()" aria-label="Close"
+				[attr.data-cy]="cy() + '-close-btn'">
+				<svg viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+					<path d="M1.2 1.2l11.6 11.6M12.8 1.2 1.2 12.8" />
+				</svg>
+			</button>
+		</header>
+
+		<dl class="bi-facts">
+			<div class="bi-fact">
+				<!-- A chip: its edge in four pieces round a solid middle. -->
+				<svg class="bi-chip" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+					<circle cx="12" cy="12" r="10.45" fill="none" stroke="currentColor" stroke-width="3.1"
+						stroke-dasharray="12.77 3.65" stroke-dashoffset="6.38" />
+					<circle cx="12" cy="12" r="7.1" fill="currentColor" />
+				</svg>
+				<dt>Game type:</dt>
+				<dd [attr.data-cy]="cy() + '-game'">{{ gameName() }} {{ smallBlind() | number }}/{{ bigBlind() | number }}</dd>
+			</div>
+			<div class="bi-fact is-plain">
+				<dt>Available balance:</dt>
+				<dd [attr.data-cy]="cy() + '-balance'">{{ balance() === null ? '—' : (balance() | number) }}</dd>
+			</div>
+			<div class="bi-fact">
+				<!-- A bank card. -->
+				<svg class="bi-card" viewBox="0 0 25 16.4" aria-hidden="true" focusable="false">
+					<defs>
+						<linearGradient [attr.id]="cardShadeId" x1="0" y1="0" x2="0" y2="1">
+							<stop offset="0" stop-color="#f2b663" />
+							<stop offset="1" stop-color="#d98f3c" />
+						</linearGradient>
+					</defs>
+					<rect x="0.3" y="0.3" width="24.4" height="15.8" rx="2.2" [attr.fill]="'url(#' + cardShadeId + ')'"
+						stroke="#a8692a" stroke-width="0.6" />
+					<rect x="0.6" y="3" width="23.8" height="2.3" fill="#8a5419" />
+					<rect x="3.3" y="7.1" width="3.3" height="2.3" rx="0.5" fill="#f8d68f" />
+					<path d="M14.2 12.2h3.1M18 12.2h3.4" stroke="#a5671f" stroke-width="1" />
+				</svg>
+				<dt>You will be charged:</dt>
+				<dd [attr.data-cy]="cy() + '-charge'">{{ amount() | number }}</dd>
+			</div>
+		</dl>
+
+		<div class="bi-amount">
+			<input type="text" class="bi-input" inputmode="numeric" autocomplete="off" [value]="amount()"
+				[disabled]="busy() || fixed()" (input)="typing($event)" (change)="typed($event)"
+				(keydown.enter)="typed($event)" aria-label="Amount" [attr.data-cy]="cy() + '-input'" />
+			<button type="button" class="bi-auto" (click)="autoRebuy()" [attr.data-cy]="cy() + '-auto-btn'">
+				Auto Buy-In<br /> And Auto Rebuy
+			</button>
+		</div>
+
+		<div class="bi-slider" [style.--fill]="fill()">
+			<div class="bi-track" aria-hidden="true">
+				<span class="bi-rail"></span>
+				<span class="bi-rail is-on"></span>
+				@for (stop of stops(); track $index) {
+					<span class="bi-stop" [class.is-on]="stop.on" [style.--at]="stop.at"></span>
+				}
+			</div>
+			<input type="range" class="bi-range" [min]="min()" [max]="max()" [step]="step()" [value]="amount()"
+				[disabled]="busy() || fixed()" (input)="slid($event)" aria-label="Amount"
+				[attr.data-cy]="cy() + '-slider'" />
+			<div class="bi-marks" aria-hidden="true">
+				@for (mark of marks(); track $index) {
+					<span class="bi-mark" [style.--at]="mark.at">{{ mark.amount | number }}</span>
+				}
+			</div>
+		</div>
+
+		<div class="bi-presets" role="group" aria-label="Quick amounts">
+			@for (preset of presets(); track preset.label) {
+				<button type="button" class="bi-preset" [disabled]="preset.off || busy()" (click)="pick(preset.amount)"
+					[attr.data-cy]="cy() + '-preset-' + preset.label">{{ preset.label }}</button>
+			}
+		</div>
+
+		@if (notice(); as text) {
+			<p class="bi-line" [attr.data-cy]="cy() + '-notice'">{{ text }}</p>
+		}
+		@if (error(); as message) {
+			<p class="bi-line is-error" role="alert" [attr.data-cy]="cy() + '-error'">{{ message }}</p>
+		}
+
+		<div class="bi-foot">
+			<button type="button" class="bi-accept" (click)="confirm()" [disabled]="busy() || !affordable()"
+				[attr.aria-busy]="busy()" [attr.data-cy]="cy() + '-accept-btn'">Buy-In And Accept</button>
+		</div>
+	</div>
+</div>

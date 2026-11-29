@@ -34,6 +34,7 @@ import jakarta.persistence.OrderColumn;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
 
 @Entity
@@ -51,6 +52,9 @@ public class Game {
 
     /** Seconds a seat has to decide whether to straddle. */
     public static final int STRADDLE_SECONDS = 5;
+
+    /** Seconds the players all in have to choose to run the board once or twice. */
+    public static final int RUN_IT_SECONDS = 10;
 
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
@@ -198,6 +202,34 @@ public class Game {
     private boolean straddleOpen;
 
     /**
+     * Cash tables: until when the players left in an all-in hand may choose to run the board
+     * once or twice, or null when nobody is being asked. Nobody's cards are turned over and
+     * nothing is dealt while it is set. See {@code PokerGameService} (Run it twice).
+     */
+    @Column(name = "run_it_deadline")
+    private Instant runItDeadline;
+
+    /** How many times this hand's board is run: 1, or 2 when every player all in agreed. */
+    @Column(name = "run_count", columnDefinition = "integer not null default 1")
+    private int runCount = 1;
+
+    /**
+     * Run twice: how many board cards were out before the runs began. Those are shared by both
+     * boards; each run deals its own cards after them.
+     */
+    @Column(name = "run_it_shared_cards", columnDefinition = "integer not null default 0")
+    private int runItSharedCards;
+
+    /**
+     * Run twice: the second board -- the shared cards, then the second run's own, dealt after
+     * the first run's from the same deck. Empty when the board is run once.
+     */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "game_second_board_cards", joinColumns = @JoinColumn(name = "game_id"))
+    @OrderColumn
+    private List<Card> secondBoard = new ArrayList<>();
+
+    /**
      * How the last hand's pots were paid: a row per seat eligible for each pot, with what it
      * took. Written once, by the settlement, and cleared with the hand.
      */
@@ -267,9 +299,6 @@ public class Game {
      */
     @Column(columnDefinition = "integer not null default 0")
     private int ante;
-
-    @OneToMany(mappedBy = "game", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
-    private List<SidePot> sidePots = new ArrayList<>();
 
     private int lastRaiseAmount;
 
@@ -560,18 +589,6 @@ public class Game {
         this.handNumber = handNumber;
     }
 
-    public List<SidePot> getSidePots() {
-        return sidePots;
-    }
-
-    public void setSidePots(List<SidePot> sidePots) {
-        this.sidePots = sidePots;
-    }
-
-    public void addSidePot(SidePot sidePot) {
-        this.sidePots.add(sidePot);
-    }
-
     public int getLastRaiseAmount() {
         return lastRaiseAmount;
     }
@@ -635,6 +652,13 @@ public class Game {
             violations.add("negative pot");
         }
         boolean live = isHandInProgress();
+        int inPot = players.stream().mapToInt(Player::getInPot).sum();
+        if (live && currentPot != inPot) {
+            violations.add("the pot holds " + currentPot + " but the seats put in " + inPot);
+        }
+        if (!live && currentPot != 0) {
+            violations.add(currentPot + " chips are in the pot between hands");
+        }
         for (Player p : players) {
             String who = p.getName();
             if (p.getChips() < 0) {
@@ -662,7 +686,7 @@ public class Game {
                 violations.add(who + " is in the hand while waiting for the big blind");
             }
         }
-        if (live && runoutNextAt == null) {
+        if (live && runoutNextAt == null && runItDeadline == null) {
             Player current = getCurrentPlayer();
             if (current == null || !current.canAct()) {
                 violations.add("nobody able to act is on the clock");
@@ -683,6 +707,27 @@ public class Game {
 
     public void setLastSmallBlindSeat(int lastSmallBlindSeat) {
         this.lastSmallBlindSeat = lastSmallBlindSeat;
+    }
+
+    /**
+     * Rake taken from this table's hands since it was loaded: chips that left the table for the
+     * house. Not stored -- each hand's rake is in its settlement record -- it is how a check on one
+     * change to the table allows for the rake that change took, and nothing else.
+     */
+    @Transient
+    @JsonIgnore
+    private long rakeTaken;
+
+    public long getRakeTaken() {
+        return rakeTaken;
+    }
+
+    /** Records rake a settlement has just taken from this table. */
+    public void addRakeTaken(int rake) {
+        if (rake < 0) {
+            throw new IllegalArgumentException("Rake cannot be negative: " + rake);
+        }
+        this.rakeTaken += rake;
     }
 
     public int getLastBigBlindSeat() {
@@ -731,6 +776,47 @@ public class Game {
 
     public boolean isStraddleOpen() {
         return straddleOpen;
+    }
+
+    public Instant getRunItDeadline() {
+        return runItDeadline;
+    }
+
+    public void setRunItDeadline(Instant runItDeadline) {
+        this.runItDeadline = runItDeadline;
+    }
+
+    /** The players all in are choosing to run the board once or twice. */
+    @JsonIgnore
+    public boolean isRunItDecisionOpen() {
+        return runItDeadline != null;
+    }
+
+    public int getRunCount() {
+        return runCount;
+    }
+
+    public void setRunCount(int runCount) {
+        if (runCount < 1 || runCount > 2) {
+            throw new IllegalArgumentException("A board is run once or twice, not " + runCount + " times");
+        }
+        this.runCount = runCount;
+    }
+
+    public int getRunItSharedCards() {
+        return runItSharedCards;
+    }
+
+    public void setRunItSharedCards(int runItSharedCards) {
+        this.runItSharedCards = runItSharedCards;
+    }
+
+    public List<Card> getSecondBoard() {
+        return secondBoard;
+    }
+
+    public void setSecondBoard(List<Card> secondBoard) {
+        this.secondBoard = secondBoard;
     }
 
     public void setStraddleOpen(boolean straddleOpen) {
@@ -799,14 +885,6 @@ public class Game {
                 .collect(Collectors.toCollection(ArrayList::new));
     }
 
-    public int getTotalPot() {
-        int total = currentPot;
-        for (SidePot sidePot : sidePots) {
-            total += sidePot.getAmount();
-        }
-        return total;
-    }
-
     /**
      * Takes a finished hand off the table without dealing another.
      *
@@ -815,6 +893,7 @@ public class Game {
      * otherwise keep showing that old board to anyone who opens it, indefinitely.
      */
     public void clearFinishedHand() {
+        requireEmptyPot("clear the finished hand");
         this.communityCards.clear();
         // Back to the phase a new table starts in: clients read SHOWDOWN as a finished
         // hand and keep drawing the board for it.
@@ -826,20 +905,20 @@ public class Game {
         this.winningAmount = 0;
         this.winnerIds.clear();
         this.isFinished = false;
-        this.sidePots.clear();
         this.cardsExposed = false;
         this.runoutNextAt = null;
         this.straddleOpen = false;
+        clearRunIt();
         this.potShares.clear();
 
         for (Player player : players) {
             player.clearHand();
             player.setFolded(false);
-            player.setBetAmount(0);
+            player.clearHandMoney();
+            player.setRunItChoice(null);
             player.setHasActed(false);
             player.setActedBetLevel(-1);
             player.setAllIn(false);
-            player.setTotalBetInRound(0);
         }
     }
 
@@ -850,8 +929,8 @@ public class Game {
     }
 
     public void resetForNewHand() {
+        requireEmptyPot("deal a new hand");
         this.communityCards.clear();
-        this.currentPot = 0;
         this.currentBet = 0;
         this.phase = GamePhase.PRE_FLOP;
         this.winnerName = null;
@@ -859,7 +938,6 @@ public class Game {
         this.winningAmount = 0;
         this.winnerIds.clear();
         this.isFinished = false;
-        this.sidePots.clear();
         this.lastRaiseAmount = bigBlind;
         this.minRaiseAmount = bigBlind;
         this.lastAggressorId = null;
@@ -867,6 +945,7 @@ public class Game {
         this.cardsExposed = false;
         this.runoutNextAt = null;
         this.straddleOpen = false;
+        clearRunIt();
         this.potShares.clear();
         this.handNumber++;
 
@@ -878,12 +957,51 @@ public class Game {
             player.setFolded(false);
             // Anyone who sat down mid-hand is dealt in from this hand onwards.
             player.setSittingOut(false);
-            player.setBetAmount(0);
+            player.clearHandMoney();
+            player.setRunItChoice(null);
             player.setHasActed(false);
             player.setActedBetLevel(-1);
             player.setAllIn(false);
-            player.setTotalBetInRound(0);
         }
+    }
+
+    /** Back to running the board once, with nothing being decided and no second board. */
+    private void clearRunIt() {
+        this.runItDeadline = null;
+        this.runCount = 1;
+        this.runItSharedCards = 0;
+        this.secondBoard.clear();
+    }
+
+    /**
+     * A table only ever moves on from a hand whose pot has been paid out: every chip in it
+     * given back or won. Starting again over chips still in the pot would wipe them out, so
+     * it is refused -- the service checks first and raises an accounting alert; this is the
+     * last line of defence behind it.
+     */
+    private void requireEmptyPot(String doing) {
+        if (currentPot != 0) {
+            throw new IllegalStateException("Cannot " + doing + " at table " + id + ": " + currentPot
+                    + " chips are still in the pot");
+        }
+    }
+
+    /**
+     * The seats that won a contested pot of the hand just settled: a pot at least two seats
+     * could win, so cards decided it. These are the hands a showdown turns face up. A seat that
+     * only took a pot nobody else could win -- an uncontested side pot -- showed nothing to
+     * win it, and is not among them.
+     */
+    @JsonIgnore
+    public Set<UUID> getShowdownWinnerIds() {
+        Map<Integer, List<PotShare>> byPot = potShares.stream()
+                .collect(Collectors.groupingBy(PotShare::getPotIndex));
+        return byPot.values().stream()
+                .filter(shares -> shares.size() >= 2)
+                .flatMap(List::stream)
+                .filter(share -> share.getWon() > 0)
+                .map(PotShare::getPlayerId)
+                .collect(Collectors.toSet());
     }
 
 

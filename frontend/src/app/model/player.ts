@@ -55,6 +55,12 @@ export class Player {
 	/** Blinds this seat missed while sitting out, owed if it posts to come back early. */
 	missedSmallBlind?: boolean;
 	missedBigBlind?: boolean;
+	/**
+	 * Running it once or twice: ONCE or TWICE; while the choice is open, PENDING for a seat
+	 * that has not answered and DECIDED for someone else's that has (the choice is blind).
+	 * Absent when the seat was not asked.
+	 */
+	runItChoice?: 'ONCE' | 'TWICE' | 'PENDING' | 'DECIDED' | null;
 	chips: number;
 	betAmount: number;
 	totalBetInRound: number;

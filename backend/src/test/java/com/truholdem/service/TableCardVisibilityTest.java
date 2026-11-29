@@ -20,7 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.truholdem.dto.GameViewDto;
 import com.truholdem.dto.PlayerViewDto;
 import com.truholdem.model.Game;
-import com.truholdem.model.TableStatus;
+import com.truholdem.model.PlayerAction;
 import com.truholdem.repository.GameRepository;
 
 /**
@@ -102,6 +102,13 @@ class TableCardVisibilityTest {
         pokerGameService.joinTable(table.getId(), "carol", 1000, carolUser);
 
         return pokerGameService.startTableHand(table.getId());
+    }
+
+    /** Ends the hand being played the way a hand ends: the seat on the clock folds until one is left. */
+    private void foldToTheLastSeat(Game table) {
+        while (table.isHandInProgress()) {
+            pokerGameService.playerAct(table.getId(), table.getCurrentPlayer().getId(), PlayerAction.FOLD, 0);
+        }
     }
 
     private PlayerViewDto seat(GameViewDto view, String name) {
@@ -199,10 +206,9 @@ class TableCardVisibilityTest {
         Game game = dealtTable();
         var aliceFirstHand = seat(GameViewDto.forViewer(game, aliceUser), "alice").hand();
 
-        // The end of a hand marks the table finished and hands it back to WAITING, which
-        // is what lets the next hand be dealt.
-        game.setFinished(true);
-        game.setTableStatus(TableStatus.WAITING);
+        // The end of a hand settles its pot and hands the table back to WAITING, which is
+        // what lets the next hand be dealt.
+        foldToTheLastSeat(game);
         Game next = pokerGameService.startTableHand(game.getId());
 
         var aliceSecondHand = seat(GameViewDto.forViewer(next, aliceUser), "alice").hand();

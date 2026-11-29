@@ -67,7 +67,7 @@ import {
       </section>
 
       <!-- Display Settings -->
-      <section class="settings-section" data-cy="display-settings-section">
+      <section class="settings-section" id="display" data-cy="display-settings-section">
         <div class="section-head"><app-icon name="cards" [size]="16" /><h3 data-cy="display-section-title">Display</h3></div>
 
         <div class="setting-item" data-cy="card-animation-item">

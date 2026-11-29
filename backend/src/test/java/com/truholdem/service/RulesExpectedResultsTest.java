@@ -365,7 +365,7 @@ class RulesExpectedResultsTest {
         }
 
         @Test
-        @DisplayName("a big blind who walks away loses the blind to the player left")
+        @DisplayName("a big blind who walks away loses what the player left matched, and gets the rest back")
         void bigBlindWalksAway() {
             Game t = table(1000, 1000, 1000);
             deal(t);
@@ -373,8 +373,10 @@ class RulesExpectedResultsTest {
             Player c = p(t, "C");
             service.leaveTable(t.getId(), c.getId());
 
-            assertThat(p(t, "B").getChips()).isEqualTo(1020);       // 10 back with C's 20
-            assertThat(c.getChips()).isEqualTo(980);
+            // House rule 3: B, the small blind, matched 10 of C's 20. B wins those 10 with its own;
+            // the other 10 nobody left in the hand matched, and they go back to C.
+            assertThat(p(t, "B").getChips()).isEqualTo(1010);
+            assertThat(c.getChips()).isEqualTo(990);
         }
     }
 

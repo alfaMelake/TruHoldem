@@ -16,5 +16,15 @@ public enum GameUpdateType {
     PLAYER_JOINED,
     PLAYER_LEFT,
     /** The table itself is gone; any page still showing it should go back to the lobby. */
-    TABLE_CLOSED
+    TABLE_CLOSED,
+    /** Chips nobody could win went back to whoever put them in, before a runout. */
+    POT_REFUNDED,
+    /** A hand's pots were settled: what went back, who could win each pot, who did. */
+    POT_SETTLED,
+    /** The players all in are asked to run the board once or twice. */
+    RUN_IT_OFFERED,
+    /** A player has answered (who, never what: the choice is made blind). */
+    RUN_IT_CHOSEN,
+    /** The choice is made: the board runs once or twice, and each player's answer. */
+    RUN_IT_DECIDED
 }

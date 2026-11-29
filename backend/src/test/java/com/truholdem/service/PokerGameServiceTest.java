@@ -142,11 +142,45 @@ class PokerGameServiceTest {
         return game;
     }
 
-    /** A table that has played a hand and is ready for another. */
+    /** A table that has played a hand and is ready for another: its pot was paid out. */
     private Game createGameBetweenHands(int playerCount, int startingChips) {
         Game game = createGameWithPlayers(playerCount, startingChips);
         game.setTableStatus(TableStatus.WAITING);
         game.setHandNumber(1);
+        game.setCurrentPot(0);
+        return game;
+    }
+
+    /**
+     * The table as it would really stand when the service loads it. The fixtures here often set
+     * only the pot and this street's bets; but a street's bet is part of the hand's bets, and pot
+     * chips no seat's bets account for were put in on earlier streets by the seats still in the
+     * hand; and chips a fixture puts in front of a seat are in the pot too. The service refuses a
+     * pot that does not match what the seats put in, so this fills in the rest -- and changes
+     * nothing on a table that already adds up.
+     */
+    private static Game asPlayed(Game game) {
+        if (!game.isHandInProgress()) {
+            return game;
+        }
+        for (Player p : game.getPlayers()) {
+            if (p.getTotalBetInRound() < p.getBetAmount()) {
+                p.setTotalBetInRound(p.getBetAmount());
+            }
+        }
+        int missing = game.getCurrentPot() - game.getPlayers().stream().mapToInt(Player::getInPot).sum();
+        if (missing > 0) {
+            List<Player> in = game.getPlayers().stream().filter(p -> !p.isFolded()).toList();
+            if (in.isEmpty()) {
+                in = game.getPlayers();
+            }
+            for (int i = 0; i < in.size(); i++) {
+                int share = missing / in.size() + (i < missing % in.size() ? 1 : 0);
+                in.get(i).setTotalBetInRound(in.get(i).getTotalBetInRound() + share);
+            }
+        } else if (missing < 0) {
+            game.setCurrentPot(game.getCurrentPot() - missing);
+        }
         return game;
     }
 
@@ -399,12 +433,12 @@ class PokerGameServiceTest {
                 Game game = createGameBetweenHands(3, 1000);
                 game.setPhase(GamePhase.SHOWDOWN);
                 game.setFinished(true);
-                game.setCurrentPot(500);
+                // The last hand's pot was paid out as it ended; its bet and board are still showing.
                 game.setCurrentBet(100);
                 game.addCommunityCard(new Card(Suit.HEARTS, Value.ACE));
                 game.setWinnerName("Player1");
 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.startNewHand(game.getId());
@@ -418,13 +452,35 @@ class PokerGameServiceTest {
             }
 
             @Test
+            @DisplayName("Should refuse to deal over a pot that was never paid out, changing nothing")
+            void shouldRefuseToDealOverAnUnpaidPot() {
+                Game game = createGameBetweenHands(3, 1000);
+                game.setPhase(GamePhase.SHOWDOWN);
+                game.setFinished(true);
+                game.setCurrentPot(500);
+                game.setWinnerName("Player1");
+
+                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+
+                assertThrows(com.truholdem.exception.ChipAccountingException.class,
+                        () -> pokerGameService.startNewHand(game.getId()));
+
+                // Nothing was dealt and no chip was wiped: the pot is still there to be accounted for.
+                assertEquals(500, game.getCurrentPot());
+                assertEquals(GamePhase.SHOWDOWN, game.getPhase());
+                assertEquals("Player1", game.getWinnerName());
+                game.getPlayers().forEach(p -> assertEquals(1000, p.getChips()));
+                verify(gameRepository, never()).save(any(Game.class));
+            }
+
+            @Test
             @DisplayName("Should remove busted players (0 chips)")
             void shouldRemoveBustedPlayers() {
                 Game game = createGameBetweenHands(4, 1000);
                 game.getPlayers().get(1).setChips(0); 
                 game.getPlayers().get(3).setChips(0); 
 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.startNewHand(game.getId());
@@ -440,7 +496,7 @@ class PokerGameServiceTest {
                 game.setDealerPosition(0);
                 game.setHandNumber(1);
 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.startNewHand(game.getId());
@@ -455,7 +511,7 @@ class PokerGameServiceTest {
                 game.setDealerPosition(2);
                 game.setButtonSeatPosition(2); // Set button seat to match dealer for proper dead button logic
 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.startNewHand(game.getId());
@@ -469,7 +525,7 @@ class PokerGameServiceTest {
                 Game game = createGameBetweenHands(3, 1000);
                 game.setHandNumber(5);
 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.startNewHand(game.getId());
@@ -490,7 +546,7 @@ class PokerGameServiceTest {
                     p.addCardToHand(new Card(Suit.SPADES, Value.KING));
                 }
 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.startNewHand(game.getId());
@@ -511,7 +567,7 @@ class PokerGameServiceTest {
                 game.getPlayers().get(1).setChips(0);
                 
 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
 
                 assertThrows(IllegalStateException.class,
                         () -> pokerGameService.startNewHand(game.getId()));
@@ -524,7 +580,7 @@ class PokerGameServiceTest {
                 game.setTableStatus(TableStatus.RUNNING);
                 game.setCurrentPot(600);
 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
 
                 assertThrows(IllegalStateException.class,
                         () -> pokerGameService.startNewHand(game.getId()));
@@ -549,7 +605,7 @@ class PokerGameServiceTest {
                 List<Card> oldCards = new ArrayList<>(game.getPlayers().get(0).getHand());
                 game.getPlayers().forEach(p -> p.getHand().clear());
 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.startNewHand(game.getId());
@@ -579,7 +635,7 @@ class PokerGameServiceTest {
                 Game game = createGameInBettingState();
                 Player actingPlayer = game.getPlayers().get(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -595,7 +651,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 int chipsBefore = actingPlayer.getChips();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.FOLD, 0);
@@ -610,7 +666,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setFolded(true);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
 
                 assertThrows(IllegalStateException.class,
                         () -> pokerGameService.playerAct(
@@ -629,7 +685,7 @@ class PokerGameServiceTest {
                 Player remainingPlayer = game.getPlayers().get(1);
                 int chipsBefore = remainingPlayer.getChips();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -646,7 +702,7 @@ class PokerGameServiceTest {
                 Game game = createGameInBettingState();
                 Player actingPlayer = game.getPlayers().get(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.FOLD, 0);
@@ -667,7 +723,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setBetAmount(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -683,7 +739,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setBetAmount(game.getCurrentBet()); 
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -699,7 +755,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setBetAmount(0); 
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
 
                 assertThrows(IllegalStateException.class,
                         () -> pokerGameService.playerAct(
@@ -715,7 +771,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 int chipsBefore = actingPlayer.getChips();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.CHECK, 0);
@@ -732,7 +788,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 int potBefore = game.getCurrentPot();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -754,7 +810,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 actingPlayer.setChips(1000);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.CALL, 0);
@@ -771,7 +827,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 int potBefore = game.getCurrentPot();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -789,7 +845,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 actingPlayer.setChips(50); 
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.CALL, 0);
@@ -807,7 +863,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(game.getCurrentBet()); 
                 int chipsBefore = actingPlayer.getChips();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.CALL, 0);
@@ -821,11 +877,11 @@ class PokerGameServiceTest {
                 Game game = createGameInBettingState();
                 game.setCurrentBet(100);
                 Player actingPlayer = game.getPlayers().get(0);
-                actingPlayer.setBetAmount(30); 
+                actingPlayer.setBetAmount(30);
                 actingPlayer.setChips(1000);
-                int potBefore = game.getCurrentPot();
+                int potBefore = asPlayed(game).getCurrentPot();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -850,7 +906,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setBetAmount(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -867,7 +923,7 @@ class PokerGameServiceTest {
                 
                 Player actingPlayer = game.getPlayers().get(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
 
                 assertThrows(IllegalStateException.class,
                         () -> pokerGameService.playerAct(
@@ -883,7 +939,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setBetAmount(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
 
                 assertThrows(IllegalArgumentException.class,
                         () -> pokerGameService.playerAct(
@@ -900,7 +956,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 int potBefore = game.getCurrentPot();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -922,7 +978,7 @@ class PokerGameServiceTest {
                 game.getPlayers().get(1).setHasActed(true);
                 game.getPlayers().get(2).setHasActed(true);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.BET, 50);
@@ -940,7 +996,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setBetAmount(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -962,7 +1018,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setBetAmount(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -980,7 +1036,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 actingPlayer.setChips(1000); 
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
 
                 
                 assertThrows(IllegalArgumentException.class,
@@ -1000,7 +1056,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 actingPlayer.setChips(70); // Can't afford 50 (call) + 50 (min raise) = 100
 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 when(gameRepository.save(any(Game.class))).thenAnswer(inv -> inv.getArgument(0));
 
                 // Should NOT throw - player goes all-in with 70 chips
@@ -1022,7 +1078,7 @@ class PokerGameServiceTest {
                 game.getPlayers().get(1).setHasActed(true);
                 game.getPlayers().get(2).setHasActed(true);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.RAISE, 60);
@@ -1038,7 +1094,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setBetAmount(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -1055,7 +1111,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setBetAmount(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 Game result = pokerGameService.playerAct(
@@ -1073,7 +1129,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(20); 
                 actingPlayer.setChips(1000);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.RAISE, 100);
@@ -1098,7 +1154,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 actingPlayer.setChips(100);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.BET, 100);
@@ -1114,7 +1170,7 @@ class PokerGameServiceTest {
                 Player actingPlayer = game.getPlayers().get(0);
                 actingPlayer.setAllIn(true);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
 
                 assertThrows(IllegalStateException.class,
                         () -> pokerGameService.playerAct(
@@ -1131,7 +1187,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 actingPlayer.setChips(100);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.BET, 100);
@@ -1148,7 +1204,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 actingPlayer.setChips(150); 
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.CALL, 0);
@@ -1171,7 +1227,7 @@ class PokerGameServiceTest {
                 allInPlayer.setAllIn(true);
                 allInPlayer.setHasActed(true);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.BET, 50);
@@ -1189,7 +1245,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 actingPlayer.setChips(75);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), PlayerAction.BET, 75);
@@ -1209,7 +1265,7 @@ class PokerGameServiceTest {
                 game.setCurrentPlayerIndex(0);
                 Player wrongPlayer = game.getPlayers().get(1);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
 
                 assertThrows(IllegalStateException.class,
                         () -> pokerGameService.playerAct(
@@ -1225,7 +1281,7 @@ class PokerGameServiceTest {
                 Player correctPlayer = game.getPlayers().get(1);
                 correctPlayer.setBetAmount(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 
@@ -1239,7 +1295,7 @@ class PokerGameServiceTest {
                 Game game = createGameInBettingState();
                 UUID fakePlayerId = UUID.randomUUID();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
 
                 assertThrows(NoSuchElementException.class,
                         () -> pokerGameService.playerAct(
@@ -1277,7 +1333,7 @@ class PokerGameServiceTest {
                     p.setBetAmount(0);
                 }
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 
@@ -1314,7 +1370,7 @@ class PokerGameServiceTest {
                 game.getPlayers().get(0).setBetAmount(10);
                 game.getPlayers().get(1).setBetAmount(20);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 
@@ -1384,7 +1440,7 @@ class PokerGameServiceTest {
                 });
                 game.setCurrentBet(20);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 
@@ -1406,7 +1462,7 @@ class PokerGameServiceTest {
                 game.setCurrentPlayerIndex(0);
                 game.getPlayers().forEach(p -> p.setHasActed(false));
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 
@@ -1427,7 +1483,7 @@ class PokerGameServiceTest {
                 game.setCurrentPlayerIndex(0);
                 game.getPlayers().forEach(p -> p.setHasActed(false));
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 
@@ -1457,7 +1513,7 @@ class PokerGameServiceTest {
                         List.of(Value.ACE),
                         List.of(Value.KING, Value.QUEEN, Value.JACK, Value.TEN));
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 when(handEvaluator.evaluate(any(), any())).thenReturn(ranking);
                 setupRepositorySaveToReturnArgument();
 
@@ -1483,7 +1539,7 @@ class PokerGameServiceTest {
                 game.setCurrentPlayerIndex(0);
                 game.setCurrentBet(20);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 
@@ -1504,7 +1560,7 @@ class PokerGameServiceTest {
                 game.getPlayers().forEach(p -> p.setHasActed(false));
                 game.setCurrentPlayerIndex(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1529,7 +1585,7 @@ class PokerGameServiceTest {
                 });
                 game.setCurrentPlayerIndex(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1552,7 +1608,7 @@ class PokerGameServiceTest {
                 game.getPlayers().forEach(p -> p.setHasActed(false));
                 game.setCurrentPlayerIndex(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1581,7 +1637,7 @@ class PokerGameServiceTest {
                 Player winner = game.getPlayers().get(2);
                 int winnerChipsBefore = winner.getChips();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 
@@ -1606,7 +1662,7 @@ class PokerGameServiceTest {
                 game.setPhase(GamePhase.PRE_FLOP);
                 game.setCurrentPlayerIndex(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1628,7 +1684,7 @@ class PokerGameServiceTest {
                 
                 Player winner = game.getPlayers().get(1);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1666,7 +1722,7 @@ class PokerGameServiceTest {
                 game.getPlayers().get(1).setBetAmount(50);
                 game.getPlayers().get(1).setHasActed(true);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1688,7 +1744,7 @@ class PokerGameServiceTest {
                 game.getPlayers().get(1).setHasActed(false);
                 game.getPlayers().get(2).setHasActed(false);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1711,7 +1767,7 @@ class PokerGameServiceTest {
                 game.getPlayers().get(1).setHasActed(false);
                 game.getPlayers().get(1).setChips(1000);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1737,7 +1793,7 @@ class PokerGameServiceTest {
                 
                 game.getPlayers().get(1).setFolded(true);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1758,7 +1814,7 @@ class PokerGameServiceTest {
                 
                 game.getPlayers().get(1).setAllIn(true);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1781,7 +1837,7 @@ class PokerGameServiceTest {
                 game.getPlayers().get(1).setHasActed(true);
                 game.getPlayers().get(2).setHasActed(false);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), 
@@ -1810,7 +1866,7 @@ class PokerGameServiceTest {
                 
                 game.getPlayers().forEach(p -> p.setHasActed(false));
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 
@@ -1852,7 +1908,7 @@ class PokerGameServiceTest {
                 game.addCommunityCard(new Card(Suit.CLUBS, Value.THREE));
                 game.addCommunityCard(new Card(Suit.HEARTS, Value.FOUR));
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 
@@ -1934,7 +1990,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 int potBefore = game.getCurrentPot();
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), 
@@ -1951,7 +2007,7 @@ class PokerGameServiceTest {
                 actingPlayer.setBetAmount(0);
                 actingPlayer.setTotalBetInRound(0);
                 
-                when(gameRepository.findById(game.getId())).thenReturn(Optional.of(game));
+                when(gameRepository.findById(game.getId())).thenAnswer(invocation -> Optional.of(asPlayed(game)));
                 setupRepositorySaveToReturnArgument();
 
                 pokerGameService.playerAct(game.getId(), actingPlayer.getId(), 
@@ -1969,10 +2025,10 @@ class PokerGameServiceTest {
             @DisplayName("Should create side pot when one player all-in for less")
             void shouldCreateSidePotWhenOnePlayerAllInForLess() {
                 Game game = createGameWithPlayers(3, 1000);
-                game.setCurrentPot(300);
+                game.setCurrentPot(250);
                 game.setPhase(GamePhase.RIVER);
-                
-                
+
+
                 game.getPlayers().get(0).setChips(0);
                 game.getPlayers().get(0).setAllIn(true);
                 game.getPlayers().get(0).setTotalBetInRound(50);
@@ -2335,14 +2391,16 @@ class PokerGameServiceTest {
             @DisplayName("Should handle odd chip on split")
             void shouldHandleOddChipOnSplit() {
                 Game game = createGameWithPlayers(3, 1000);
-                game.setCurrentPot(301); 
+                game.setCurrentPot(301);
                 game.setPhase(GamePhase.RIVER);
-                
+
                 for (Player p : game.getPlayers()) {
                     p.setTotalBetInRound(100);
                     p.addCardToHand(new Card(Suit.HEARTS, Value.ACE));
                     p.addCardToHand(new Card(Suit.SPADES, Value.KING));
                 }
+                // The odd chip is dead money: a missed blind posted by the first seat.
+                game.getPlayers().get(0).setDeadInHand(1);
                 
                 for (int i = 0; i < 5; i++) {
                     game.addCommunityCard(new Card(Suit.DIAMONDS, Value.values()[i + 2]));

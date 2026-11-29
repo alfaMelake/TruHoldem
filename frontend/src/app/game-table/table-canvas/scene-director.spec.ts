@@ -208,4 +208,10 @@ describe('storyKey', () => {
     expect(storyKey(table())).not.toBe(storyKey(table({ board: flop })));
     expect(storyKey(table())).not.toBe(storyKey(table({ finished: true })));
   });
+
+  it("makes each street of a second run a step of its own", () => {
+    const ran = table({ board: river });
+    expect(storyKey(ran)).toBe(storyKey(table({ board: river, secondRun: [] })));
+    expect(storyKey(ran)).not.toBe(storyKey(table({ board: river, secondRun: [{ value: 'TWO', suit: 'CLUBS' }] })));
+  });
 });

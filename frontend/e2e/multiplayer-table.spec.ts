@@ -131,7 +131,7 @@ test.describe('a table of real players', () => {
     const actor = await findPlayerToAct(clients);
     const foldButton = actor.page.getByTestId('fold-btn');
     await expect(foldButton).toBeEnabled({ timeout: 30_000 });
-    await foldButton.click();
+    await fold(actor);
 
     // The fold has to show up in the other browsers, not just the one that made it.
     for (const observer of clients) {
@@ -155,7 +155,7 @@ test.describe('a table of real players', () => {
       const actor = await findPlayerToAct(clients);
       const foldButton = actor.page.getByTestId('fold-btn');
       await expect(foldButton).toBeEnabled({ timeout: 30_000 });
-      await foldButton.click();
+      await fold(actor);
       await alice.page.waitForTimeout(500);
     }
 
@@ -173,6 +173,13 @@ test.describe('a table of real players', () => {
     }
   });
 });
+
+/** Folds, saying yes to Fold Anyway should the table ask because checking was free. */
+async function fold(client: PokerClient): Promise<void> {
+  await client.page.getByTestId('fold-btn').click();
+  const anyway = client.page.getByTestId('confirm-fold-btn');
+  if (await anyway.isVisible()) await anyway.click();
+}
 
 /** The client whose action buttons are live, waiting for the turn to land on someone. */
 async function findPlayerToAct(clients: PokerClient[]): Promise<PokerClient> {

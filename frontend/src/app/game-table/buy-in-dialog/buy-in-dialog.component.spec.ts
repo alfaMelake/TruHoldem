@@ -14,16 +14,16 @@ describe('BuyInDialogComponent', () => {
 
   const table: BuyInTable = { id: 't1', name: 'Addis', smallBlind: 25, bigBlind: 50 };
 
-  const open = (seat: number | null = null, heading?: string) => {
+  const open = (seat: number | null = null) => {
     fixture = TestBed.createComponent(BuyInDialogComponent);
     dialog = fixture.componentInstance;
     fixture.componentRef.setInput('table', table);
     fixture.componentRef.setInput('seat', seat);
-    if (heading) fixture.componentRef.setInput('heading', heading);
     fixture.detectChanges();
   };
 
-  const el = (cy: string) => fixture.nativeElement.querySelector(`[data-cy="${cy}"]`) as HTMLElement;
+  // The sheet is moved to the end of the page, so it is looked for there.
+  const el = (cy: string) => document.body.querySelector(`[data-cy="${cy}"]`) as HTMLElement;
 
   beforeEach(async () => {
     joinTable = jest.fn();
@@ -43,25 +43,25 @@ describe('BuyInDialogComponent', () => {
     }).compileComponents();
   });
 
-  it('names the table and its stakes, and the seat', () => {
+  it('is the Buy-In sheet: the game and its stakes, the balance, and what it costs', () => {
     open(3);
-    expect(el('buyin-table').textContent).toContain('Addis');
-    expect(el('buyin-table').textContent).toContain('25/50');
-    expect(el('buyin-seat').textContent).toContain('Seat 4');
-
-    open(null, 'Quick Join');
-    expect(el('buyin-seat').textContent).toContain('First free seat');
-    expect(fixture.nativeElement.querySelector('.modal-title').textContent).toContain('Quick Join');
+    expect(el('buyin-modal').querySelector('.bi-title')!.textContent).toContain('Buy-In');
+    expect(el('buyin-game').textContent).toContain("NL Hold'em 25/50");
+    // No balance behind the account yet: none is made up.
+    expect(el('buyin-balance').textContent!.trim()).toBe('—');
+    expect(el('buyin-charge').textContent).toContain('5,000');
   });
 
-  it('offers 40, 60 and 80 BB and Max, and opens at the most allowed', () => {
+  it('runs from 40 to 100 big blinds, opening at the most allowed', () => {
     open();
-    expect(dialog.presets().map(p => p.label)).toEqual(['40 BB', '60 BB', '80 BB', 'Max']);
     expect(dialog.bb()).toBe(100);
     expect(dialog.chips()).toBe(5000);
+    expect(dialog.minChips()).toBe(2000);
+    expect(dialog.maxChips()).toBe(5000);
+    expect((el('buyin-input') as HTMLInputElement).value).toBe('5000');
   });
 
-  it('keeps the amount between 40 and 100 big blinds', () => {
+  it('keeps the amount between 40 and 100 big blinds, in whole big blinds', () => {
     open();
     dialog.setBb(10);
     expect(dialog.bb()).toBe(40);
@@ -69,6 +69,19 @@ describe('BuyInDialogComponent', () => {
     expect(dialog.bb()).toBe(100);
     dialog.setBb(63);
     expect(dialog.chips()).toBe(3150);
+
+    dialog.setChips(2345);
+    expect(dialog.chips()).toBe(2350);
+  });
+
+  it('takes its amount from the quick amounts on the sheet', () => {
+    open();
+    el('buyin-preset-60BB').click();
+    expect(dialog.chips()).toBe(3000);
+    el('buyin-preset-Min').click();
+    expect(dialog.chips()).toBe(2000);
+    el('buyin-preset-Max').click();
+    expect(dialog.chips()).toBe(5000);
   });
 
   it('caps the buy-in at what a balance covers, once there is one', () => {
@@ -76,6 +89,10 @@ describe('BuyInDialogComponent', () => {
     open();
     expect(dialog.maxBb()).toBe(60);
     expect(dialog.bb()).toBe(60);
+    fixture.detectChanges();
+    expect(el('buyin-balance').textContent).toContain('3,000');
+    expect((el('buyin-preset-80BB') as HTMLButtonElement).disabled).toBe(true);
+    expect((el('buyin-preset-60BB') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('takes the seat with the amount chosen, and hands back what the server answered', () => {
@@ -87,13 +104,15 @@ describe('BuyInDialogComponent', () => {
     dialog.joined.subscribe(joined);
 
     dialog.setBb(60);
-    el('buyin-join-btn').click();
+    fixture.detectChanges();
+    expect(el('buyin-accept-btn').textContent).toContain('Buy-In And Accept');
+    el('buyin-accept-btn').click();
 
     expect(joinTable).toHaveBeenCalledWith('t1', { startingChips: 3000, seatPosition: 3 });
     expect(joined).toHaveBeenCalledWith(seated);
   });
 
-  it('when the seat was taken first, says so and offers whichever seat is free', () => {
+  it('when the seat was taken first, says so and asks for whichever seat is free next', () => {
     joinTable.mockReturnValue(
       throwError(() => ({ status: 409, error: { message: 'Seat 4 has just been taken. Pick another seat.' } })));
     open(3);
@@ -105,7 +124,6 @@ describe('BuyInDialogComponent', () => {
 
     expect(taken).toHaveBeenCalled();
     expect(dialog.requestedSeat()).toBeNull();
-    expect(el('buyin-seat').textContent).toContain('First free seat');
     expect(el('buyin-error').textContent).toContain('taken');
     expect(dialog.busy()).toBe(false);
   });
@@ -122,15 +140,15 @@ describe('BuyInDialogComponent', () => {
     expect(dialog.busy()).toBe(true);
   });
 
-  it('closes on Cancel, on Escape and on a click outside the panel', () => {
+  it('closes on the cross, on Escape and on a click outside the sheet', () => {
     open();
     const closed = jest.fn();
     dialog.closed.subscribe(closed);
 
-    el('buyin-cancel-btn').click();
+    el('buyin-close-btn').click();
     el('buyin-modal').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     el('buyin-modal').click();
-    (fixture.nativeElement.querySelector('.modal-panel') as HTMLElement).click();
+    (document.body.querySelector('.bi-panel') as HTMLElement).click();
 
     expect(closed).toHaveBeenCalledTimes(3);
   });

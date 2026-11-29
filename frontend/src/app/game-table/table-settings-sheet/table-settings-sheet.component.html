@@ -1,0 +1,95 @@
+<!-- The table's Settings: a page at a time from the dropdown. At the end of the page
+     (appToBody), so that on a phone it covers the header and footer too. -->
+<div class="modal-backdrop ts-backdrop" appToBody #backdrop role="dialog" aria-modal="true"
+	[attr.aria-labelledby]="titleId" tabindex="-1" (click)="onBackdropClick($event)" (keydown.escape)="onEscape()"
+	data-cy="table-settings-sheet">
+	<div class="ts-panel">
+		<header class="ts-head">
+			<!-- A gear: eight teeth, a ring cut out of its middle. -->
+			<svg class="ts-gear" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+				<g fill="currentColor">
+					<rect x="9.4" y="0.6" width="5.2" height="5.4" rx="1.3" />
+					<rect x="9.4" y="0.6" width="5.2" height="5.4" rx="1.3" transform="rotate(45 12 12)" />
+					<rect x="9.4" y="0.6" width="5.2" height="5.4" rx="1.3" transform="rotate(90 12 12)" />
+					<rect x="9.4" y="0.6" width="5.2" height="5.4" rx="1.3" transform="rotate(135 12 12)" />
+					<rect x="9.4" y="0.6" width="5.2" height="5.4" rx="1.3" transform="rotate(180 12 12)" />
+					<rect x="9.4" y="0.6" width="5.2" height="5.4" rx="1.3" transform="rotate(225 12 12)" />
+					<rect x="9.4" y="0.6" width="5.2" height="5.4" rx="1.3" transform="rotate(270 12 12)" />
+					<rect x="9.4" y="0.6" width="5.2" height="5.4" rx="1.3" transform="rotate(315 12 12)" />
+					<circle cx="12" cy="12" r="8.4" />
+				</g>
+				<circle class="ts-cut-ring" cx="12" cy="12" r="4.1" fill="none" stroke-width="2.6" />
+			</svg>
+			<h2 class="ts-title" [id]="titleId">Settings</h2>
+			<button type="button" class="ts-close" (click)="close()" aria-label="Close" data-cy="ts-close-btn">
+				<svg viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+					<path d="M1.2 1.2l11.6 11.6M12.8 1.2 1.2 12.8" />
+				</svg>
+			</button>
+		</header>
+
+		<div class="ts-bar">
+			<button type="button" class="ts-btn ts-back" (click)="back.emit()" aria-label="Back" data-cy="ts-back-btn">
+				<svg viewBox="0 0 10 16" aria-hidden="true" focusable="false">
+					<path d="M8.2 1.3 1.9 8l6.3 6.7" />
+				</svg>
+			</button>
+			<div class="ts-picker">
+				<button type="button" class="ts-btn ts-section" (click)="toggleList()" aria-haspopup="listbox"
+					[attr.aria-expanded]="listOpen()" data-cy="ts-section-btn">
+					<span>{{ currentTitle() }}</span>
+					<svg class="ts-caret" [class.is-open]="listOpen()" viewBox="0 0 16 9" aria-hidden="true" focusable="false">
+						<path d="M1.3 1.2 8 7.7l6.7-6.5" />
+					</svg>
+				</button>
+				@if (listOpen()) {
+					<ul class="ts-list" role="listbox" aria-label="Settings pages" data-cy="ts-section-list">
+						@for (section of sections; track section.id) {
+							<li role="option" class="ts-option" [class.is-current]="section.id === current()"
+								[attr.aria-selected]="section.id === current()" tabindex="0" (click)="pick(section.id)"
+								(keydown.enter)="pick(section.id)" (keydown.space)="$event.preventDefault(); pick(section.id)"
+								[attr.data-cy]="'ts-section-' + section.id">{{ section.item }}</li>
+						}
+					</ul>
+				}
+			</div>
+		</div>
+
+		@if (current() === 'table') {
+			<div class="ts-rows" data-cy="ts-table-page">
+				@for (row of rows; track row.key) {
+					<div class="ts-row">
+						<label class="ts-check">
+							<input type="checkbox" class="ts-input" [checked]="draft()[row.key]" (change)="toggle(row.key)"
+								[attr.data-cy]="'ts-' + row.key" />
+							<span class="ts-box" aria-hidden="true">
+								<svg viewBox="0 0 24 24" focusable="false"><path d="M6.2 12.4l3.9 3.9 7.7-8.3" /></svg>
+							</span>
+							<span class="ts-label">{{ row.label }}</span>
+						</label>
+						@if (row.info) {
+							<button type="button" class="ts-info" (click)="explain()" [attr.aria-label]="'About ' + row.label"
+								[attr.data-cy]="'ts-info-' + row.key">
+								<!-- A white bubble with an "i", its tail pointing down. -->
+								<svg viewBox="0 0 17 19.6" aria-hidden="true" focusable="false">
+									<circle cx="8.5" cy="8.5" r="8.5" class="ts-bubble" />
+									<path d="M6.7 16.4 8.5 19.4l1.8-3Z" class="ts-bubble" />
+									<circle cx="8.5" cy="4.7" r="1.35" class="ts-ink" />
+									<path d="M6.5 7.3h3v5.4h1.3v1.5H6.2v-1.5h1.3V8.8h-1Z" class="ts-ink" />
+								</svg>
+							</button>
+						}
+					</div>
+				}
+			</div>
+
+			<div class="ts-foot">
+				<button type="button" class="ts-btn ts-reset" (click)="reset()" data-cy="ts-reset-btn">Reset Settings</button>
+				<button type="button" class="ts-save" (click)="save()" data-cy="ts-save-btn">Save</button>
+			</div>
+		} @else {
+			<!-- Listed, and still to come. -->
+			<div class="ts-empty" [attr.data-cy]="'ts-' + current() + '-page'"></div>
+		}
+	</div>
+</div>

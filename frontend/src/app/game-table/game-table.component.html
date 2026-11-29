@@ -119,12 +119,15 @@
 				</div>
 
 				<div class="board" *ngIf="hasDealtAHand()" data-cy="community-cards" role="region"
-					aria-label="Community cards">
+					aria-label="Community cards" [class.runs-twice]="secondRunStarted()">
 					<div class="cards-container" data-cy="community-cards-container" role="list">
+						<!-- Run twice, the first run's own cards rise once the second run's come out under them;
+						     the cards both runs share stay where they are. -->
 						<app-playing-card
 							*ngFor="let card of communityCards(); let k = index; trackBy: trackByCommunityCard"
 							[card]="card"
 							size="board"
+							[class.run-raised]="secondRunStarted() && k >= runItShared()"
 							[dealDelay]="0.08 * k"
 							[backColor]="cardBackColor()"
 							data-cy="community-card"
@@ -142,6 +145,19 @@
 							[placeholder]="true"
 							size="board"
 							data-cy="card-placeholder"></app-playing-card>
+
+						<!-- Run twice: the second run's cards, each under the first run's card in its place. -->
+						<div class="second-run" *ngIf="secondRunStarted()" role="list" aria-label="Second run"
+							data-cy="second-run">
+							<ng-container *ngFor="let slot of secondRunSlots(); trackBy: trackByCardIndex">
+								<app-playing-card *ngIf="slot.card; else runSpacer" [card]="slot.card" size="board"
+									class="second-run-card" [backColor]="cardBackColor()" role="listitem"
+									data-cy="second-run-card"></app-playing-card>
+								<ng-template #runSpacer>
+									<app-playing-card [placeholder]="true" size="board" class="run-spacer" aria-hidden="true"></app-playing-card>
+								</ng-template>
+							</ng-container>
+						</div>
 					</div>
 				</div>
 
@@ -159,7 +175,31 @@
 					</ng-template>
 				</div>
 
-				<div class="runout-note" *ngIf="runningOut()" data-cy="runout-note">All in · running the board</div>
+				<div class="runout-note" *ngIf="runningOut()" data-cy="runout-note">
+					{{ runsTwice() ? 'All in · running it twice' : 'All in · running the board' }}
+				</div>
+
+				<!-- Run it once or twice: asked of every player all in at the same moment, with every
+				     hand still face down. The board runs twice only if they all say twice. -->
+				<div class="run-it" *ngIf="runItDeciding()" role="group" aria-label="Run it once or twice"
+					data-cy="run-it-prompt">
+					<div class="run-it-head">
+						<span class="run-it-title">Run it twice?</span>
+						<span class="run-it-time numeric" data-cy="run-it-seconds">{{ runItSecondsShown() }}s</span>
+					</div>
+					<div class="run-it-bar" aria-hidden="true">
+						<span [style.transform]="'scaleX(' + runItTimeShare() + ')'"></span>
+					</div>
+					<div class="run-it-actions" *ngIf="runItAsked(); else runItWaiting">
+						<button type="button" class="run-it-btn" (click)="decideRunIt(false)" [disabled]="runItSent()"
+							data-cy="run-once-btn">Once</button>
+						<button type="button" class="run-it-btn is-twice" (click)="decideRunIt(true)" [disabled]="runItSent()"
+							data-cy="run-twice-btn">Twice</button>
+					</div>
+					<ng-template #runItWaiting>
+						<span class="run-it-note" data-cy="run-it-status">{{ runItStatus() }}</span>
+					</ng-template>
+				</div>
 			</div>
 
 			<!-- Seats ring: every seat the table has, by seat number. seat-N is a CSS-positioned
@@ -280,9 +320,9 @@
 						<ng-template #stack>
 							<span data-cy="player-chips">{{ player.chips | chips: chipUnit() : false }}</span>
 						</ng-template>
-						<!-- Chips added mid-hand, joining the stack when it ends. -->
+						<!-- Chips added mid-hand, joining the stack when a hand ends and they fit under the table maximum. -->
 						<span class="pod-pending numeric" *ngIf="(player.pendingTopUp ?? 0) > 0"
-							[title]="'+' + player.pendingTopUp + ' after this hand'" data-cy="pending-top-up">
+							[title]="'+' + player.pendingTopUp + ' joins the stack after the hand, as far as the table maximum allows'" data-cy="pending-top-up">
 							+{{ player.pendingTopUp | number }}
 						</span>
 					</span>
@@ -293,7 +333,7 @@
 
 				<div class="bet-stack" *ngIf="player.betAmount > 0" data-cy="player-bet">
 					<span class="chip-stack" aria-hidden="true"></span>
-					<span class="bet-pill">
+					<span class="bet-pill" *ngIf="showBetAmounts()">
 						<span class="bet-amount numeric">{{ player.betAmount | chips: chipUnit() }}</span>
 					</span>
 				</div>
@@ -395,21 +435,35 @@
 				</ng-container>
 			</div>
 
+			<!-- The seat's own options, behind the tick at the right of the dock: on a phone a
+			     panel over the foot of the screen, two to a row; elsewhere a list opening upwards. -->
 			<div class="player-menu">
 				<button type="button" class="tool-btn" [class.is-active]="isAway()" (click)="togglePlayerMenu()"
-					[attr.aria-expanded]="playerMenuOpen()" aria-haspopup="menu" aria-label="Player options"
-					title="Player options" data-cy="player-options-btn">
-					<app-icon name="options-solid" [size]="22" />
+					[attr.aria-expanded]="playerMenuOpen()" aria-haspopup="true" aria-label="Seat options"
+					title="Seat options" data-cy="player-options-btn">
+					<app-icon name="check-solid" [size]="22" />
 				</button>
 
-				<div class="player-menu-list" *ngIf="playerMenuOpen()" role="menu" data-cy="player-options-menu">
-					<label class="player-menu-item" role="menuitemcheckbox" [attr.aria-checked]="isAway()"
-						[class.is-disabled]="!isCashTable() || !humanPlayer()">
-						<input type="checkbox" [checked]="isAway()" [disabled]="!isCashTable() || !humanPlayer()"
-							(change)="toggleSitOut()" data-cy="sit-out-checkbox" />
-						<span>Sit out</span>
-						<span class="player-menu-hint" *ngIf="sitOutPending()">after this hand</span>
-						<span class="player-menu-hint" *ngIf="!isCashTable()">not in tournaments</span>
+				<div class="player-menu-list" *ngIf="playerMenuOpen()" role="group" aria-label="Seat options"
+					data-cy="player-options-menu">
+					<label class="player-option" [class.is-disabled]="!isCashTable() || !humanPlayer()">
+						<input type="checkbox" class="option-input" [checked]="isAway()"
+							[disabled]="!isCashTable() || !humanPlayer()" (change)="toggleSitOut()" data-cy="sit-out-checkbox" />
+						<span class="option-box" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M6.2 12.4l3.9 3.9 7.7-8.3" /></svg></span>
+						<span class="option-label">Sit out</span>
+					</label>
+					<label class="player-option" [class.is-disabled]="!isCashTable() || !humanPlayer()">
+						<input type="checkbox" class="option-input" [checked]="autoStraddle()"
+							[disabled]="!isCashTable() || !humanPlayer()" (change)="toggleAutoStraddle()"
+							data-cy="auto-straddle-checkbox" />
+						<span class="option-box" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M6.2 12.4l3.9 3.9 7.7-8.3" /></svg></span>
+						<span class="option-label">Auto Straddle</span>
+					</label>
+					<label class="player-option" [class.is-disabled]="!humanPlayer()">
+						<input type="checkbox" class="option-input" [checked]="foldToAnyBet()" [disabled]="!humanPlayer()"
+							(change)="toggleFoldToAnyBet()" data-cy="fold-to-any-bet-checkbox" />
+						<span class="option-box" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M6.2 12.4l3.9 3.9 7.7-8.3" /></svg></span>
+						<span class="option-label">Fold to Any Bet</span>
 					</label>
 				</div>
 			</div>
@@ -499,7 +553,7 @@
 					<button type="button" class="amount-input numeric" (click)="toggleKeypad()"
 						[disabled]="!canRaise()" [attr.aria-expanded]="keypadOpen()"
 						[attr.aria-label]="'Bet amount ' + betDisplay()" data-cy="raise-input">
-						{{ canRaise() ? betDisplay() : '—' }}
+						{{ canRaise() ? (chipUnit() && betDraft() === null && !keypadOpen() ? (betAmount() | chips: chipUnit()) : betDisplay()) : '—' }}
 					</button>
 
 					<button type="button" class="amount-step" (click)="nudgeBet(1)"
@@ -532,7 +586,7 @@
 				<ng-template #bettingSlot>
 				<ng-container *ngIf="canPlayerAct(); else notYourTurn">
 					<div class="action-buttons" *ngIf="!raising()" data-cy="action-buttons">
-						<button class="act act-fold" (click)="fold()" data-cy="fold-btn" type="button">
+						<button class="act act-fold" (click)="requestFold()" data-cy="fold-btn" type="button">
 							Fold
 						</button>
 
@@ -655,7 +709,7 @@
 					<ng-container *ngIf="!phone() || raising(); else raiseLabel">
 						<ng-container *ngIf="canRaise() && betIsAllIn(); else betLabel">All-In</ng-container>
 						<ng-template #betLabel>Bet</ng-template>
-						<span class="act-sub numeric">{{ !canRaise() ? '—' : betDraft() !== null || (keypadOpen() && !phone()) ? betDisplay() : (betAmount() | number) }}</span>
+						<span class="act-sub numeric">{{ !canRaise() ? '—' : betDraft() !== null || (keypadOpen() && !phone()) ? betDisplay() : (betAmount() | chips: chipUnit()) }}</span>
 					</ng-container>
 					<ng-template #raiseLabel>Raise</ng-template>
 				</button>
@@ -687,97 +741,20 @@
 	<app-buy-in-dialog *ngIf="buyInOpen() && buyInTable() as table" [table]="table" [seat]="buyInSeat()"
 		(joined)="onBuyInJoined($event)" (closed)="closeBuyIn()" (seatTaken)="onBuyInSeatTaken()"></app-buy-in-dialog>
 
-	<!-- Add Stack: chips onto a stack that is not empty, up to the table maximum. -->
-	<div class="modal-backdrop" *ngIf="topUpOpen()" role="dialog" aria-modal="true" aria-labelledby="topup-title"
-		tabindex="-1" (click)="$event.target === $event.currentTarget && closeTopUp()" (keydown.escape)="closeTopUp()"
-		data-cy="topup-modal">
-		<div class="modal-panel buyin-panel">
-			<div class="modal-header">
-				<h2 class="modal-title" id="topup-title">Add chips</h2>
-				<span class="buyin-seat">Up to {{ maxStackBb }} BB</span>
-			</div>
-			<div class="modal-body">
-				<div class="buyin-amount">
-					<strong class="buyin-bb numeric">+{{ topUpAmount() | number }}</strong>
-					<span class="buyin-chips" title="Your stack afterwards">
-						<span class="coin" aria-hidden="true"></span>
-						<span class="numeric" data-cy="topup-after">{{ topUpStackAfter() | number }}</span>
-					</span>
-				</div>
+	<!-- Add Stack: chips onto a stack that is not empty, up to the table maximum, on the same
+	     Buy-In sheet as sitting down. -->
+	<app-buy-in-sheet *ngIf="topUpOpen()" cy="topup" [smallBlind]="game()?.smallBlind ?? 0"
+		[bigBlind]="game()?.bigBlind ?? 0" [min]="topUpMin()" [max]="topUpRoom()" [amount]="topUpAmount()"
+		[balance]="walletBalance()" [busy]="topUpBusy()" [error]="topUpError()"
+		[notice]="topUpNotice()"
+		(amountChange)="setTopUp($event)" (accept)="confirmTopUp()" (closed)="closeTopUp()" />
 
-				<div class="buyin-presets" role="group" aria-label="Quick amounts">
-					<button type="button" class="preset" *ngFor="let preset of topUpPresets()"
-						[class.is-active]="topUpAmount() === preset.amount" (click)="setTopUp(preset.amount)"
-						[attr.data-cy]="'topup-preset-' + preset.label">
-						{{ preset.label }}
-					</button>
-				</div>
-
-				<input type="range" class="modal-slider buyin-slider" min="1" [max]="topUpRoom()" step="1"
-					[value]="topUpAmount()" (input)="setTopUp($any($event.target).value)"
-					aria-label="Chips to add" data-cy="topup-slider" />
-				<div class="buyin-range numeric">
-					<span>1</span>
-					<span>{{ topUpRoom() | number }}</span>
-				</div>
-
-				<p class="buyin-note" *ngIf="topUpWaits()">You're in this hand: the chips join your stack when it ends.</p>
-				<p class="buyin-error" *ngIf="topUpError() as message" role="alert" data-cy="topup-error">{{ message }}</p>
-			</div>
-			<div class="modal-footer">
-				<button type="button" class="btn-secondary" (click)="closeTopUp()" [disabled]="topUpBusy()">Cancel</button>
-				<button type="button" class="btn-primary buyin-join" (click)="confirmTopUp()" [disabled]="topUpBusy()"
-					data-cy="topup-confirm-btn">
-					{{ topUpBusy() ? 'Adding…' : 'Add chips' }}
-				</button>
-			</div>
-		</div>
-	</div>
-
-	<!-- A busted stack coming back: refill it, or the seat goes when the countdown does.
+	<!-- A busted stack coming back: a new buy-in, or the seat goes when the countdown does.
 	     Opened from "I'm Back". -->
-	<div class="modal-backdrop" *ngIf="refillOpen()" role="dialog" aria-modal="true"
-		aria-labelledby="refill-title" data-cy="refill-modal">
-		<div class="modal-panel refill-panel">
-			<div class="modal-header">
-				<h2 class="modal-title" id="refill-title">Out of chips</h2>
-				<span class="refill-clock numeric" *ngIf="awaySecondsLeft() !== null"
-					[class.is-urgent]="(awaySecondsLeft() ?? 0) < 60"
-					data-cy="refill-countdown">{{ awayClock() }}</span>
-			</div>
-			<div class="modal-body">
-				<p>
-					Refill to keep your seat. If you don't, it's given up when the timer runs out.
-				</p>
-				<div class="refill-amount">
-					<input type="range" class="modal-slider"
-						[min]="refillMin()" [max]="refillMax()" [step]="game()?.bigBlind || 1"
-						[value]="refillAmount()"
-						(input)="setRefill($any($event.target).value)"
-						aria-label="Refill amount" data-cy="refill-slider" />
-					<input type="number" class="amount-input numeric" [value]="refillAmount()"
-						(change)="setRefill($any($event.target).value)"
-						[min]="refillMin()" [max]="refillMax()" aria-label="Refill amount" data-cy="refill-input" />
-				</div>
-				<div class="refill-range numeric">
-					<span>{{ refillMin() | number }}</span>
-					<span>{{ refillMax() | number }}</span>
-				</div>
-			</div>
-			<div class="modal-footer">
-				<button type="button" class="btn-secondary" (click)="leaveTable()" data-cy="refill-leave-btn">
-					Leave table
-				</button>
-				<button type="button" class="btn-secondary" (click)="cancelRefill()" data-cy="refill-cancel-btn">
-					Not now
-				</button>
-				<button type="button" class="btn-primary" (click)="confirmRefill()" [disabled]="refillInFlight()"
-					data-cy="refill-btn">
-					Refill {{ refillAmount() | number }}
-				</button>
-			</div>
-		</div>
-	</div>
+	<app-buy-in-sheet *ngIf="refillOpen()" cy="refill" [smallBlind]="game()?.smallBlind ?? 0"
+		[bigBlind]="game()?.bigBlind ?? 0" [min]="refillMin()" [max]="refillMax()" [step]="game()?.bigBlind || 1"
+		[amount]="refillAmount()" [balance]="walletBalance()" [busy]="refillInFlight()" [notice]="refillNotice()"
+		(amountChange)="setRefill($event)" (accept)="confirmRefill()" (closed)="cancelRefill()" />
 
 	<!-- A seat's profile card, opened from its avatar. -->
 	<div class="modal-backdrop" *ngIf="profileSeat() as seat" role="dialog" aria-modal="true"
@@ -826,19 +803,77 @@
 		</div>
 	</div>
 
+	<!-- Standing up gives up the seat but not the table, so it is confirmed first: mid-hand it
+	     folds the cards too. -->
+	<div class="modal-backdrop" *ngIf="standUpConfirmOpen() && canStandUp()" role="dialog" aria-modal="true"
+		aria-labelledby="stand-up-title" tabindex="-1" (keydown.escape)="cancelStandUp()"
+		(click)="$event.target === $event.currentTarget && cancelStandUp()" data-cy="stand-up-confirm">
+		<div class="modal-panel">
+			<div class="modal-header">
+				<h2 class="modal-title" id="stand-up-title">{{ leavingMidHand() ? 'Stand up from this hand?' : 'Stand up?' }}</h2>
+			</div>
+			<div class="modal-body">
+				<p *ngIf="leavingMidHand(); else standBetweenHands">
+					You are still in a hand. Standing up folds it, and anything you have already put in
+					the pot stays there. You stay at the table to watch.
+				</p>
+				<ng-template #standBetweenHands>
+					<p data-cy="stand-up-between-hands">
+						You give up your seat and stay at the table to watch. Your stack goes back to your balance.
+					</p>
+				</ng-template>
+				<div class="at-risk" *ngIf="leavingMidHand() && atRiskIfLeaving() > 0">
+					<span>Committed this round</span>
+					<strong class="numeric">{{ atRiskIfLeaving() | number }}</strong>
+				</div>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn-secondary" (click)="cancelStandUp()" data-cy="stay-seated-btn">
+					Stay seated
+				</button>
+				<button type="button" [class]="leavingMidHand() ? 'btn-danger' : 'btn-primary'" (click)="confirmStandUp()"
+					data-cy="confirm-stand-up-btn">
+					<ng-container *ngIf="leavingMidHand(); else plainStandUp">Fold &amp; stand up</ng-container>
+					<ng-template #plainStandUp>Stand up</ng-template>
+				</button>
+			</div>
+		</div>
+	</div>
+
+	<!-- Folding when checking is free: asked first, if Settings says so. Gone if the turn is. -->
+	<div class="modal-backdrop" *ngIf="foldConfirmOpen() && canPlayerAct() && canCheck()" role="dialog"
+		aria-modal="true" aria-labelledby="fold-confirm-title" tabindex="-1" (keydown.escape)="cancelFold()"
+		(click)="$event.target === $event.currentTarget && cancelFold()" data-cy="fold-confirm">
+		<div class="modal-panel">
+			<div class="modal-header">
+				<h2 class="modal-title" id="fold-confirm-title">Fold when you can check?</h2>
+			</div>
+			<div class="modal-body">
+				<p>Checking costs nothing and keeps you in the hand.</p>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn-danger" (click)="confirmFold()" data-cy="confirm-fold-btn">Fold anyway</button>
+				<button type="button" class="btn-primary" (click)="checkInstead()" data-cy="check-instead-btn">Check</button>
+			</div>
+		</div>
+	</div>
+
 	<!-- Leaving mid-hand forfeits whatever is already committed, so it is confirmed. -->
 	<div class="modal-backdrop" *ngIf="leaveConfirmOpen()" role="dialog" aria-modal="true"
 		aria-labelledby="leave-title" data-cy="leave-confirm">
 		<div class="modal-panel">
 			<div class="modal-header">
-				<h2 class="modal-title" id="leave-title">Leave this hand?</h2>
+				<h2 class="modal-title" id="leave-title">{{ leavingMidHand() ? 'Leave this hand?' : 'Leave this table?' }}</h2>
 			</div>
 			<div class="modal-body">
-				<p>
+				<p *ngIf="leavingMidHand(); else betweenHands">
 					You are still in a hand. Leaving folds it, and anything you have already put in
 					the pot stays there.
 				</p>
-				<div class="at-risk" *ngIf="atRiskIfLeaving() > 0">
+				<ng-template #betweenHands>
+					<p data-cy="leave-between-hands">You give up your seat, and your stack goes back to your balance.</p>
+				</ng-template>
+				<div class="at-risk" *ngIf="leavingMidHand() && atRiskIfLeaving() > 0">
 					<span>Committed this round</span>
 					<strong class="numeric">{{ atRiskIfLeaving() | number }}</strong>
 				</div>
@@ -848,7 +883,8 @@
 					Stay at the table
 				</button>
 				<button type="button" class="btn-danger" (click)="leaveTable()" data-cy="confirm-leave-btn">
-					Fold &amp; leave
+					<ng-container *ngIf="leavingMidHand(); else plainLeave">Fold &amp; leave</ng-container>
+					<ng-template #plainLeave>Leave table</ng-template>
 				</button>
 			</div>
 		</div>

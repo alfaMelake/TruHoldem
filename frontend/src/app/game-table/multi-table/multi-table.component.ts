@@ -4,7 +4,9 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   OnInit,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -23,7 +25,14 @@ import { ErrorHandlerService } from '../../services/error-handler.service';
 import { MAX_OPEN_TABLES, OpenTable, OpenTablesService, TableTabState } from '../../services/open-tables.service';
 import { MyTable, TableService, TableSummary } from '../../services/table.service';
 import { UiStateService } from '../../services/ui-state.service';
+import { GameSettingsService } from '../../services/game-settings.service';
+import {
+  TableSettingsSection,
+  TableSettingsSheetComponent,
+} from '../table-settings-sheet/table-settings-sheet.component';
 import { IconComponent } from '../../shared/icon/icon.component';
+import { TableMenuIconComponent } from './table-menu-icon.component';
+import { ToBodyDirective } from '../../shared/to-body.directive';
 import { LoadingScreenComponent } from '../../shared/loading-screen/loading-screen.component';
 import { PlayingCardComponent } from '../../shared/playing-card/playing-card.component';
 import { TablesComponent } from '../../tables/tables.component';
@@ -83,11 +92,20 @@ interface TurnRing {
  * Nothing about a table -- its seat, its cards, its turn, its chat -- is touched by
  * looking at another one.
  */
+/** The pages under Settings in the table menu, in the reference's order. */
+const TABLE_SETTINGS: readonly { cy: string; name: string; section: TableSettingsSection }[] = [
+  { cy: 'setting-skins', name: "Table's Skins", section: 'themes' },
+  { cy: 'setting-shortcuts', name: 'Shortcut Buttons Settings', section: 'rates' },
+  { cy: 'setting-sound', name: 'Sound Settings', section: 'sound' },
+  { cy: 'setting-chat', name: 'Chat Settings', section: 'chat' },
+  { cy: 'setting-auto-rebuy', name: 'Auto Buy-In And Auto Rebuy', section: 'buyin' },
+];
+
 @Component({
   selector: 'app-multi-table',
   standalone: true,
-  imports: [NgFor, NgIf, DecimalPipe, IconComponent, PlayingCardComponent, GameTableComponent, TablesComponent,
-    BuyInDialogComponent, LoadingScreenComponent],
+  imports: [NgFor, NgIf, DecimalPipe, IconComponent, TableMenuIconComponent, ToBodyDirective, PlayingCardComponent, GameTableComponent, TablesComponent,
+    BuyInDialogComponent, LoadingScreenComponent, TableSettingsSheetComponent],
   templateUrl: './multi-table.component.html',
   styleUrls: ['./multi-table.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -102,12 +120,15 @@ export class MultiTableComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly tableService = inject(TableService);
   private readonly uiState = inject(UiStateService);
+  private readonly gameSettings = inject(GameSettingsService);
   private readonly errorHandler = inject(ErrorHandlerService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly views = viewChildren(GameTableComponent);
   private readonly strip = viewChild<ElementRef<HTMLElement>>('strip');
   private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
+  private readonly menuBack = viewChild<ElementRef<HTMLElement>>('menuBack');
+  private readonly injector = inject(Injector);
 
   /**
    * This page is the first the browser has loaded -- a refresh, or a link opened from
@@ -119,6 +140,16 @@ export class MultiTableComponent implements OnInit {
   readonly maxTables = MAX_OPEN_TABLES;
 
   readonly menuOpen = signal(false);
+
+  /** Which page of the menu is showing: its own list, or Settings in its place. */
+  readonly menuPage = signal<'main' | 'settings'>('main');
+
+  /** What Settings lists, each to have a page of its own later. */
+  readonly settings = TABLE_SETTINGS;
+
+  /** The Settings sheet, open on a page, and which page of the menu its arrow goes back to. */
+  readonly settingsSheet = signal<{ section: TableSettingsSection; from: 'main' | 'settings' } | null>(null);
+
   readonly addMenuOpen = signal(false);
   /** Where the Plus dropdown sits along the header, in px from its left edge. */
   readonly addMenuLeft = signal(0);
@@ -157,6 +188,12 @@ export class MultiTableComponent implements OnInit {
 
   /** Leave or just close: what the menu offers for the table on screen. */
   readonly activeSeated = computed(() => !!this.activeState()?.seated);
+
+  /** The menu's Stand Up: only from a seat at the table on screen. */
+  readonly canStandUp = computed(() => this.activeView()?.canStandUp() ?? false);
+
+  /** The menu's Add Money To Table: as the Add Stack button, and not with a full stack. */
+  readonly canAddMoney = computed(() => this.activeView()?.canAddMoney() ?? false);
 
   /** The particulars of the table on screen, for the information panel: always that table's. */
   readonly activeInfo = computed(() => this.activeView()?.tableInfo() ?? null);
@@ -499,11 +536,14 @@ export class MultiTableComponent implements OnInit {
     const opening = !this.menuOpen();
     this.addMenuOpen.set(false);
     if (opening) this.infoOpen.set(false);
+    // The menu always opens on its own list.
+    this.menuPage.set('main');
     this.menuOpen.set(opening);
   }
 
   closeMenus(): void {
     this.menuOpen.set(false);
+    this.menuPage.set('main');
     this.addMenuOpen.set(false);
   }
 
@@ -515,8 +555,11 @@ export class MultiTableComponent implements OnInit {
 
   onDocumentClick(event: MouseEvent): void {
     const target = event.target as Element | null;
-    if (this.menuOpen() && !target?.closest('.mt-menu')) {
+    // The menu closes on its scrim or an item that does something; a faded item does nothing.
+    // The Settings sheet's arrow opens the menu as it is pressed: that press is not outside it.
+    if (this.menuOpen() && !target?.closest('.mt-menu, .mt-drawer, .mt-scrim, .ts-backdrop')) {
       this.menuOpen.set(false);
+      this.menuPage.set('main');
     }
     if (this.addMenuOpen() && !target?.closest('.mt-add-menu, .mt-plus')) {
       this.addMenuOpen.set(false);
@@ -546,6 +589,107 @@ export class MultiTableComponent implements OnInit {
     this.closeAll();
     this.activeView()?.openAddStack();
   }
+
+  // -------------------------------------------------------------- the menu --
+
+  /**
+   * Stand Up: out of the seat, still at the table to watch -- once the table has asked and
+   * been told yes. Nothing without a seat.
+   */
+  standUp(): void {
+    if (!this.canStandUp()) return;
+    this.closeMenus();
+    this.activeView()?.askToStandUp();
+  }
+
+  /** Leave Game: asks first from a seat, then closes the table; watching, just closes it. */
+  leaveGame(): void {
+    if (!this.open.activeId()) return;
+    this.closeMenus();
+    this.activeView()?.leaveGame();
+  }
+
+  /** Add Money To Table: the Add Stack button's job. Nothing with the stack already full. */
+  addMoney(): void {
+    if (!this.canAddMoney()) return;
+    this.addStack();
+  }
+
+  /** Replay: kept in the menu; what it opens is still to come. */
+  replay(): void {
+    // Not wired yet.
+  }
+
+  /** Table Settings: the Settings sheet, on its Table settings page. */
+  openTableSettings(): void {
+    this.closeMenus();
+    this.settingsSheet.set({ section: 'table', from: 'main' });
+  }
+
+  /** Settings: its own page in the menu, in place of the list, with the way back on top. */
+  openSettings(): void {
+    this.menuPage.set('settings');
+    // The item pressed has gone with the list: the keyboard goes to the way back.
+    afterNextRender(() => this.menuBack()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** The arrow at the top of Settings: back to the menu's own list. */
+  closeSettings(): void {
+    this.menuPage.set('main');
+  }
+
+  /** One of Settings' items: the Settings sheet, on the page that item names. */
+  openSetting(section: TableSettingsSection): void {
+    this.closeMenus();
+    this.settingsSheet.set({ section, from: 'settings' });
+  }
+
+  closeSettingsSheet(): void {
+    this.settingsSheet.set(null);
+  }
+
+  /** The sheet's arrow: back to the menu, on the page the sheet was opened from. */
+  backFromSettingsSheet(): void {
+    const from = this.settingsSheet()?.from ?? 'settings';
+    this.settingsSheet.set(null);
+    this.infoOpen.set(false);
+    this.addMenuOpen.set(false);
+    this.menuPage.set(from);
+    this.menuOpen.set(true);
+  }
+
+  // ------------------------------------------------------ the turn on screen --
+
+  /** Tables already brought on screen for the turn they are on; a table leaves when its turn does. */
+  private readonly turnsShown = new Set<string>();
+
+  /**
+   * Show Table On Your Turn: with several tables open, the one where it is the player's
+   * turn comes on screen -- unless they are deciding on the one in front of them, when it
+   * waits until that is done. Each turn is shown once: a player who looks elsewhere while
+   * a table waits on them is left to.
+   */
+  private readonly showTurnTable = effect(() => {
+    const states = this.open.states();
+    const activeId = this.open.activeId();
+    const wanted = this.gameSettings.showTableOnTurn();
+    untracked(() => {
+      for (const id of [...this.turnsShown]) {
+        if (!states.get(id)?.heroTurn) this.turnsShown.delete(id);
+      }
+      if (activeId && states.get(activeId)?.heroTurn) {
+        this.turnsShown.add(activeId);
+        return;
+      }
+      if (!wanted) return;
+      const next = [...states.entries()]
+        .filter(([id, state]) => state.heroTurn && !this.turnsShown.has(id))
+        .sort(([, a], [, b]) => (a.turnEndsAt ?? Infinity) - (b.turnEndsAt ?? Infinity))[0];
+      if (!next) return;
+      this.turnsShown.add(next[0]);
+      this.open.activate(next[0]);
+    });
+  });
 
   private showNotice(message: string): void {
     this.notice.set(message);

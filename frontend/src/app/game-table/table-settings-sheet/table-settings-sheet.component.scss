@@ -1,0 +1,423 @@
+// The table's Settings, measured from the reference on its 375-wide design (`--mu` is one
+// design px): its words, icons and buttons as the reference draws them, on the site's own
+// dark navy, with the site's blue for ticked boxes and Save.
+
+:host {
+  display: contents;
+}
+
+.ts-backdrop {
+  --mu: clamp(1px, 100vw / 375, 1.1px);
+  --ts-sheet: var(--bg-secondary);
+  --ts-text: #f8ffff;
+  --ts-icon: #b8d4e4;
+  --ts-close: #bbd3df;
+  --ts-button: #3a5566;
+  --ts-list: #203643;
+  --ts-list-current: #293f4a;
+  --ts-box-off: #0e191f;
+  --ts-box-edge: #576973;
+  --ts-bubble: #f9ffff;
+  --ts-blue: var(--accent);
+  // Under the app's header, except on a phone, where the sheet covers it.
+  --ts-top: var(--header-height);
+
+  inset: var(--ts-top) 0 0;
+}
+
+@media (width <= 900px) {
+  .ts-backdrop {
+    --ts-top: var(--header-height-mobile);
+  }
+}
+
+.ts-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: calc(375 * var(--mu) + 2px);
+  max-height: calc(100dvh - var(--ts-top) - var(--space-8));
+  overflow-y: auto;
+  padding: 0 calc(16 * var(--mu)) calc(16.3 * var(--mu));
+  background: var(--ts-sheet);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+  color: var(--ts-text);
+  font-family: var(--font-sans);
+  font-weight: 400;
+  animation: modal-in var(--duration-base) var(--ease-out);
+}
+
+// Measured sizes; the touch floor elsewhere would undo them.
+button {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--ts-blue);
+    outline-offset: 2px;
+  }
+}
+
+svg {
+  display: block;
+}
+
+// ------------------------------------------------------------------ heading --
+.ts-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: calc(66.6 * var(--mu));
+}
+
+.ts-gear {
+  flex: none;
+  width: calc(21.6 * var(--mu));
+  height: calc(21.6 * var(--mu));
+  margin-top: calc(1.4 * var(--mu));
+  margin-left: calc(0.6 * var(--mu));
+  color: var(--ts-icon);
+
+  .ts-cut-ring {
+    stroke: var(--ts-sheet);
+  }
+}
+
+.ts-title {
+  position: relative;
+  top: calc(-1 * var(--mu));
+  flex: 1;
+  margin: 0 0 0 calc(10.4 * var(--mu));
+  color: var(--ts-text);
+  font-size: calc(23 * var(--mu));
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ts-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(32 * var(--mu));
+  height: calc(32 * var(--mu));
+  margin-right: calc(-4.2 * var(--mu));
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ts-close);
+
+  svg {
+    width: calc(14 * var(--mu));
+    height: calc(14 * var(--mu));
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+  }
+}
+
+// ------------------------------------------- the way back, and the page shown --
+.ts-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  gap: calc(7.1 * var(--mu));
+  height: calc(44.4 * var(--mu));
+  margin-top: calc(9.2 * var(--mu));
+}
+
+.ts-btn {
+  background: var(--ts-button);
+  border: 0;
+  border-radius: calc(6 * var(--mu));
+  color: var(--ts-text);
+  font-size: calc(16 * var(--mu));
+}
+
+.ts-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(52.3 * var(--mu));
+
+  svg {
+    width: calc(10 * var(--mu));
+    height: calc(16 * var(--mu));
+    margin-top: calc(1.3 * var(--mu));
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+
+.ts-picker {
+  position: relative;
+  flex: none;
+  width: calc(164.6 * var(--mu));
+}
+
+.ts-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  padding: 0 calc(20 * var(--mu)) calc(1 * var(--mu)) calc(13.7 * var(--mu));
+  white-space: nowrap;
+}
+
+.ts-caret {
+  flex: none;
+  width: calc(15.4 * var(--mu));
+  height: calc(8.7 * var(--mu));
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  &.is-open {
+    transform: rotate(180deg);
+  }
+}
+
+// The dropdown: under its button, as wide, a pointer up at it from the middle.
+.ts-list {
+  position: absolute;
+  top: calc(100% + 8.5 * var(--mu));
+  left: 0;
+  width: calc(165.3 * var(--mu));
+  margin: 0;
+  padding: calc(4 * var(--mu)) 0 0;
+  list-style: none;
+  background: var(--ts-list);
+  border-radius: calc(4 * var(--mu));
+  box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
+
+  &::before {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    border: calc(4.6 * var(--mu)) solid transparent;
+    border-top: 0;
+    border-bottom-color: var(--ts-list);
+    transform: translateX(-50%);
+  }
+}
+
+.ts-option {
+  display: flex;
+  align-items: center;
+  height: calc(40 * var(--mu));
+  padding: 0 calc(8 * var(--mu)) calc(3.6 * var(--mu)) calc(12.4 * var(--mu));
+  color: var(--ts-text);
+  font-size: calc(16 * var(--mu));
+  white-space: nowrap;
+  cursor: pointer;
+
+  &.is-current {
+    background: var(--ts-list-current);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ts-blue);
+    outline-offset: -2px;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--ts-list-current);
+    }
+  }
+}
+
+// ---------------------------------------------------------- the boxes --
+.ts-rows {
+  flex: none;
+  margin-top: calc(18.6 * var(--mu));
+}
+
+// A row every 40 design px, the box 24.2 square at its middle, the words from 48.6 in.
+.ts-row {
+  display: flex;
+  align-items: center;
+  min-height: calc(40 * var(--mu));
+}
+
+.ts-check {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  cursor: pointer;
+}
+
+// The real box, for the keyboard and a screen reader, under the drawn one.
+input.ts-input {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: calc(24.2 * var(--mu));
+  height: calc(24.2 * var(--mu));
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.ts-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: calc(24.2 * var(--mu));
+  height: calc(24.2 * var(--mu));
+  margin-left: calc(-0.3 * var(--mu));
+  background: var(--ts-box-off);
+  border: calc(1.5 * var(--mu)) solid var(--ts-box-edge);
+  border-radius: calc(3.3 * var(--mu));
+
+  svg {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    visibility: hidden;
+  }
+}
+
+.ts-input:checked + .ts-box {
+  background: var(--ts-blue);
+  border-color: var(--ts-blue);
+
+  svg {
+    visibility: visible;
+  }
+}
+
+.ts-input:focus-visible + .ts-box {
+  outline: 2px solid var(--ts-blue);
+  outline-offset: 2px;
+}
+
+.ts-label {
+  margin-left: calc(8.7 * var(--mu));
+  color: var(--ts-text);
+  font-weight: 400;
+  padding-bottom: calc(5.2 * var(--mu));
+  font-size: calc(16 * var(--mu));
+  line-height: 1.25;
+}
+
+.ts-info {
+  position: relative;
+  top: calc(-2.4 * var(--mu));
+  flex: none;
+  width: calc(17 * var(--mu));
+  height: calc(19.6 * var(--mu));
+  margin-left: calc(8 * var(--mu));
+  background: none;
+  border: 0;
+  border-radius: 50%;
+
+  svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  .ts-bubble {
+    fill: var(--ts-bubble);
+  }
+
+  .ts-ink {
+    fill: var(--ts-sheet);
+  }
+}
+
+.ts-empty {
+  flex: 1;
+  min-height: calc(120 * var(--mu));
+}
+
+// ---------------------------------------------------------- the foot --
+// At the bottom of a phone's screen; in a box, after the boxes.
+.ts-foot {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(8 * var(--mu));
+  margin-top: auto;
+  padding-top: calc(32 * var(--mu));
+
+  button {
+    height: calc(43.8 * var(--mu));
+    padding-bottom: calc(1 * var(--mu));
+    font-size: calc(16 * var(--mu));
+  }
+}
+
+.ts-save {
+  background: var(--ts-blue);
+  border: 0;
+  border-radius: calc(6 * var(--mu));
+  color: var(--ts-text);
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--accent-hover);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ a phone --
+@media (width <= 680px) {
+  .ts-backdrop {
+    --ts-top: 0px;
+
+    align-items: stretch;
+    padding: 0;
+  }
+
+  .ts-panel {
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: calc(13 * var(--mu)) calc(13 * var(--mu)) 0 0;
+    box-shadow: none;
+    animation: ts-rise var(--duration-base) var(--ease-out);
+  }
+}
+
+@keyframes ts-rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ts-panel {
+    animation: none;
+  }
+}

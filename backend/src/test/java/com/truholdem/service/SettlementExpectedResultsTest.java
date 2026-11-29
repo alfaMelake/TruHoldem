@@ -61,8 +61,15 @@ class SettlementExpectedResultsTest {
                 playerStatisticsService, notificationService, metricsService, new TablePresenceService(), 40);
     }
 
-    /** A seat as the river left it: name, chips behind, put in this hand, all in, folded, cards. */
-    private record Seat(String name, int behind, int putIn, boolean allIn, boolean folded, String card1, String card2) {
+    /**
+     * A seat as the river left it: name, chips behind, put in this hand, all in, folded, cards,
+     * and any dead money it posted (a missed blind, an ante).
+     */
+    private record Seat(String name, int behind, int putIn, boolean allIn, boolean folded, String card1, String card2,
+                        int dead) {
+        Seat(String name, int behind, int putIn, boolean allIn, boolean folded, String card1, String card2) {
+            this(name, behind, putIn, allIn, folded, card1, card2, 0);
+        }
     }
 
     private static Game river(int button, String board, Seat... seats) {
@@ -77,11 +84,12 @@ class SettlementExpectedResultsTest {
             Player p = new Player(s.name(), s.behind());
             p.setSeatPosition(i);
             p.setTotalBetInRound(s.putIn());
+            p.setDeadInHand(s.dead());
             p.setAllIn(s.allIn());
             p.setFolded(s.folded());
             p.setHand(new ArrayList<>(List.of(card(s.card1()), card(s.card2()))));
             g.addPlayer(p);
-            pot += s.putIn();
+            pot += s.putIn() + s.dead();
         }
         for (String c : board.split(" ")) {
             g.addCommunityCard(card(c));
@@ -185,12 +193,11 @@ class SettlementExpectedResultsTest {
     @DisplayName("a three-way tie with an odd chip: one each from the button's left")
     void oddChip() {
         // 300 each plus 1 dead chip = 901, everyone plays the board's royal flush. Button A:
-        // B, first to its left, takes the odd chip.
+        // B, first to its left, takes the odd chip. The dead chip is C's, a missed blind.
         Game g = river(0, "As Ks Qs Js Ts",
                 new Seat("A", 0, 300, false, false, "2c", "3d"),
                 new Seat("B", 0, 300, false, false, "4c", "5d"),
-                new Seat("C", 0, 300, false, false, "6c", "7d"));
-        g.setCurrentPot(901);
+                new Seat("C", 0, 300, false, false, "6c", "7d", 1));
 
         service.resolveShowdown(g);
 
@@ -218,20 +225,23 @@ class SettlementExpectedResultsTest {
     }
 
     @Test
-    @DisplayName("folded chips above a live player's total stay in the pot for the live player who is not all in")
+    @DisplayName("a seat not all in wins folded chips only up to what it put in itself; the rest go back")
     void foldedChipsGoToLivePlayer() {
-        // A all in 100; C in for 200, not all in; B folded after 300.
-        // Main 300 (A, C); the rest, 300, only C can win. A's aces win 300; C takes 300.
+        // A all in 100; C in for 200, not all in; B folded after 300 (it left before C acted).
+        // Main 300 (A, C); side 200 (B's and C's next 100 each), only C can win. B's last 100
+        // nobody still in the hand matched: house rule 3 gives it back. A's aces win 300.
         Game g = river(0, "9c 8d 5h Js 2c",
                 new Seat("A", 0, 100, true, false, "As", "Ad"),
                 new Seat("B", 700, 300, false, true, "2h", "3h"),
                 new Seat("C", 800, 200, false, false, "Kc", "Kd"));
+        int before = total(g);
 
         service.resolveShowdown(g);
 
         assertThat(chips(g, "A")).isEqualTo(300);
-        assertThat(chips(g, "C")).isEqualTo(800 + 300);
-        assertThat(chips(g, "B")).isEqualTo(700);
+        assertThat(chips(g, "C")).isEqualTo(800 + 200);
+        assertThat(chips(g, "B")).isEqualTo(700 + 100);
+        assertThat(total(g)).isEqualTo(before);
     }
 
     @Test

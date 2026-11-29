@@ -65,5 +65,11 @@ public record PlayerViewDto(
         /** Tournament seats: seconds of time bank left. */
         int timeBankSeconds,
         /** The seat on the clock is drawing on its time bank. */
-        boolean usingTimeBank) {
+        boolean usingTimeBank,
+        /**
+         * Running it once or twice: ONCE or TWICE; while the choice is open, PENDING for a seat
+         * that has not answered and DECIDED for another viewer's seat that has (the choice is
+         * made blind). Null when the seat was not asked.
+         */
+        String runItChoice) {
 }

@@ -159,6 +159,50 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
     }
 
+    /**
+     * Two requests ended the same hand at the same moment and both tried to settle it: the
+     * database keeps one settlement per hand ({@code uk_hand_settlements_game_hand}), so this
+     * one was refused and rolled back, and the hand was paid once, by the other. Safe to retry,
+     * like any other lost race for a table. Any other broken constraint is a fault.
+     */
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrity(
+            org.springframework.dao.DataIntegrityViolationException ex, WebRequest request) {
+        String detail = String.valueOf(ex.getMostSpecificCause().getMessage()).toLowerCase(Locale.ROOT);
+        if (!detail.contains("uk_hand_settlements_game_hand")) {
+            return handleGenericException(ex, request);
+        }
+        logger.info("A second settlement of the same hand was refused: the hand is paid once");
+
+        ErrorResponse error = new ErrorResponse(
+            HttpStatus.CONFLICT.value(),
+            "Conflict",
+            "The table changed at the same moment. Please try again.",
+            getPath(request),
+            getCorrelationId()
+        );
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
+
+    /**
+     * The chips at a table would not have added up. The change was refused and rolled back --
+     * the table is as it was -- and an accounting alert has already been raised with the
+     * details; the player is told only that nothing happened.
+     */
+    @ExceptionHandler(ChipAccountingException.class)
+    public ResponseEntity<ErrorResponse> handleChipAccounting(ChipAccountingException ex, WebRequest request) {
+        ErrorResponse error = new ErrorResponse(
+            HttpStatus.INTERNAL_SERVER_ERROR.value(),
+            "Internal Server Error",
+            "The table's chips could not be accounted for, so nothing was changed. The problem has been reported.",
+            getPath(request),
+            getCorrelationId()
+        );
+
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+    }
+
     /** A wrong phone number or password: an answer for the person signing in, not a fault. */
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<ErrorResponse> handleInvalidCredentials(

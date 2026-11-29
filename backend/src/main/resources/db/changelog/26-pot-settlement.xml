@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Cash-game pot management, corrected: the pot accounted for seat by seat, a permanent
+        structured record of every settled hand (ready for hands played on more than one
+        board), and the side-pot tables that were never written taken away: only if empty.
+        Nothing here deletes or rewrites a hand history or any other record of play.
+    -->
+
+    <changeSet id="26-hand-money" author="truholdem">
+        <comment>
+            Per seat, for the hand being played: dead money it posted (a missed small blind, a
+            big-blind ante) and chips given back to it because nobody could win them. With these
+            the pot is exactly the seats' bets plus their dead money, and can be checked so.
+        </comment>
+        <addColumn tableName="players">
+            <column name="dead_in_hand" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="refunded_in_hand" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="26-hand-settlements" author="truholdem">
+        <comment>
+            The permanent record of how each hand was settled: one row per table and hand number,
+            never overwritten. Not tied to the table by a foreign key: it outlives the table.
+        </comment>
+        <createTable tableName="hand_settlements">
+            <column name="id" type="UUID">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlements_pkey"/>
+            </column>
+            <column name="game_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="hand_number" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="tournament_id" type="UUID"/>
+            <column name="settled_at" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+            <column name="outcome" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="small_blind" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="big_blind" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="ante" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="button_seat" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="run_count" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="total_in_pot" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="total_refunded" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="total_rake" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="total_paid" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="summary" type="VARCHAR(4000)"/>
+        </createTable>
+        <addUniqueConstraint tableName="hand_settlements" columnNames="game_id, hand_number"
+                             constraintName="uk_hand_settlements_game_hand"/>
+        <createIndex tableName="hand_settlements" indexName="idx_hand_settlements_settled_at">
+            <column name="settled_at"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="26-hand-settlement-seats" author="truholdem">
+        <comment>Every seat dealt into a settled hand: what it put in, got back and won</comment>
+        <createTable tableName="hand_settlement_seats">
+            <column name="settlement_id" type="UUID">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlement_seats_pkey"/>
+            </column>
+            <column name="entry_order" type="INTEGER">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlement_seats_pkey"/>
+            </column>
+            <column name="player_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="user_id" type="UUID"/>
+            <column name="player_name" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="seat_position" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="live_contribution" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dead_contribution" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="refunded" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="won" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="folded" type="BOOLEAN">
+                <constraints nullable="false"/>
+            </column>
+            <column name="all_in" type="BOOLEAN">
+                <constraints nullable="false"/>
+            </column>
+            <column name="hole_cards" type="VARCHAR(20)"/>
+            <column name="shown" type="BOOLEAN">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint baseTableName="hand_settlement_seats" baseColumnNames="settlement_id"
+                                 constraintName="fk_settlement_seats_settlement"
+                                 referencedTableName="hand_settlements" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="26-hand-settlement-refunds" author="truholdem">
+        <comment>Every chip given back in a settled hand, and why (UNCALLED, UNWINNABLE)</comment>
+        <createTable tableName="hand_settlement_refunds">
+            <column name="settlement_id" type="UUID">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlement_refunds_pkey"/>
+            </column>
+            <column name="entry_order" type="INTEGER">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlement_refunds_pkey"/>
+            </column>
+            <column name="player_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="amount" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reason" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint baseTableName="hand_settlement_refunds" baseColumnNames="settlement_id"
+                                 constraintName="fk_settlement_refunds_settlement"
+                                 referencedTableName="hand_settlements" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="26-hand-settlement-pots" author="truholdem">
+        <comment>The main pot and each side pot of a settled hand: amount, rake, who could win it</comment>
+        <createTable tableName="hand_settlement_pots">
+            <column name="settlement_id" type="UUID">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlement_pots_pkey"/>
+            </column>
+            <column name="entry_order" type="INTEGER">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlement_pots_pkey"/>
+            </column>
+            <column name="pot_index" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="amount" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="rake" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="contested" type="BOOLEAN">
+                <constraints nullable="false"/>
+            </column>
+            <column name="eligible" type="VARCHAR(400)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint baseTableName="hand_settlement_pots" baseColumnNames="settlement_id"
+                                 constraintName="fk_settlement_pots_settlement"
+                                 referencedTableName="hand_settlements" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="26-hand-settlement-payouts" author="truholdem">
+        <comment>Every share of every pot of a settled hand, by run, with the hand that took it</comment>
+        <createTable tableName="hand_settlement_payouts">
+            <column name="settlement_id" type="UUID">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlement_payouts_pkey"/>
+            </column>
+            <column name="entry_order" type="INTEGER">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlement_payouts_pkey"/>
+            </column>
+            <column name="run_number" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="pot_index" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="player_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="amount" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="hand_description" type="VARCHAR(100)"/>
+        </createTable>
+        <addForeignKeyConstraint baseTableName="hand_settlement_payouts" baseColumnNames="settlement_id"
+                                 constraintName="fk_settlement_payouts_settlement"
+                                 referencedTableName="hand_settlements" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="26-hand-settlement-runs" author="truholdem">
+        <comment>The board each run of a settled hand was played on: one run today</comment>
+        <createTable tableName="hand_settlement_runs">
+            <column name="settlement_id" type="UUID">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlement_runs_pkey"/>
+            </column>
+            <column name="entry_order" type="INTEGER">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="hand_settlement_runs_pkey"/>
+            </column>
+            <column name="run_number" type="INTEGER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="board" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint baseTableName="hand_settlement_runs" baseColumnNames="settlement_id"
+                                 constraintName="fk_settlement_runs_settlement"
+                                 referencedTableName="hand_settlements" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="26-hand-history-runouts" author="truholdem">
+        <comment>How many boards a recorded hand was played on: 1 for every hand so far</comment>
+        <addColumn tableName="hand_histories">
+            <column name="runout_count" type="INTEGER" defaultValueNumeric="1">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <!--
+        The side-pot tables (03, 12) were never written: pots are worked out from the seats
+        (model/Pots). Each is dropped only if it is there and empty; one that holds anything is
+        left alone, and tried again on the next start-up.
+    -->
+    <changeSet id="26-drop-sidepot-eligible-players" author="truholdem">
+        <preConditions onFail="CONTINUE">
+            <tableExists tableName="sidepot_eligible_players"/>
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM sidepot_eligible_players</sqlCheck>
+        </preConditions>
+        <dropTable tableName="sidepot_eligible_players" cascadeConstraints="true"/>
+    </changeSet>
+
+    <changeSet id="26-drop-side-pots" author="truholdem">
+        <preConditions onFail="CONTINUE">
+            <tableExists tableName="side_pots"/>
+            <not>
+                <tableExists tableName="sidepot_eligible_players"/>
+            </not>
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM side_pots</sqlCheck>
+        </preConditions>
+        <dropTable tableName="side_pots" cascadeConstraints="true"/>
+    </changeSet>
+
+    <changeSet id="26-drop-side-pot-eligible-player-ids" author="truholdem">
+        <preConditions onFail="CONTINUE">
+            <tableExists tableName="side_pot_eligible_player_ids"/>
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM side_pot_eligible_player_ids</sqlCheck>
+        </preConditions>
+        <dropTable tableName="side_pot_eligible_player_ids" cascadeConstraints="true"/>
+    </changeSet>
+
+    <changeSet id="26-drop-game-side-pots" author="truholdem">
+        <preConditions onFail="CONTINUE">
+            <tableExists tableName="game_side_pots"/>
+            <sqlCheck expectedResult="0">SELECT COUNT(*) FROM game_side_pots</sqlCheck>
+        </preConditions>
+        <dropTable tableName="game_side_pots" cascadeConstraints="true"/>
+    </changeSet>
+
+</databaseChangeLog>

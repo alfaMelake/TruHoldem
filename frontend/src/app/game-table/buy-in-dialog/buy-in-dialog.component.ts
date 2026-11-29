@@ -1,30 +1,24 @@
-import { DecimalPipe, NgFor, NgIf } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
-  ElementRef,
-  afterNextRender,
   computed,
   inject,
   input,
   linkedSignal,
   output,
   signal,
-  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { Game } from '../../model/game';
 import { TableService } from '../../services/table.service';
 import { WalletService } from '../../services/wallet.service';
+import { BuyInSheetComponent } from '../buy-in-sheet/buy-in-sheet.component';
 
 /** A cash buy-in -- and so a refill -- is between 40 and 100 big blinds; the server enforces it. */
 export const MIN_BUY_IN_BIG_BLINDS = 40;
 export const MAX_BUY_IN_BIG_BLINDS = 100;
-
-/** The quick buy-in amounts offered, in big blinds; Max is added after them. */
-const BUY_IN_PRESETS = [40, 60, 80] as const;
 
 /** What a buy-in needs to know about the table being sat down at. */
 export interface BuyInTable {
@@ -34,8 +28,6 @@ export interface BuyInTable {
   bigBlind: number;
 }
 
-let dialogCount = 0;
-
 /**
  * Buying in: how much to sit down with, and taking the seat.
  *
@@ -43,12 +35,13 @@ let dialogCount = 0;
  * felt, Join Table in the lobby, Quick Join in the table header -- so the choice looks and
  * works the same from all three, and every seat is taken by the server's own seating:
  * the amount is one it allows, the seat one it says is free, and the player is seated
- * only if all of that still holds when it answers.
+ * only if all of that still holds when it answers. It is shown on the Buy-In sheet that
+ * adding chips at the table uses too.
  */
 @Component({
   selector: 'app-buy-in-dialog',
   standalone: true,
-  imports: [NgFor, NgIf, DecimalPipe],
+  imports: [BuyInSheetComponent],
   templateUrl: './buy-in-dialog.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -62,8 +55,6 @@ export class BuyInDialogComponent {
   /** The seat picked, counted from 0; null for whichever is free when the buy-in is confirmed. */
   readonly seat = input<number | null>(null);
 
-  readonly heading = input('Buy in');
-
   /** Seated: the table as the new seat sees it, hole cards and all. */
   readonly joined = output<Game>();
 
@@ -72,9 +63,6 @@ export class BuyInDialogComponent {
 
   /** The seat went to somebody else first, so the table should show itself as it is now. */
   readonly seatTaken = output<void>();
-
-  /** Unique per dialog, for the heading it is labelled by. */
-  readonly titleId = `buyin-title-${++dialogCount}`;
 
   /** The seat being asked for: the one picked, until it is taken, then whichever is free. */
   readonly requestedSeat = linkedSignal(() => this.seat());
@@ -100,16 +88,9 @@ export class BuyInDialogComponent {
 
   readonly chips = computed(() => this.bb() * this.table().bigBlind);
 
-  readonly presets = computed(() => [
-    ...BUY_IN_PRESETS.map(bb => ({ label: `${bb} BB`, bb })),
-    { label: 'Max', bb: this.maxBb() },
-  ]);
-
-  /** "Seat 3", or "First free seat". */
-  readonly seatLabel = computed(() => {
-    const seat = this.requestedSeat();
-    return seat === null ? 'First free seat' : `Seat ${seat + 1}`;
-  });
+  /** The range on the sheet, in chips. */
+  readonly minChips = computed(() => MIN_BUY_IN_BIG_BLINDS * this.table().bigBlind);
+  readonly maxChips = computed(() => this.maxBb() * this.table().bigBlind);
 
   /** A join is on its way to the server; until it answers, nothing can be pressed again. */
   readonly busy = signal(false);
@@ -118,17 +99,16 @@ export class BuyInDialogComponent {
   /** The spendable balance, when the account has one. */
   readonly walletBalance = this.wallet.balance;
 
-  private readonly backdrop = viewChild<ElementRef<HTMLElement>>('backdrop');
-
-  constructor() {
-    // Into the dialog from the start, so the keyboard and a screen reader are with it.
-    afterNextRender(() => this.backdrop()?.nativeElement.focus());
-  }
-
-  /** Sets the buy-in from a preset or the slider, held to what is allowed. */
+  /** Sets the buy-in in big blinds, held to what is allowed. */
   setBb(value: number | string): void {
     const bb = Math.round(Number(value) || 0);
     this.bb.set(Math.min(Math.max(bb, MIN_BUY_IN_BIG_BLINDS), Math.max(MIN_BUY_IN_BIG_BLINDS, this.maxBb())));
+  }
+
+  /** Sets the buy-in from the sheet, which counts in chips: to the nearest big blind. */
+  setChips(chips: number): void {
+    const bigBlind = this.table().bigBlind;
+    if (bigBlind > 0) this.setBb(chips / bigBlind);
   }
 
   close(): void {

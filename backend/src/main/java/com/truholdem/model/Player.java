@@ -190,6 +190,34 @@ public class Player implements Persistable<UUID> {
     @Column(name = "pending_top_up", columnDefinition = "integer not null default 0")
     private int pendingTopUp;
 
+    /**
+     * Dead money this seat has put into the hand being played: a missed small blind posted
+     * dead, a tournament's big-blind ante. In the pot -- the main pot -- but no part of the
+     * seat's bet, so it never sets a side-pot level and is never "uncalled". Kept so the pot
+     * can always be accounted for seat by seat ({@code currentPot = Σ totalBetInRound +
+     * Σ deadInHand}), and so a hand nobody is left in can give every chip back to its owner.
+     */
+    @Column(name = "dead_in_hand", nullable = false, columnDefinition = "integer not null default 0")
+    private int deadInHand;
+
+    /**
+     * Chips given back to this seat in the hand being played because nobody still in it
+     * could win them: an uncalled bet, or chips above what anybody left matched. They are
+     * out of {@code totalBetInRound} once returned; kept here so the hand's settlement record
+     * shows what the seat put in and what came back.
+     */
+    @Column(name = "refunded_in_hand", nullable = false, columnDefinition = "integer not null default 0")
+    private int refundedInHand;
+
+    /**
+     * This seat's answer to running the board once or twice, while the players all in are
+     * asked: null until it answers (or is answered for, by its time running out). Once set it
+     * never changes for the hand. Cleared with the hand.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "run_it_choice", length = 8)
+    private RunItChoice runItChoice;
+
     /** The owning account's picture, copied on when the seat is taken. */
     @Column(name = "avatar_url")
     private String avatarUrl;
@@ -529,6 +557,44 @@ public class Player implements Persistable<UUID> {
 
     public void setPendingTopUp(int pendingTopUp) {
         this.pendingTopUp = pendingTopUp;
+    }
+
+    public int getDeadInHand() {
+        return deadInHand;
+    }
+
+    public void setDeadInHand(int deadInHand) {
+        this.deadInHand = deadInHand;
+    }
+
+    public int getRefundedInHand() {
+        return refundedInHand;
+    }
+
+    public void setRefundedInHand(int refundedInHand) {
+        this.refundedInHand = refundedInHand;
+    }
+
+    public RunItChoice getRunItChoice() {
+        return runItChoice;
+    }
+
+    public void setRunItChoice(RunItChoice runItChoice) {
+        this.runItChoice = runItChoice;
+    }
+
+    /** Everything this seat has in the pot in the hand being played: its bets and its dead money. */
+    @JsonIgnore
+    public int getInPot() {
+        return totalBetInRound + deadInHand;
+    }
+
+    /** Clears what the last hand left on the seat: its bets, dead money and refunds. */
+    public void clearHandMoney() {
+        this.betAmount = 0;
+        this.totalBetInRound = 0;
+        this.deadInHand = 0;
+        this.refundedInHand = 0;
     }
 
     public void setShownCards(int shownCards) {

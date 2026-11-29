@@ -15,6 +15,7 @@ describe('TableReactionsService', () => {
   let feeds: Record<string, (body: string) => void>;
   let spoken: Subject<SpokenLine>;
   let showReactions: ReturnType<typeof signal<boolean>>;
+  let allowThrowables: ReturnType<typeof signal<boolean>>;
   let flights: Flight[];
 
   const url = (tableId: string) => `/api/v1/poker/tables/${tableId}/reactions`;
@@ -38,6 +39,7 @@ describe('TableReactionsService', () => {
     feeds = {};
     spoken = new Subject<SpokenLine>();
     showReactions = signal(true);
+    allowThrowables = signal(true);
     const websocket = {
       connectionStatus$: new BehaviorSubject<boolean>(true).asObservable(),
       subscribeToDestination: (destination: string, handler: (body: string) => void) => {
@@ -52,7 +54,7 @@ describe('TableReactionsService', () => {
         TableReactionsService,
         { provide: WebSocketService, useValue: websocket },
         { provide: TableChatService, useValue: { spoken$: spoken.asObservable() } },
-        { provide: GameSettingsService, useValue: { showReactions } },
+        { provide: GameSettingsService, useValue: { showReactions, allowThrowables } },
       ],
     });
     reactions = TestBed.inject(TableReactionsService);
@@ -211,6 +213,16 @@ describe('TableReactionsService', () => {
       feed()(JSON.stringify(dto({ kind: 'THROW', item: 'egg', fromPlayerId: 'rival-seat', targetPlayerId: 'my-seat' })));
 
       expect(flights).toEqual([expect.objectContaining({ item: 'egg', fromPlayerId: 'rival-seat', targetPlayerId: 'my-seat' })]);
+    });
+
+    it('plays no throws, and still emotes, with Allow Throwables unticked', () => {
+      allowThrowables.set(false);
+
+      feed()(JSON.stringify(dto({ kind: 'THROW', item: 'egg', fromPlayerId: 'rival-seat', targetPlayerId: 'my-seat' })));
+      feed()(JSON.stringify(dto({ item: 'laugh' })));
+
+      expect(flights).toEqual([]);
+      expect(reactions.emotes().size).toBe(1);
     });
 
     it('plays nothing from others when reactions are turned off', () => {

@@ -114,6 +114,18 @@ describe('table canvas measuring', () => {
       expect(anchors.board.map(card => card.x)).toEqual([435, 490, 545]);
     });
 
+    it("takes a second run's cards after the first run's, where they lie under them", () => {
+      const run = document.createElement('div');
+      run.className = 'second-run';
+      run.innerHTML = '<app-playing-card data-cy="second-run-card"></app-playing-card>';
+      felt.querySelector('.board')!.appendChild(run);
+      at('[data-cy="second-run-card"]', 465, 226, 50, 72);
+
+      const anchors = measureAnchors(felt, origin);
+
+      expect(anchors.board.map(card => [card.x, card.y])).toEqual([[435, 246], [490, 246], [545, 246], [490, 262]]);
+    });
+
     it('counts from the canvas, not the page', () => {
       const anchors = measureAnchors(felt, { left: 100, top: 50, width: 800, height: 500 } as DOMRect);
 

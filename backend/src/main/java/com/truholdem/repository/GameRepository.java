@@ -22,6 +22,17 @@ public interface GameRepository extends JpaRepository<Game, UUID> {
     List<Game> findByTableStatusInOrderByCreatedAtDesc(Collection<TableStatus> statuses);
 
     /**
+     * Whether the table's stored row says this hand is over, whatever this transaction loaded
+     * and has changed since: read without writing this transaction's changes first. Settling a
+     * hand that is already recorded asks it, to tell a race it lost -- another request settled
+     * the hand and committed meanwhile -- from a table whose records disagree with it.
+     */
+    @Query("select count(g) > 0 from Game g where g.id = :id and g.handNumber = :hand and g.isFinished = true")
+    @org.springframework.data.jpa.repository.QueryHints(
+            @jakarta.persistence.QueryHint(name = "org.hibernate.flushMode", value = "COMMIT"))
+    boolean isHandFinishedInStore(@Param("id") UUID id, @Param("hand") int handNumber);
+
+    /**
      * The lobby: the room's own cash tables, lowest stakes first. Tournament tables are
      * seated by their tournament, and never listed here.
      */

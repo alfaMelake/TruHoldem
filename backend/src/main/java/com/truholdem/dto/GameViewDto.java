@@ -6,6 +6,7 @@ import com.truholdem.model.GamePhase;
 import com.truholdem.model.Player;
 import com.truholdem.model.PotShare;
 import com.truholdem.model.Pots;
+import com.truholdem.model.RunItChoice;
 import com.truholdem.model.TableStatus;
 
 import java.time.Duration;
@@ -98,7 +99,25 @@ public record GameViewDto(
          * player dealt to as the dealer.
          */
         int buttonSeat,
-        boolean deadButton) {
+        boolean deadButton,
+        /**
+         * The players all in are choosing to run the board once or twice. Nobody's cards are
+         * turned over meanwhile; each seat's {@code runItChoice} says who has answered.
+         */
+        boolean runItDeciding,
+        /** Seconds left to choose, while {@code runItDeciding}; null otherwise. */
+        Double runItSecondsRemaining,
+        /** How long the players have to choose, in seconds. */
+        int runItSeconds,
+        /** How many times the hand's board is run: 1, or 2 once every player all in agreed. */
+        int runCount,
+        /** Run twice: how many board cards both runs share (out before the runs began). */
+        int runItSharedCards,
+        /**
+         * Run twice: the second run's board, shared cards first, as far as it has been dealt;
+         * empty when the board is run once. {@code communityCards} is the first run's.
+         */
+        List<Card> secondBoard) {
 
     /** How the viewer's own seats are identified when building a view. */
     private enum Ownership {
@@ -135,9 +154,12 @@ public record GameViewDto(
         boolean contested = game.getPlayers().stream().filter(p -> !p.isFolded()).count() >= 2;
         boolean revealWinners = showdownOver && contested;
 
+        // Only the winners of a pot cards decided are turned face up: a seat that took a pot
+        // nobody else could win showed nothing to take it.
+        java.util.Set<UUID> showdownWinners = game.getShowdownWinnerIds();
         List<PlayerViewDto> players = game.getPlayers().stream()
                 .map(p -> toView(p, viewerUserId, ownership, revealWinners, game.isCardsExposed(),
-                        game.getWinnerIds(), game.isStraddleOpen(), game.mayRaise(p)))
+                        showdownWinners, game.isStraddleOpen(), game.mayRaise(p), game.isRunItDecisionOpen()))
                 .toList();
 
         // Which seat belongs to the caller. The server decides this from seat ownership
@@ -187,7 +209,42 @@ public record GameViewDto(
                 game.minRaiseTo(),
                 pots(game),
                 game.getButtonSeatPosition(),
-                game.isDeadButton());
+                game.isDeadButton(),
+                game.isRunItDecisionOpen(),
+                runItSecondsRemaining(game),
+                Game.RUN_IT_SECONDS,
+                game.getRunCount(),
+                game.getRunItSharedCards(),
+                List.copyOf(game.getSecondBoard()));
+    }
+
+    /** Seconds left to choose to run it once or twice, or null when nobody is choosing. */
+    private static Double runItSecondsRemaining(Game game) {
+        Instant deadline = game.getRunItDeadline();
+        if (deadline == null) {
+            return null;
+        }
+        return Math.max(0, Duration.between(Instant.now(), deadline).toMillis()) / 1000.0;
+    }
+
+    /**
+     * What the viewer may know of a seat's answer to running it once or twice. While the
+     * choice is open it is made blind: the owner sees their own answer, everybody else only
+     * whether the seat has answered (DECIDED) or not (PENDING). Once it is made, every answer
+     * is public. Null for a seat that was never asked.
+     */
+    private static String runItChoice(Player player, boolean isOwnSeat, boolean deciding) {
+        RunItChoice choice = player.getRunItChoice();
+        if (deciding) {
+            if (player.isFolded()) {
+                return null;
+            }
+            if (choice == null) {
+                return "PENDING";
+            }
+            return isOwnSeat ? choice.name() : "DECIDED";
+        }
+        return choice == null ? null : choice.name();
     }
 
     /**
@@ -254,9 +311,10 @@ public record GameViewDto(
             Ownership ownership,
             boolean revealWinners,
             boolean cardsExposed,
-            List<UUID> winnerIds,
+            java.util.Collection<UUID> winnerIds,
             boolean straddleOpen,
-            boolean canRaise) {
+            boolean canRaise,
+            boolean runItDeciding) {
 
         boolean isOwnSeat = owns(player, viewerUserId, ownership);
 
@@ -320,6 +378,7 @@ public record GameViewDto(
                 player.isMissedSmallBlind(),
                 player.isMissedBigBlind(),
                 player.getTimeBankSeconds(),
-                player.isUsingTimeBank());
+                player.isUsingTimeBank(),
+                runItChoice(player, isOwnSeat, runItDeciding));
     }
 }
