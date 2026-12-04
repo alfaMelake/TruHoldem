@@ -178,28 +178,6 @@
 				<div class="runout-note" *ngIf="runningOut()" data-cy="runout-note">
 					{{ runsTwice() ? 'All in · running it twice' : 'All in · running the board' }}
 				</div>
-
-				<!-- Run it once or twice: asked of every player all in at the same moment, with every
-				     hand still face down. The board runs twice only if they all say twice. -->
-				<div class="run-it" *ngIf="runItDeciding()" role="group" aria-label="Run it once or twice"
-					data-cy="run-it-prompt">
-					<div class="run-it-head">
-						<span class="run-it-title">Run it twice?</span>
-						<span class="run-it-time numeric" data-cy="run-it-seconds">{{ runItSecondsShown() }}s</span>
-					</div>
-					<div class="run-it-bar" aria-hidden="true">
-						<span [style.transform]="'scaleX(' + runItTimeShare() + ')'"></span>
-					</div>
-					<div class="run-it-actions" *ngIf="runItAsked(); else runItWaiting">
-						<button type="button" class="run-it-btn" (click)="decideRunIt(false)" [disabled]="runItSent()"
-							data-cy="run-once-btn">Once</button>
-						<button type="button" class="run-it-btn is-twice" (click)="decideRunIt(true)" [disabled]="runItSent()"
-							data-cy="run-twice-btn">Twice</button>
-					</div>
-					<ng-template #runItWaiting>
-						<span class="run-it-note" data-cy="run-it-status">{{ runItStatus() }}</span>
-					</ng-template>
-				</div>
 			</div>
 
 			<!-- Seats ring: every seat the table has, by seat number. seat-N is a CSS-positioned
@@ -234,26 +212,27 @@
 						[class.is-hero]="isHero(player)"
 						[class.is-revealed]="!isHero(player) && isFaceUp(player)">
 						<!-- Touching the top half of one of your cards shows it to the whole table, and
-						     touching it again hides it. A card the table can see stands a little
-						     higher, with an eye over it. While straddles are being decided they lie face
-						     down: the server has not turned them over yet. -->
+						     touching it again hides it. A card you chose to show -- that way, or with the
+						     Show button -- stands a little higher, with an eye over it; a hand turned over
+						     for everybody at a showdown or an all-in runout is not marked. While straddles
+						     are being decided they lie face down: the server has not turned them over yet. -->
 						<ng-container *ngIf="isHero(player); else opponentCards">
 							<span class="hero-card" *ngFor="let card of heroCards(); let j = index; trackBy: trackByHeroCard"
-								[class.is-shown]="isCardShown(j)" data-cy="hero-card-slot">
+								[class.is-shown]="isCardShownByChoice(j)" data-cy="hero-card-slot">
 								<app-playing-card
 									[card]="card"
 									[faceUp]="!!card && !hideOwnCards()"
 									size="hero"
 									[dealDelay]="0.08 * j"
 									[backColor]="cardBackColor()"
-									[highlight]="revealingWinner() && winnerName() === player.name"
+									[highlight]="revealingWinner() && isWinner(player)"
 									data-cy="hero-card"></app-playing-card>
 								<button type="button" class="card-show" *ngIf="canToggleShown()"
 									[attr.aria-pressed]="isCardShown(j)"
 									[attr.aria-label]="cardShowLabel(j)"
 									[title]="isCardShown(j) ? 'Showing to the table: touch to hide' : 'Show this card to the table'"
 									(click)="toggleCardShown(j)" data-cy="hero-card-show"></button>
-								<app-icon class="card-eye" *ngIf="isCardShown(j)" name="eye" [size]="14" [strokeWidth]="2.2"
+								<app-icon class="card-eye" *ngIf="isCardShownByChoice(j)" name="eye" [size]="14" [strokeWidth]="2.2"
 									aria-hidden="true" data-cy="hero-card-eye" />
 							</span>
 						</ng-container>
@@ -308,6 +287,10 @@
 								data-cy="turn-indicator"></div>
 						</ng-template>
 					</ng-container>
+					<!-- Run it once or twice: the time left to answer, the same bar as a turn's, on
+					     your own nameplate only and only until you have answered. -->
+					<div class="pod-clock" *ngIf="isHero(player) && runItAsked()"
+						[style.transform]="'scaleX(' + runItTimeShare() + ')'" data-cy="run-it-clock"></div>
 
 					<span class="pod-name" data-cy="player-name">{{ player.name }}</span>
 					<!-- VPIP out of five stars, filled to the fraction. -->
@@ -330,6 +313,8 @@
 
 				<!-- With the hands face up, what each of them is so far. -->
 				<div class="hand-label" *ngFor="let label of handLabelOf(player)" data-cy="hand-label">{{ label }}</div>
+				<!-- Run twice: the second run's, under the first run's, as its cards lie on the board. -->
+				<div class="hand-label run-two" *ngFor="let label of secondRunLabelOf(player)" data-cy="hand-label-run2">{{ label }}</div>
 
 				<div class="bet-stack" *ngIf="player.betAmount > 0" data-cy="player-bet">
 					<span class="chip-stack" aria-hidden="true"></span>
@@ -574,6 +559,16 @@
 					<ng-container [ngTemplateOutlet]="presets"></ng-container>
 				</div>
 
+				<!-- All in, the viewer is asked to run the rest of the board once or twice, with
+				     nothing left to bet: Run Once here, Run Twice where the Bet button goes. -->
+				<div class="action-buttons" *ngIf="runItAsked(); else straddleOrBetting" data-cy="run-it-buttons">
+					<button class="act act-passive" (click)="decideRunIt(false)" [disabled]="runItSent()"
+						data-cy="run-once-btn" type="button">
+						Run Once
+					</button>
+				</div>
+
+				<ng-template #straddleOrBetting>
 				<!-- The viewer is deciding whether to straddle: Decline here, Straddle where the
 				     Bet button goes. -->
 				<div class="action-buttons" *ngIf="straddleChoice(); else bettingSlot" data-cy="straddle-buttons">
@@ -582,6 +577,7 @@
 						Decline
 					</button>
 				</div>
+				</ng-template>
 
 				<ng-template #bettingSlot>
 				<ng-container *ngIf="canPlayerAct(); else notYourTurn">
@@ -661,8 +657,13 @@
 									data-cy="rabbit-btn">Rabbit</button>
 							</ng-container>
 
-							<!-- In a hand with nothing to decide. -->
+							<!-- In a hand with nothing to decide. While the players all in choose to run
+							     it once or twice, what you chose, or how many have. -->
 							<ng-container *ngIf="handInProgress() && !isGameFinished()">
+								<span class="folded-message" *ngIf="runItDeciding(); else nothingToDecide" data-cy="run-it-status">
+									{{ runItStatus() }}
+								</span>
+								<ng-template #nothingToDecide>
 								<span class="folded-message" *ngIf="isFolded() && !humanPlayer()?.sittingOut" data-cy="folded-message">
 									You folded this hand.
 								</span>
@@ -672,6 +673,7 @@
 								<span class="folded-message" *ngIf="isAllIn() && !isFolded()" data-cy="all-in-message">
 									You're all in.
 								</span>
+								</ng-template>
 							</ng-container>
 
 							<!-- No hand: no opponent yet, or the table is about to deal. -->
@@ -688,11 +690,19 @@
 				</ng-template>
 			</div>
 
+			<!-- Running it twice takes the Bet button's place while the viewer is asked. -->
+			<button *ngIf="runItAsked(); else straddleOrBet" class="act act-raise bet-btn" (click)="decideRunIt(true)"
+				[disabled]="runItSent()" data-cy="run-twice-btn" type="button">
+				Run Twice
+			</button>
+
 			<!-- Straddling takes the Bet button's place while the viewer decides. -->
+			<ng-template #straddleOrBet>
 			<button *ngIf="straddleChoice(); else betOrAllIn" class="act act-raise bet-btn" (click)="decideStraddle(true)"
 				[disabled]="straddleSent()" data-cy="straddle-btn" type="button">
 				Straddle <span class="act-sub numeric">{{ straddleAmount() | chips: chipUnit() }}</span>
 			</button>
+			</ng-template>
 
 			<!-- With no room to size, all-in is the only aggressive action left, and it takes
 			     the Bet button's place. -->

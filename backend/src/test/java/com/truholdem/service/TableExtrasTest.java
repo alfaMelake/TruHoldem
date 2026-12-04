@@ -138,6 +138,14 @@ class TableExtrasTest {
                 .orElseThrow();
     }
 
+    /** A seat as its own player sees it. */
+    private static PlayerViewDto ownSeat(Game table, Player player, UUID userId) {
+        return GameViewDto.forViewer(table, userId).players().stream()
+                .filter(p -> p.id().equals(player.getId()))
+                .findFirst()
+                .orElseThrow();
+    }
+
     @Nested
     @DisplayName("All-in runout")
     class Runout {
@@ -560,6 +568,33 @@ class TableExtrasTest {
             PlayerViewDto hidden = broadcastSeat(table, alice);
             assertThat(hidden.shownCards()).isZero();
             assertThat(hidden.hand()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("tells your own seat only the cards you chose to show, though the table sees a hand turned over whole")
+        void ownSeatIsToldWhatItChoseToShow() {
+            Game table = table(paced);
+            Player alice = seat(paced, table, "alice", aliceUser);
+            Player bob = seat(paced, table, "bob", bobUser);
+            paced.startTableHand(table.getId());
+            paced.showCards(table.getId(), alice.getId(), 0b10, true);
+
+            // All in and called: the runout turns both hands face up for everyone.
+            allInAndCall(paced, table);
+
+            PlayerViewDto aliceToTable = broadcastSeat(table, alice);
+            assertThat(aliceToTable.revealed()).isTrue();
+            assertThat(aliceToTable.shownCards()).isEqualTo(0b11);
+            assertThat(aliceToTable.hand()).containsExactlyElementsOf(alice.getHand());
+
+            PlayerViewDto aliceToHerself = ownSeat(table, alice, aliceUser);
+            assertThat(aliceToHerself.revealed()).isTrue();
+            assertThat(aliceToHerself.shownCards()).isEqualTo(0b10);
+            assertThat(aliceToHerself.hand()).containsExactlyElementsOf(alice.getHand());
+
+            // Bob showed nothing himself: nothing is marked on his own screen.
+            assertThat(ownSeat(table, bob, bobUser).shownCards()).isZero();
+            assertThat(broadcastSeat(table, bob).shownCards()).isEqualTo(0b11);
         }
 
         @Test

@@ -32,6 +32,16 @@ export const ADMIN_ROUTES: Routes = [
         title: 'Admin · Edit tournament - TruHoldem',
       },
       {
+        path: 'hands',
+        loadComponent: () => import('./admin-settlements.component').then(m => m.AdminSettlementsComponent),
+        title: 'Admin · Hands - TruHoldem',
+      },
+      {
+        path: 'hands/:id',
+        loadComponent: () => import('./admin-settlement-detail.component').then(m => m.AdminSettlementDetailComponent),
+        title: 'Admin · Hand - TruHoldem',
+      },
+      {
         path: 'audit',
         loadComponent: () => import('./admin-audit.component').then(m => m.AdminAuditComponent),
         title: 'Admin · Audit log - TruHoldem',

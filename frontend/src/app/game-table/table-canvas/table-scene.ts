@@ -71,7 +71,7 @@ export interface TableSceneOptions {
  */
 interface DealPlan {
   hand: number | null;
-  /** When the first card leaves the deck, in seconds on `performance.now()`'s clock. */
+  /** When the first card leaves the deck, in seconds on the animations' own clock (`animClock`). */
   start: number;
   order: Map<string, number>;
   /** The deck the cards come off, while it is on the table. */
@@ -266,7 +266,7 @@ export class TableScene {
    */
   private readonly frame = (): void => {
     if (!this.running || this.destroyed) return;
-    if (this.dirty || performance.now() < this.busyUntil) {
+    if (this.dirty || animClock() < this.busyUntil) {
       this.dirty = false;
       this.app.render();
     }
@@ -284,9 +284,15 @@ export class TableScene {
     }
   }
 
-  /** Keeps the scene rendering until something `seconds` long has played out. */
+  /**
+   * Keeps the scene rendering until something `seconds` long has played out -- counted on
+   * the animations' own clock, which falls behind the wall clock whenever a frame stalls
+   * (see `animClock`). Counted on the wall clock, a stall of half a second ended the
+   * rendering while the animations still had that long to run, and left a deal frozen
+   * half-way, cards in the air and your own face down, until the table next changed.
+   */
   private readonly busy = (seconds: number): void => {
-    this.busyUntil = Math.max(this.busyUntil, performance.now() + seconds * 1000 + 80);
+    this.busyUntil = Math.max(this.busyUntil, animClock() + seconds + 0.08);
   };
 
   private track<T extends gsap.core.Animation>(anim: T): T {
@@ -859,7 +865,7 @@ export class TableScene {
     }
     const plan = this.deal;
     const seats = Math.max(1, plan.order.size);
-    const now = performance.now() / 1000;
+    const now = animClock();
     const from = this.deckTop(plan, anchors);
     let extra = 0;
     let last = 0;
@@ -908,7 +914,7 @@ export class TableScene {
     const lead = newHand ? 0.3 : 0.05;
     const cardW = Math.min(...dealing.map(({ box }) => box.w));
     const deck = newHand ? this.bringOutDeck(state, anchors, dealing, cardW, lead) : null;
-    const start = performance.now() / 1000 + lead + (deck ? DECK_IN : 0);
+    const start = animClock() + lead + (deck ? DECK_IN : 0);
     if (deck) {
       // Put away once the last card is off it.
       const empty = lead + DECK_IN + (order.size * 2 - 1) * DEAL_GAP + 0.08;
@@ -1051,4 +1057,14 @@ function chipWidth(box: Box): number {
 function near(a: Destination, b: Destination): boolean {
   return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5
     && Math.abs(a.rotation - b.rotation) < 0.002 && Math.abs(a.alpha - b.alpha) < 0.01;
+}
+
+/**
+ * Now, in seconds, on the clock the animations themselves run on: GSAP's. After a frame
+ * that stalls for long (half a second, by default), GSAP counts it as a single short frame
+ * so nothing jumps, and from then on runs behind the wall clock. Anything timed against the
+ * animations -- how long to keep rendering, when a card leaves the deck -- is timed on it.
+ */
+function animClock(): number {
+  return gsap.ticker.time;
 }

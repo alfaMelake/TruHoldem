@@ -4,6 +4,7 @@ import com.truholdem.model.HandHistory;
 import com.truholdem.model.HandHistory.ActionRecord;
 import com.truholdem.model.HandHistory.CardRecord;
 import com.truholdem.model.HandHistory.HandHistoryPlayer;
+import com.truholdem.model.HandHistory.ResultRecord;
 import com.truholdem.model.HandViewer;
 
 import java.time.Instant;
@@ -31,12 +32,22 @@ public record HandHistoryDto(
         int finalPot,
         List<Seat> players,
         List<ActionRecord> actions,
+        /** The board; run 1's when the board was run twice. */
         List<CardRecord> board,
         /**
          * How the hand was settled, in words: chips given back because nobody matched them,
          * then each pot with who could win it and who was paid what. Amounts and names only.
          */
-        String settlement) {
+        String settlement,
+        /** How many boards the pots were played on: 1, or 2 when the board was run twice. */
+        int runoutCount,
+        /** Run 2's whole board, shared cards first; empty when the board was run once. */
+        List<CardRecord> secondBoard,
+        /**
+         * Who won what: each winner's share of each pot on each run, and the hand that took it.
+         * Empty for hands from before it was kept.
+         */
+        List<ResultRecord> results) {
 
     public record Seat(
             UUID playerId,
@@ -84,7 +95,10 @@ public record HandHistoryDto(
                 seats(hand).stream().map(seat -> Seat.of(seat, viewer)).toList(),
                 List.copyOf(hand.getActions()),
                 List.copyOf(hand.getBoard()),
-                hand.getSettlement());
+                hand.getSettlement(),
+                hand.getRunoutCount(),
+                List.copyOf(hand.getSecondBoard()),
+                List.copyOf(hand.getResults()));
     }
 
     /** The seats in the order the table has them, which is what the button's place counts in. */

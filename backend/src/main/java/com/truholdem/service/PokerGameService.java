@@ -28,6 +28,7 @@ import com.truholdem.dto.ShowdownResult.WinnerInfo;
 import com.truholdem.model.Card;
 import com.truholdem.model.GameUpdateType;
 import com.truholdem.model.RunItChoice;
+import com.truholdem.model.RunItOutcome;
 import com.truholdem.model.Deck;
 import com.truholdem.model.Game;
 import com.truholdem.model.HandHistory;
@@ -957,11 +958,9 @@ public class PokerGameService {
         if (player.isAllIn() || noBettingLeft) {
             logger.info("{} left table {} with no betting left: the hand stays live", player.getName(), game.getId());
             if (game.isRunItDecisionOpen() && player.getRunItChoice() == null) {
-                // Gone, they cannot agree to run it twice.
-                player.setRunItChoice(RunItChoice.ONCE);
-                if (everyoneHasChosen(game)) {
-                    resolveRunIt(game);
-                }
+                // Gone, they cannot agree to run it twice: the board runs once, now.
+                player.setRunItChoice(RunItChoice.LEFT);
+                resolveRunIt(game);
             }
             return;
         }
@@ -2014,10 +2013,11 @@ public class PokerGameService {
     //
     // Cash tables only. When the betting is over with cards still to come -- every player
     // left in the hand all in, or all in but one who has called -- each of them is asked,
-    // at the same moment, whether to run the rest of the board once or twice. Nobody's
-    // cards are turned over and nothing is dealt until all of them have answered or the
-    // Game.RUN_IT_SECONDS are up; an answer cannot be changed, and no answer is once. The
-    // board runs twice only if every one of them said twice. Run twice, the first run's
+    // at the same moment, whether to run the rest of the board once or twice. The board
+    // runs twice only if every one of them says twice, so the first to say once settles it:
+    // the choice closes there and then. Otherwise nobody's cards are turned over and nothing
+    // is dealt until all of them have answered or the Game.RUN_IT_SECONDS are up; an answer
+    // cannot be changed, and no answer is once. Run twice, the first run's
     // cards are dealt, then the second run's from the same deck after them; each pot is
     // split into two halves (an odd chip to the first run), and each half is won on its own
     // board -- see PotDistribution. A river all-in has nothing left to run, and is not asked.
@@ -2033,13 +2033,13 @@ public class PokerGameService {
     private void openRunItDecision(Game game) {
         game.setRunItDeadline(Instant.now().plusSeconds(Game.RUN_IT_SECONDS));
         for (Player player : game.getPlayersStillInHand()) {
-            // A player who has left the table cannot answer: once.
-            player.setRunItChoice(player.isLeaving() ? RunItChoice.ONCE : null);
+            // A player who has left the table cannot answer: counted as once.
+            player.setRunItChoice(player.isLeaving() ? RunItChoice.LEFT : null);
         }
         logger.info("Table {} hand {}: all in with {} cards out -- {} choosing to run it once or twice",
                 game.getId(), game.getHandNumber(), game.getCommunityCards().size(),
                 names(game.getPlayersStillInHand()));
-        if (everyoneHasChosen(game)) {
+        if (game.isRunItDecided()) {
             resolveRunIt(game);
             return;
         }
@@ -2047,14 +2047,11 @@ public class PokerGameService {
                 "Run it once or twice? " + Game.RUN_IT_SECONDS + " seconds to choose");
     }
 
-    private static boolean everyoneHasChosen(Game game) {
-        return game.getPlayersStillInHand().stream().allMatch(p -> p.getRunItChoice() != null);
-    }
-
     /**
-     * Closes the choice: anybody who has not answered runs it once, and the board runs twice
-     * only if every player still in said twice. Then the hands are turned over and the board
-     * is run.
+     * Closes the choice: anybody who has not answered is recorded as giving no answer, which
+     * counts as once, and the board runs twice only if every player still in said twice. Then
+     * the hands are turned over and the board is run. Called the moment the choice is made (see
+     * Game#isRunItDecided) or its time is up.
      */
     private void resolveRunIt(Game game) {
         if (!game.isRunItDecisionOpen()) {
@@ -2063,7 +2060,7 @@ public class PokerGameService {
         List<Player> asked = game.getPlayersStillInHand();
         for (Player player : asked) {
             if (player.getRunItChoice() == null) {
-                player.setRunItChoice(RunItChoice.ONCE);
+                player.setRunItChoice(RunItChoice.NO_ANSWER);
             }
         }
         boolean twice = asked.size() >= 2 && asked.stream().allMatch(p -> p.getRunItChoice() == RunItChoice.TWICE);
@@ -2092,7 +2089,8 @@ public class PokerGameService {
     /**
      * A player's answer: run the board once, or twice. Only a player still in the hand while
      * the choice is open may answer, once; it cannot be changed, and an answer after the time
-     * is up is refused (the board runs once). The last answer closes the choice.
+     * is up is refused (the board runs once). Once closes the choice at once, as nothing anybody
+     * else says can make the board run twice; otherwise the last answer closes it.
      */
     @CacheEvict(value = "games", key = "#gameId")
     public Game decideRunIt(UUID gameId, UUID playerId, boolean twice) {
@@ -2105,8 +2103,12 @@ public class PokerGameService {
             throw new IllegalStateException("You are not in this hand");
         }
         if (player.getRunItChoice() != null) {
-            throw new IllegalStateException("You have already chosen to run it "
-                    + (player.getRunItChoice() == RunItChoice.TWICE ? "twice" : "once") + "; it cannot be changed");
+            throw new IllegalStateException(switch (player.getRunItChoice()) {
+                case TWICE -> "You have already chosen to run it twice; it cannot be changed";
+                case ONCE -> "You have already chosen to run it once; it cannot be changed";
+                case LEFT -> "You have left the table: your seat runs it once";
+                case NO_ANSWER -> "The time to choose is up: the board runs once";
+            });
         }
         if (!Instant.now().isBefore(game.getRunItDeadline())) {
             throw new IllegalStateException("The time to choose is up: the board runs once");
@@ -2115,7 +2117,7 @@ public class PokerGameService {
         ChipAccountingService.Snapshot before = accounting.snapshot(game);
         player.setRunItChoice(twice ? RunItChoice.TWICE : RunItChoice.ONCE);
         logger.info("{} chose to run it {} at table {}", player.getName(), twice ? "twice" : "once", gameId);
-        if (everyoneHasChosen(game)) {
+        if (game.isRunItDecided()) {
             resolveRunIt(game);
         } else {
             // Who has answered, never what: the choice is made blind, all at once.
@@ -2130,8 +2132,9 @@ public class PokerGameService {
     }
 
     /**
-     * Closes a choice that is due: every player has answered, or the time is up and those who
-     * have not run it once. Called by the table clock; does nothing to a table not due.
+     * Closes a choice that is due: it is made (somebody said once, or every player has
+     * answered), or the time is up and those who have not run it once. Called by the table
+     * clock; does nothing to a table not due.
      */
     @CacheEvict(value = "games", key = "#gameId")
     public Game closeRunItDecision(UUID gameId) {
@@ -2139,7 +2142,7 @@ public class PokerGameService {
         if (!game.isHandInProgress() || !game.isRunItDecisionOpen()) {
             return game;
         }
-        boolean due = everyoneHasChosen(game) || !Instant.now().isBefore(game.getRunItDeadline());
+        boolean due = game.isRunItDecided() || !Instant.now().isBefore(game.getRunItDeadline());
         if (!due) {
             return game;
         }
@@ -2417,6 +2420,14 @@ public class PokerGameService {
         String settlement = log.toString().trim();
         UUID gameId = game.getId();
         recorder.record(() -> handHistoryService.recordSettlement(gameId, settlement));
+        // The second run's board, and every share of every pot by run and the hand that took it,
+        // so the readable history shows each board and who won what on it.
+        List<Card> secondBoard = boards.size() == 2 ? boards.get(1).cards() : List.of();
+        List<HandHistory.ResultRecord> results = result.payouts().stream()
+                .map(p -> new HandHistory.ResultRecord(p.run(), p.pot(), p.playerId(), seats.get(p.playerId()).getName(),
+                        p.amount(), p.handDescription()))
+                .toList();
+        recorder.record(() -> handHistoryService.recordRunResults(gameId, secondBoard, results));
         logger.info("Settled hand {} at table {}: {}", game.getHandNumber(), gameId, settlement);
         if (mainWinner != null) {
             finishRecording(game, mainWinner.getPlayerName(), game.getWinningHandDescription(), paidOut);
@@ -2471,6 +2482,9 @@ public class PokerGameService {
                 ? HandSettlement.Outcome.SHOWDOWN : HandSettlement.Outcome.UNCONTESTED;
         HandSettlement record = new HandSettlement(game, outcome, game.getHandEndedAt());
         record.setRunCount(boards.size());
+        // Each seat's own answer is kept on its seat (below); this is why the question closed.
+        record.setRunItOutcome(RunItOutcome.of(stillIn.stream().map(Player::getRunItChoice)
+                .filter(java.util.Objects::nonNull).toList(), boards.size()));
         record.setTotalInPot(totalInPot);
         Set<UUID> shown = game.getShowdownWinnerIds();
         int refunded = 0;

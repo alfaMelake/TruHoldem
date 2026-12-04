@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        What a hand run twice leaves behind, kept for good.
+
+        players.run_it_choice              - now also NO_ANSWER and LEFT, so wider (was VARCHAR(8)).
+        hand_settlements.run_it_outcome    - why "run it once, or twice?" closed: ALL_TWICE, ONCE,
+                                             LEFT or TIME_UP; null when nobody was asked.
+        hand_settlement_seats.run_it_choice - each seat's part in it: ONCE, TWICE, NO_ANSWER or
+                                             LEFT; null when it was not asked.
+        hand_history_second_board          - run 2's board in the readable history.
+        hand_history_results               - who won what in the readable history: each winner's
+                                             share of each pot on each run.
+
+        Only widens and adds: existing hands keep what they have, with nothing in the new places.
+    -->
+    <changeSet id="28-run-it-choice-wider" author="truholdem">
+        <comment>A seat's part in running it twice can also be NO_ANSWER or LEFT</comment>
+        <modifyDataType tableName="players" columnName="run_it_choice" newDataType="VARCHAR(16)"/>
+    </changeSet>
+
+    <changeSet id="28-settlement-run-it" author="truholdem">
+        <comment>Each seat's answer to running it twice, and why the question closed, in the settlement record</comment>
+        <addColumn tableName="hand_settlements">
+            <column name="run_it_outcome" type="VARCHAR(16)"/>
+        </addColumn>
+        <addColumn tableName="hand_settlement_seats">
+            <column name="run_it_choice" type="VARCHAR(16)"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="28-hand-history-second-board" author="truholdem">
+        <comment>Run 2's board in the readable hand history</comment>
+        <createTable tableName="hand_history_second_board">
+            <column name="hand_history_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="card_order" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="suit" type="VARCHAR(20)"/>
+            <column name="value" type="VARCHAR(20)"/>
+        </createTable>
+        <addPrimaryKey tableName="hand_history_second_board" columnNames="hand_history_id, card_order"
+                       constraintName="pk_hand_history_second_board"/>
+        <addForeignKeyConstraint
+            baseTableName="hand_history_second_board"
+            baseColumnNames="hand_history_id"
+            constraintName="fk_hand_history_second_board"
+            referencedTableName="hand_histories"
+            referencedColumnNames="id"
+            onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="28-hand-history-results" author="truholdem">
+        <comment>Who won what in the readable hand history: each winner's share of each pot on each run</comment>
+        <createTable tableName="hand_history_results">
+            <column name="hand_history_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="result_order" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="run_number" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="pot_index" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="player_id" type="UUID"/>
+            <column name="player_name" type="VARCHAR(100)"/>
+            <column name="amount" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="hand_description" type="VARCHAR(100)"/>
+        </createTable>
+        <addPrimaryKey tableName="hand_history_results" columnNames="hand_history_id, result_order"
+                       constraintName="pk_hand_history_results"/>
+        <addForeignKeyConstraint
+            baseTableName="hand_history_results"
+            baseColumnNames="hand_history_id"
+            constraintName="fk_hand_history_results"
+            referencedTableName="hand_histories"
+            referencedColumnNames="id"
+            onDelete="CASCADE"/>
+    </changeSet>
+
+</databaseChangeLog>

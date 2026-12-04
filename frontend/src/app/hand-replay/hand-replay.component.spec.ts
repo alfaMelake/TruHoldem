@@ -23,6 +23,7 @@ describe('HandReplayComponent', () => {
     phase: overrides.phase || 'PRE_FLOP',
     pot: overrides.pot ?? 100,
     board: overrides.board || [],
+    secondBoard: overrides.secondBoard || [],
     currentBet: overrides.currentBet ?? 50,
     totalActions: overrides.totalActions ?? 5,
     isComplete: overrides.isComplete ?? false,
@@ -62,6 +63,8 @@ describe('HandReplayComponent', () => {
 
     historyServiceMock = {
       getReplayData: jest.fn().mockReturnValue(of(createMockReplayData())),
+      // A hand from before settlements were kept, unless a test says otherwise.
+      getSettlement: jest.fn().mockReturnValue(throwError(() => ({ status: 404 }))),
       getCurrentReplayState: jest.fn().mockReturnValue(createMockReplayState()),
       replayIndex$: replayIndexSubject.asObservable(),
       nextAction: jest.fn(),
@@ -217,6 +220,99 @@ describe('HandReplayComponent', () => {
       tick();
 
       expect(component.winners()).toEqual([{ name: 'Player1', amount: 250 }]);
+      discardPeriodicTasks();
+    }));
+  });
+
+  describe('A hand run twice', () => {
+    const el = () => fixture.nativeElement as HTMLElement;
+    const all = (cy: string) => Array.from(el().querySelectorAll(`[data-cy="${cy}"]`)) as HTMLElement[];
+    const firstRun = ['ACE of CLUBS', 'KING of DIAMONDS', 'SEVEN of SPADES', 'TWO of HEARTS', 'NINE of CLUBS'];
+    const secondRun = ['ACE of CLUBS', 'KING of DIAMONDS', 'SEVEN of SPADES', 'FIVE of SPADES', 'JACK of HEARTS'];
+
+    const open = (settlement?: unknown) => {
+      historyServiceMock.getReplayData = jest.fn().mockReturnValue(of({
+        ...createMockReplayData(),
+        board: firstRun,
+        runoutCount: 2,
+        secondBoard: secondRun,
+        results: [
+          { run: 1, pot: 0, playerName: 'Player1', amount: 125, hand: 'One Pair, Aces' },
+          { run: 2, pot: 0, playerName: 'Player2', amount: 125, hand: 'Two Pair, Kings and Sevens' },
+        ],
+      }));
+      historyServiceMock.getCurrentReplayState = jest.fn().mockReturnValue(
+        createMockReplayState({ isComplete: true, board: firstRun, secondBoard: secondRun }));
+      if (settlement) historyServiceMock.getSettlement = jest.fn().mockReturnValue(of(settlement));
+      component.handId = 'hand-123';
+      fixture.detectChanges();
+      fixture.detectChanges();
+    };
+
+    it('should lay the second run under the first, labelled, with the cards both shared faded', fakeAsync(() => {
+      open();
+      tick();
+
+      expect(all('replay-run-1-label')).toHaveLength(1);
+      expect(all('replay-run-2-label')).toHaveLength(1);
+      const second = all('replay-second-board-card');
+      expect(second).toHaveLength(5);
+      expect(second.map(card => card.classList.contains('shared'))).toEqual([true, true, true, false, false]);
+      discardPeriodicTasks();
+    }));
+
+    it('should say who won each run, with the hand that won it', fakeAsync(() => {
+      open();
+      tick();
+
+      const runs = all('replay-run-result').map(run => run.textContent?.replace(/\s+/g, ' ').trim());
+      expect(runs).toHaveLength(2);
+      expect(runs[0]).toContain('Run 1');
+      expect(runs[0]).toContain('Player1 $125');
+      expect(runs[0]).toContain('One Pair, Aces');
+      expect(runs[1]).toContain('Run 2');
+      expect(runs[1]).toContain('Player2 $125');
+      expect(el().querySelector('[data-cy="winning-hand-display"]')).toBeNull();
+      discardPeriodicTasks();
+    }));
+
+    it('should show how the hand was settled, from its record', fakeAsync(() => {
+      open({
+        id: 's1', gameId: 'g1', tableName: 'London #2', handNumber: 1, tournamentId: null, settledAt: '2026-12-01T10:00:00Z',
+        outcome: 'SHOWDOWN', smallBlind: 5, bigBlind: 10, ante: 0, buttonSeat: 0, runCount: 2, runItOutcome: 'ALL_TWICE',
+        totalInPot: 250, totalRefunded: 0, totalRake: 0, totalPaid: 250, summary: null,
+        seats: [
+          { playerId: 'p1', playerName: 'Player1', seatPosition: 0, putIn: 125, deadMoney: 0, refunded: 0, won: 125, net: 0,
+            folded: false, allIn: true, holeCards: 'As Ks', shown: true, runItChoice: 'TWICE', mine: true },
+          { playerId: 'p2', playerName: 'Player2', seatPosition: 1, putIn: 125, deadMoney: 0, refunded: 0, won: 125, net: 0,
+            folded: false, allIn: true, holeCards: 'Qh Jh', shown: true, runItChoice: 'TWICE', mine: false },
+        ],
+        refunds: [],
+        pots: [{ index: 0, amount: 250, rake: 0, contested: true, eligible: ['Player1', 'Player2'],
+          runShares: [{ run: 1, amount: 125 }, { run: 2, amount: 125 }],
+          payouts: [
+            { run: 1, playerId: 'p1', playerName: 'Player1', amount: 125, hand: 'One Pair, Aces' },
+            { run: 2, playerId: 'p2', playerName: 'Player2', amount: 125, hand: 'Two Pair, Kings and Sevens' },
+          ] }],
+        runs: [{ run: 1, board: 'Ac Kd 7s 2h 9c' }, { run: 2, board: 'Ac Kd 7s 5s Jh' }],
+      });
+      tick();
+
+      expect(el().querySelector('[data-cy="settlement-view"]')).not.toBeNull();
+      expect(all('settlement-payout')).toHaveLength(2);
+      expect(el().querySelector('[data-cy="settlement-run-it-outcome"]')?.textContent).toContain('Everyone chose twice');
+      expect(all('settlement-seat-answer').map(cell => cell.textContent?.trim())).toEqual(['Twice', 'Twice']);
+      expect(el().querySelector('[data-cy="replay-settlement-note"]')).toBeNull();
+      discardPeriodicTasks();
+    }));
+
+    it('should say so when a hand was played before each pot was kept', fakeAsync(() => {
+      open();
+      tick();
+
+      expect(el().querySelector('[data-cy="settlement-view"]')).toBeNull();
+      expect(el().querySelector('[data-cy="replay-settlement-note"]')?.textContent)
+        .toContain('played before each pot was kept');
       discardPeriodicTasks();
     }));
   });

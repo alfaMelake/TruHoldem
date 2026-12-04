@@ -4,6 +4,7 @@ import { Observable, BehaviorSubject, of } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 import { ownErrors } from '../interceptors/own-errors';
+import { HandSettlement } from '../model/hand-settlement';
 
 /** A hand the signed-in player was dealt, and how it came out for them. */
 export interface HandSummary {
@@ -20,6 +21,25 @@ export interface HandSummary {
   won: boolean;
   /** What they came out ahead by, or behind; null for a hand from before that was kept. */
   net: number | null;
+  /**
+   * Everybody who took chips, the most first: more than one when the pot was split between
+   * tied hands, side pots or the two runs of a board run twice.
+   */
+  winners?: { playerName: string; amount: number }[];
+  /** 1, or 2 when the board was run twice. */
+  runoutCount?: number;
+}
+
+/** One winner's share of one pot on one run, in a hand's history. */
+export interface ResultRecord {
+  runNumber: number;
+  /** 0 the main pot, then each side pot. */
+  potIndex: number;
+  playerId: string | null;
+  playerName: string;
+  amount: number;
+  /** Null for a pot nobody else could win, which no card decided. */
+  handDescription: string | null;
 }
 
 /** Hole cards are the viewer's own, or those the table was shown; null otherwise. */
@@ -36,7 +56,15 @@ export interface HandHistory {
   finalPot: number;
   players: HandHistoryPlayer[];
   actions: ActionRecord[];
+  /** The board; run 1's when it was run twice. */
   board: CardRecord[];
+  settlement?: string | null;
+  /** 1, or 2 when the board was run twice. */
+  runoutCount?: number;
+  /** Run 2's whole board, shared cards first; empty when run once. */
+  secondBoard?: CardRecord[];
+  /** Who won what, by run and pot; empty for hands from before it was kept. */
+  results?: ResultRecord[];
 }
 
 export interface HandHistoryPlayer {
@@ -72,10 +100,28 @@ export interface ReplayData {
   dealerPosition: number;
   players: PlayerSnapshot[];
   actions: ReplayAction[];
+  /** The board; run 1's when it was run twice. */
   board: string[];
   winnerName: string;
   winningHand: string;
   finalPot: number;
+  /** 1, or 2 when the board was run twice. */
+  runoutCount?: number;
+  /** Run 2's whole board, shared cards first; empty when run once. */
+  secondBoard?: string[];
+  /** Who won what: each winner's share of each pot on each run. */
+  results?: ReplayResult[];
+}
+
+/** One winner's share of one pot on one run. */
+export interface ReplayResult {
+  run: number;
+  /** 0 the main pot, then each side pot. */
+  pot: number;
+  playerName: string;
+  amount: number;
+  /** Null for a pot nobody else could win, which no card decided. */
+  hand: string | null;
 }
 
 export interface PlayerSnapshot {
@@ -209,6 +255,15 @@ export class HandHistoryService {
 
   
 
+  /**
+   * How a hand the player was in was settled: every pot with each share paid from it run by
+   * run, refunds, and each seat's answer to running the board twice. 404 for a hand played
+   * before settlements were recorded.
+   */
+  getSettlement(historyId: string): Observable<HandSettlement> {
+    return this.http.get<HandSettlement>(`${this.apiUrl}/${historyId}/settlement`, ownErrors());
+  }
+
   getReplayData(historyId: string): Observable<ReplayData> {
     return this.http.get<ReplayData>(`${this.apiUrl}/${historyId}/replay`, ownErrors()).pipe(
       tap(data => {
@@ -328,6 +383,8 @@ export class HandHistoryService {
     // left to act the rest of it came with nothing more to say, so it is there at the end.
     const isComplete = actionIndex >= replay.actions.length;
     const board = isComplete ? replay.board : replay.board.slice(0, BOARD_CARDS[phase] ?? 0);
+    // Run twice, the second run's board is there at the end, under the first's.
+    const secondBoard = isComplete && (replay.runoutCount ?? 1) === 2 ? replay.secondBoard ?? [] : [];
     if (isComplete) {
       phase = Object.keys(BOARD_CARDS).find(street => BOARD_CARDS[street] === board.length) ?? phase;
       // The pot has gone to whoever won it.
@@ -346,6 +403,7 @@ export class HandHistoryService {
       currentBet,
       phase,
       board,
+      secondBoard,
       actionIndex,
       totalActions: replay.actions.length,
       currentAction: actionIndex > 0 ? replay.actions[actionIndex - 1] : null,
@@ -437,7 +495,10 @@ export interface ReplayState {
   pot: number;
   currentBet: number;
   phase: string;
+  /** The board as far as it is out; run 1's when it was run twice. */
   board: string[];
+  /** Run 2's whole board, once the replay reaches the end of a hand run twice; empty otherwise. */
+  secondBoard: string[];
   actionIndex: number;
   totalActions: number;
   currentAction: ReplayAction | null;

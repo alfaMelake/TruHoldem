@@ -119,6 +119,21 @@ class PotDistributionTest {
 
             assertThat(won(result, 0, 1)).containsOnly(Map.entry(c, 301), Map.entry(a, 301), Map.entry(b, 300));
         }
+
+        @Test
+        @DisplayName("a 2-chip pot tied three ways pays the first two from the button 1 each; the third is paid nothing, no 0-chip row")
+        void threeWayTieOnTwoChips() {
+            Map<UUID, String> holes = Map.of(a, "2c 3d", b, "4c 5d", c, "6c 7d");
+            List<Pots.Pot> pots = List.of(new Pots.Pot(2, List.of(a, b, c)));
+            PotDistribution.Result result = PotDistribution.distribute(pots, 0,
+                    List.of(board(1, "As Ks Qs Js Ts")), ranker(holes, new AtomicInteger()), List.of(c, a, b));
+
+            assertThat(result.isValid()).isTrue();
+            assertThat(result.payouts()).extracting(PotDistribution.Payout::playerId, PotDistribution.Payout::amount)
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple(c, 1), org.assertj.core.groups.Tuple.tuple(a, 1));
+            assertThat(result.wonBy()).doesNotContainKey(b);
+            assertThat(result.paidOut()).isEqualTo(2);
+        }
     }
 
     @Nested
@@ -163,6 +178,26 @@ class PotDistributionTest {
         }
 
         @Test
+        @DisplayName("a 1-chip share tied between two goes to the first from the button; the other is paid nothing, no 0-chip row")
+        void oneChipShareTied() {
+            Map<UUID, String> holes = Map.of(a, "2c 3d", b, "4c 5d");
+            List<Pots.Pot> pots = List.of(new Pots.Pot(2, List.of(a, b)));
+            // Both runs play the board: a tie on each 1-chip share.
+            PotDistribution.Result result = PotDistribution.distribute(pots, 0,
+                    List.of(board(1, "As Ks Qs Js Ts"), board(2, "Ah Kh Qh Jh Th")),
+                    ranker(holes, new AtomicInteger()), List.of(b, a));
+
+            assertThat(result.isValid()).isTrue();
+            assertThat(result.pots().get(0).runAmounts()).containsExactly(1, 1);
+            assertThat(result.payouts()).hasSize(2).allSatisfy(p -> {
+                assertThat(p.playerId()).isEqualTo(b);
+                assertThat(p.amount()).isEqualTo(1);
+            });
+            assertThat(result.wonBy()).containsOnly(Map.entry(b, 2));
+            assertThat(result.contestedWinners()).containsExactly(b);
+        }
+
+        @Test
         @DisplayName("every run's payouts make its share, over 5,000 random pots and up to four boards")
         void runsAddUp() {
             Random rnd = new Random(11L);
@@ -195,6 +230,8 @@ class PotDistributionTest {
                     assertThat(pot.runAmounts().get(r - 1)).isBetween(pot.runAmounts().get(r), pot.runAmounts().get(r) + 1);
                 }
                 assertThat(result.paidOut() + result.rake()).isEqualTo(amount);
+                // Nobody is ever "paid" nothing: every payout is at least a chip.
+                assertThat(result.payouts()).allSatisfy(p -> assertThat(p.amount()).isPositive());
             }
         }
     }

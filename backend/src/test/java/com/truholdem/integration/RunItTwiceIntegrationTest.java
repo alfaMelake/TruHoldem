@@ -31,6 +31,7 @@ import com.truholdem.model.HandSettlement;
 import com.truholdem.model.Player;
 import com.truholdem.model.PlayerAction;
 import com.truholdem.model.RunItChoice;
+import com.truholdem.model.RunItOutcome;
 import com.truholdem.repository.GameRepository;
 import com.truholdem.repository.HandSettlementRepository;
 import com.truholdem.service.ChipAccountingService;
@@ -65,6 +66,8 @@ class RunItTwiceIntegrationTest {
     private TransactionTemplate transactions;
     @Autowired
     private ChipAccountingService accounting;
+    @Autowired
+    private com.truholdem.service.SettlementRecordService settlementRecords;
 
     private final List<UUID> tables = new ArrayList<>();
 
@@ -140,9 +143,14 @@ class RunItTwiceIntegrationTest {
         }
     }
 
-    /** What the table clock does: close a choice that is due, and deal the runout to the end. */
+    /**
+     * What the table clock does: close a choice that is due, and deal the runout to the end.
+     * Bounded by time rather than by a number of ticks, as a busy machine loses more of the
+     * ticks' races; a hand that is really stuck still fails the test.
+     */
     private void clockRunsTheHand(UUID id) throws Exception {
-        for (int tick = 0; tick < 40 && !reload(id).isFinished(); tick++) {
+        long giveUpAt = System.currentTimeMillis() + 15_000;
+        while (!reload(id).isFinished() && System.currentTimeMillis() < giveUpAt) {
             Thread.sleep(2);
             raceAll(List.of(
                     () -> pokerGameService.closeRunItDecision(id),
@@ -184,6 +192,68 @@ class RunItTwiceIntegrationTest {
             assertThat(r.getTotalPaid()).isEqualTo(2000);
             assertThat(r.getPayouts()).extracting(HandSettlement.PayoutRecord::getRunNumber).contains(1, 2);
             assertThat(r.balances()).isTrue();
+            assertThat(r.getRunItOutcome()).isEqualTo(RunItOutcome.ALL_TWICE);
+        });
+        assertThat(accounting.alertsRaised()).isEqualTo(alerts);
+
+        // Read back as an administrator finds it: listed under its table's name, and in full.
+        assertThat(settlementRecords.list(id, null, 10)).singleElement().satisfies(line -> {
+            assertThat(line.tableName()).isEqualTo("Run it");
+            assertThat(line.runCount()).isEqualTo(2);
+            assertThat(line.runItOutcome()).isEqualTo("ALL_TWICE");
+            assertThat(settlementRecords.detail(line.id())).hasValueSatisfying(full -> {
+                assertThat(full.runs()).hasSize(2);
+                assertThat(full.seats()).allSatisfy(seat -> {
+                    assertThat(seat.holeCards()).isNotBlank();
+                    assertThat(seat.runItChoice()).isEqualTo("TWICE");
+                });
+            });
+        });
+    }
+
+    @Test
+    @DisplayName("once and twice at the same moment: once closes the choice there and then, runs once, pays once")
+    void onceAgainstTwice() throws Exception {
+        Game table = askedTable();
+        UUID id = table.getId();
+        long alerts = accounting.alertsRaised();
+        List<Player> seats = table.getPlayers();
+
+        List<Object> results = raceAll(List.of(
+                () -> pokerGameService.decideRunIt(id, seats.get(0).getId(), false),
+                () -> pokerGameService.decideRunIt(id, seats.get(1).getId(), true)));
+        for (int i = 0; i < 2; i++) {
+            boolean twice = i == 1;
+            Object result = results.get(i);
+            // An answer that lost a race for its row is sent again, as the client does.
+            if (result instanceof ObjectOptimisticLockingFailureException) {
+                try {
+                    result = pokerGameService.decideRunIt(id, seats.get(i).getId(), twice);
+                } catch (IllegalStateException closed) {
+                    result = closed;
+                }
+            }
+            // Once always counts; twice may find the choice already closed by it.
+            if (twice) {
+                assertThat(result).isInstanceOfAny(Game.class, IllegalStateException.class);
+            } else {
+                assertThat(result).isInstanceOf(Game.class);
+            }
+        }
+        // Closed by the answers alone: nothing waited for the other player or the clock.
+        assertThat(reload(id).isRunItDecisionOpen()).isFalse();
+        clockRunsTheHand(id);
+
+        Game after = reload(id);
+        assertThat(after.isFinished()).isTrue();
+        assertThat(after.getRunCount()).isEqualTo(1);
+        assertThat(after.getSecondBoard()).isEmpty();
+        assertThat(after.getCommunityCards()).hasSize(5);
+        assertThat(chips(after)).isEqualTo(2000);
+        assertThat(recordsOf(id)).singleElement().satisfies(r -> {
+            assertThat(r.getRuns()).hasSize(1);
+            assertThat(r.getTotalPaid()).isEqualTo(2000);
+            assertThat(r.balances()).isTrue();
         });
         assertThat(accounting.alertsRaised()).isEqualTo(alerts);
     }
@@ -212,9 +282,15 @@ class RunItTwiceIntegrationTest {
         assertThat(after.getRunCount()).isEqualTo(1);
         assertThat(after.getSecondBoard()).isEmpty();
         assertThat(after.getPlayers().stream().filter(p -> p.getId().equals(late.getId())).findFirst().orElseThrow()
-                .getRunItChoice()).isEqualTo(RunItChoice.ONCE);
+                .getRunItChoice()).isEqualTo(RunItChoice.NO_ANSWER);
         assertThat(chips(after)).isEqualTo(2000);
-        assertThat(recordsOf(id)).singleElement().satisfies(r -> assertThat(r.getRuns()).hasSize(1));
+        // Stored for good: each seat's part (one twice, one no answer), and why it closed.
+        assertThat(recordsOf(id)).singleElement().satisfies(r -> {
+            assertThat(r.getRuns()).hasSize(1);
+            assertThat(r.getRunItOutcome()).isEqualTo(RunItOutcome.TIME_UP);
+            assertThat(r.getSeats()).extracting(HandSettlement.Seat::getRunItChoice)
+                    .containsExactlyInAnyOrder(RunItChoice.TWICE, RunItChoice.NO_ANSWER);
+        });
     }
 
     @Test

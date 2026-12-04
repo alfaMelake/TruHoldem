@@ -20,6 +20,8 @@ import {
   ReplayAction 
 } from '../services/hand-history.service';
 import { describeHttpError } from '../shared/http-error';
+import { HandSettlement } from '../model/hand-settlement';
+import { SettlementViewComponent } from '../shared/settlement-view/settlement-view.component';
 import {
   cardRevealAnimation,
   cardDealAnimation,
@@ -47,8 +49,8 @@ interface PlayerAtStep {
 @Component({
   selector: 'app-hand-replay',
   standalone: true,
-  imports: [CommonModule, 
-    FormsModule, IconComponent],
+  imports: [CommonModule,
+    FormsModule, IconComponent, SettlementViewComponent],
   templateUrl: './hand-replay.component.html',
   styleUrls: ['./hand-replay.component.scss'],
   animations: [
@@ -138,6 +140,32 @@ export class HandReplayComponent implements OnInit, OnDestroy {
   });
 
   
+  /** The board was run twice. */
+  readonly runsTwice = computed(() => (this._replayData()?.runoutCount ?? 1) === 2);
+
+  /** How many cards of the board both runs shared: the second run's own come after them. */
+  readonly sharedCards = computed(() => {
+    const data = this._replayData();
+    const first = data?.board ?? [];
+    const second = data?.secondBoard ?? [];
+    let shared = 0;
+    while (shared < second.length && shared < first.length && first[shared] === second[shared]) shared++;
+    return shared;
+  });
+
+  /** Who won what, run by run: each winner's share of each pot and the hand that took it. */
+  readonly resultsByRun = computed(() => {
+    const results = this._replayData()?.results ?? [];
+    const runs = [...new Set(results.map(r => r.run))].sort((a, b) => a - b);
+    return runs.map(run => ({ run, results: results.filter(r => r.run === run) }));
+  });
+
+  /** The hand's settlement record, once loaded. */
+  readonly settlement = signal<HandSettlement | null>(null);
+
+  /** Why there is no settlement to show, if there is none. */
+  readonly settlementNote = signal<string | null>(null);
+
   /** Who took the pot, and how much of it each; just the one name for a hand from before that was kept. */
   readonly winners = computed(() => {
     const data = this._replayData();
@@ -210,6 +238,7 @@ export class HandReplayComponent implements OnInit, OnDestroy {
         this._replayData.set(data);
         this.updateReplayState();
         this._isLoading.set(false);
+        this.loadSettlement();
       },
       error: (err) => {
         this._error.set(err?.status === 404
@@ -217,6 +246,18 @@ export class HandReplayComponent implements OnInit, OnDestroy {
           : `The hand could not be loaded. ${describeHttpError(err)}`);
         this._isLoading.set(false);
       }
+    });
+  }
+
+  /** The hand's settlement record; a hand from before they were kept has none. */
+  private loadSettlement(): void {
+    this.settlement.set(null);
+    this.settlementNote.set(null);
+    this.historyService.getSettlement(this.handId).pipe(takeUntil(this.destroy$)).subscribe({
+      next: settlement => this.settlement.set(settlement),
+      error: err => this.settlementNote.set(err?.status === 404
+        ? 'This hand was played before each pot was kept in detail.'
+        : `How the hand was settled could not be loaded. ${describeHttpError(err)}`),
     });
   }
 

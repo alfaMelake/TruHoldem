@@ -56,11 +56,12 @@ export class Player {
 	missedSmallBlind?: boolean;
 	missedBigBlind?: boolean;
 	/**
-	 * Running it once or twice: ONCE or TWICE; while the choice is open, PENDING for a seat
-	 * that has not answered and DECIDED for someone else's that has (the choice is blind).
+	 * Running it once or twice: ONCE or TWICE as answered, NO_ANSWER when the question closed
+	 * without one, LEFT when the seat left while asked; while the choice is open, PENDING for a
+	 * seat that has not answered and DECIDED for someone else's that has (the choice is blind).
 	 * Absent when the seat was not asked.
 	 */
-	runItChoice?: 'ONCE' | 'TWICE' | 'PENDING' | 'DECIDED' | null;
+	runItChoice?: 'ONCE' | 'TWICE' | 'NO_ANSWER' | 'LEFT' | 'PENDING' | 'DECIDED' | null;
 	chips: number;
 	betAmount: number;
 	totalBetInRound: number;

@@ -210,12 +210,13 @@ public class Player implements Persistable<UUID> {
     private int refundedInHand;
 
     /**
-     * This seat's answer to running the board once or twice, while the players all in are
-     * asked: null until it answers (or is answered for, by its time running out). Once set it
-     * never changes for the hand. Cleared with the hand.
+     * This seat's part in running the board once or twice: null until it answers, ONCE or
+     * TWICE once it has, LEFT if it left while asked, and NO_ANSWER if the question closed
+     * without its answer. Once set it never changes for the hand. Cleared with the hand; the
+     * settlement record keeps it for good.
      */
     @Enumerated(EnumType.STRING)
-    @Column(name = "run_it_choice", length = 8)
+    @Column(name = "run_it_choice", length = 16)
     private RunItChoice runItChoice;
 
     /** The owning account's picture, copied on when the seat is taken. */

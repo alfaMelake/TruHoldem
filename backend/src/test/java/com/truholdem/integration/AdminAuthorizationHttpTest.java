@@ -80,4 +80,19 @@ class AdminAuthorizationHttpTest {
         // The player's own API is open to them.
         assertThat(get("/v1/tournaments", player).statusCode()).isEqualTo(200);
     }
+
+    @Test
+    @DisplayName("settlement records, every seat's cards in them, are for administrators only")
+    void settlementRecords() throws Exception {
+        String player = token("pat", false);
+        String admin = token("boss", true);
+
+        assertThat(get("/v1/admin/settlements", player).statusCode()).isEqualTo(403);
+        assertThat(get("/v1/admin/settlements/" + java.util.UUID.randomUUID(), player).statusCode()).isEqualTo(403);
+        assertThat(get("/v1/admin/settlements", null).statusCode()).isEqualTo(401);
+        assertThat(get("/v1/admin/settlements", admin).statusCode()).isEqualTo(200);
+        assertThat(get("/v1/admin/settlements/" + java.util.UUID.randomUUID(), admin).statusCode()).isEqualTo(404);
+        // A player's own view of a hand is theirs only: one they were not in is not found.
+        assertThat(get("/v1/history/" + java.util.UUID.randomUUID() + "/settlement", player).statusCode()).isEqualTo(404);
+    }
 }

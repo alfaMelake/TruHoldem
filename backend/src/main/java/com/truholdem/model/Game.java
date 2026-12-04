@@ -792,6 +792,18 @@ public class Game {
         return runItDeadline != null;
     }
 
+    /**
+     * The choice to run the board once or twice is made, with no need to wait for the time to
+     * be up: somebody has said once, or left -- the board runs twice only if all say twice, so
+     * nothing anybody else says can change that -- or every player still in has answered.
+     */
+    @JsonIgnore
+    public boolean isRunItDecided() {
+        List<Player> asked = getPlayersStillInHand();
+        return asked.stream().anyMatch(p -> p.getRunItChoice() != null && p.getRunItChoice().rulesOutTwice())
+                || asked.stream().allMatch(p -> p.getRunItChoice() != null);
+    }
+
     public int getRunCount() {
         return runCount;
     }

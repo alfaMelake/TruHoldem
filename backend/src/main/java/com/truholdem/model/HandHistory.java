@@ -70,9 +70,8 @@ public class HandHistory {
 
     /**
      * How many boards the hand's pots were played on: one, or two when the players all in
-     * agreed to run it twice. The board kept here ({@code hand_history_board}) is run 1; the
-     * structured settlement record ({@code hand_settlements}) keeps each run's board and
-     * payouts by run number, and the settlement text names both boards.
+     * agreed to run it twice. Run 1's board is {@link #board}, run 2's {@link #secondBoard};
+     * {@link #results} says who won what on each.
      */
     @Column(name = "runout_count", nullable = false, columnDefinition = "integer not null default 1")
     private int runoutCount = 1;
@@ -89,12 +88,32 @@ public class HandHistory {
     private List<ActionRecord> actions = new ArrayList<>();
 
     
+    /** The board: run 1's when the board was run twice. */
     @ElementCollection
     @CollectionTable(name = "hand_history_board", joinColumns = @JoinColumn(name = "hand_history_id"))
     @OrderColumn(name = "card_order")
     private List<CardRecord> board = new ArrayList<>();
 
-    
+    /**
+     * Run 2's whole board, the cards both runs shared first, when the board was run twice;
+     * empty otherwise (and for hands from before it was kept).
+     */
+    @ElementCollection
+    @CollectionTable(name = "hand_history_second_board", joinColumns = @JoinColumn(name = "hand_history_id"))
+    @OrderColumn(name = "card_order")
+    private List<CardRecord> secondBoard = new ArrayList<>();
+
+    /**
+     * Who won what: every share of every pot, by run and pot, with the hand that took it. A
+     * hand split between runs, pots or tied hands has a row for each winner of each. Empty for
+     * hands from before it was kept.
+     */
+    @ElementCollection
+    @CollectionTable(name = "hand_history_results", joinColumns = @JoinColumn(name = "hand_history_id"))
+    @OrderColumn(name = "result_order")
+    private List<ResultRecord> results = new ArrayList<>();
+
+
     public HandHistory() {}
 
     public HandHistory(Game game) {
@@ -223,6 +242,23 @@ public class HandHistory {
         }
     }
 
+    /**
+     * How the hand's pots were won: run 2's board when the board was run twice (empty when it
+     * was not), and every share of every pot by run.
+     */
+    public void recordRunResults(List<Card> secondRun, List<ResultRecord> shares) {
+        this.secondBoard.clear();
+        for (Card card : secondRun) {
+            this.secondBoard.add(new CardRecord(card.getSuit().name(), card.getValue().name()));
+        }
+        this.results.clear();
+        this.results.addAll(shares);
+    }
+
+    /**
+     * The hand's overall result, as one line: the player who won the most and with what, and
+     * everything paid out. Every winner, by run and pot, is in {@link #results}.
+     */
     public void recordResult(String winner, String handDesc, int pot) {
         this.winnerName = winner;
         this.winningHandDescription = handDesc;
@@ -275,6 +311,12 @@ public class HandHistory {
 
     public List<CardRecord> getBoard() { return board; }
     public void setBoard(List<CardRecord> board) { this.board = board; }
+
+    public List<CardRecord> getSecondBoard() { return secondBoard; }
+    public void setSecondBoard(List<CardRecord> secondBoard) { this.secondBoard = secondBoard; }
+
+    public List<ResultRecord> getResults() { return results; }
+    public void setResults(List<ResultRecord> results) { this.results = results; }
 
     
 
@@ -374,6 +416,24 @@ public class HandHistory {
     public record CardRecord(String suit, String value) {
         public CardRecord() {
             this(null, null);
+        }
+    }
+
+    /**
+     * One winner's share of one pot on one run: run 1 or 2, pot 0 the main pot, and the hand
+     * that took it (null for a pot nobody else could win, which no card decided).
+     */
+    @Embeddable
+    public record ResultRecord(
+        int runNumber,
+        int potIndex,
+        UUID playerId,
+        String playerName,
+        int amount,
+        String handDescription
+    ) {
+        public ResultRecord() {
+            this(1, 0, null, null, 0, null);
         }
     }
 }

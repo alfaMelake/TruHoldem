@@ -29,12 +29,13 @@ import jakarta.persistence.UniqueConstraint;
  * the same hand impossible even if two got as far as the database. Alongside it:
  * <ul>
  *   <li><b>seats</b> -- every seat dealt in: what it put in (bets and dead money), what came
- *       back to it, what it won, its cards, and whether they were shown;</li>
+ *       back to it, what it won, its cards, whether they were shown, and its answer to running
+ *       the board twice;</li>
  *   <li><b>refunds</b> -- every chip given back, and why (uncalled, unwinnable);</li>
  *   <li><b>pots</b> -- the main pot and each side pot: amount, rake, and who could win it;</li>
  *   <li><b>payouts</b> -- every share of every pot, by run, with the hand that took it;</li>
- *   <li><b>runs</b> -- the board of each run. One today; the run numbers are there for hands
- *       played on more than one board.</li>
+ *   <li><b>runs</b> -- the board of each run: one, or two when the board was run twice (and
+ *       then {@code runItOutcome} says why the question closed).</li>
  * </ul>
  *
  * <p>The readable account of the same hand stays in the hand history; this is the record an
@@ -88,9 +89,17 @@ public class HandSettlement {
     @Column(name = "button_seat", nullable = false)
     private int buttonSeat;
 
-    /** How many boards the pots were played on: 1 for every hand today. */
+    /** How many boards the pots were played on: 1, or 2 when the players all in ran it twice. */
     @Column(name = "run_count", nullable = false)
     private int runCount;
+
+    /**
+     * Why the question "run it once, or twice?" closed as it did; null when nobody was asked.
+     * Each seat's own part in it is on the seat.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "run_it_outcome", length = 16)
+    private RunItOutcome runItOutcome;
 
     /** Everything the seats put in, bets and dead money, including what later came back. */
     @Column(name = "total_in_pot", nullable = false)
@@ -208,6 +217,13 @@ public class HandSettlement {
         /** Whether the table saw these cards as the hand ended. */
         @Column(name = "shown", nullable = false)
         private boolean shown;
+        /**
+         * The seat's part in "run it once, or twice?": its answer, LEFT or NO_ANSWER; null
+         * when it was not asked.
+         */
+        @Enumerated(EnumType.STRING)
+        @Column(name = "run_it_choice", length = 16)
+        private RunItChoice runItChoice;
 
         protected Seat() {
         }
@@ -225,6 +241,7 @@ public class HandSettlement {
             this.allIn = player.isAllIn();
             this.holeCards = cards(player.getHand());
             this.shown = shown;
+            this.runItChoice = player.getRunItChoice();
         }
 
         public UUID getPlayerId() { return playerId; }
@@ -239,6 +256,7 @@ public class HandSettlement {
         public boolean isAllIn() { return allIn; }
         public String getHoleCards() { return holeCards; }
         public boolean isShown() { return shown; }
+        public RunItChoice getRunItChoice() { return runItChoice; }
 
         /** What the hand did to this seat's stack: won and given back, less everything it put in. */
         public int getNet() {
@@ -375,6 +393,7 @@ public class HandSettlement {
     public int getAnte() { return ante; }
     public int getButtonSeat() { return buttonSeat; }
     public int getRunCount() { return runCount; }
+    public RunItOutcome getRunItOutcome() { return runItOutcome; }
     public int getTotalInPot() { return totalInPot; }
     public int getTotalRefunded() { return totalRefunded; }
     public int getTotalRake() { return totalRake; }
@@ -387,6 +406,7 @@ public class HandSettlement {
     public List<Run> getRuns() { return runs; }
 
     public void setRunCount(int runCount) { this.runCount = runCount; }
+    public void setRunItOutcome(RunItOutcome runItOutcome) { this.runItOutcome = runItOutcome; }
     public void setTotalInPot(int totalInPot) { this.totalInPot = totalInPot; }
     public void setTotalRefunded(int totalRefunded) { this.totalRefunded = totalRefunded; }
     public void setTotalRake(int totalRake) { this.totalRake = totalRake; }

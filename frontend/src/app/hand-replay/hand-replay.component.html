@@ -23,9 +23,10 @@
           {{ formatPhase(replayState.phase) }}
         </div>
         
-        <div class="community-cards" 
+        <span class="run-label" *ngIf="replayState.secondBoard.length" data-cy="replay-run-1-label">Run 1</span>
+        <div class="community-cards"
              [@cardDeal]="revealedCardsCount()"
-             data-cy="replay-community-cards" 
+             data-cy="replay-community-cards"
              role="list">
           <span 
             *ngFor="let card of replayState.board; let j = index" 
@@ -40,13 +41,30 @@
           </span>
           
           
-          <span 
-            *ngFor="let _ of [].constructor(5 - replayState.board.length)" 
+          <span
+            *ngFor="let _ of [].constructor(5 - replayState.board.length)"
             class="card large empty"
             data-cy="card-placeholder">
             ?
           </span>
         </div>
+
+        <!-- Run twice: the second run's board, under the first's. The cards both runs shared
+             are drawn faded; the second run's own after them. -->
+        <ng-container *ngIf="replayState.secondBoard.length">
+          <span class="run-label" data-cy="replay-run-2-label">Run 2</span>
+          <div class="community-cards second-run" data-cy="replay-second-board" role="list" aria-label="Second run">
+            <span
+              *ngFor="let card of replayState.secondBoard; let j = index"
+              class="card large"
+              [class.red]="formatCard(card).isRed"
+              [class.shared]="j < sharedCards()"
+              data-cy="replay-second-board-card"
+              role="listitem">
+              {{ formatCard(card).symbol }}
+            </span>
+          </div>
+        </ng-container>
 
         
         <div class="pot-display" 
@@ -150,9 +168,22 @@
         <div class="winner-text" data-cy="winner-text" *ngFor="let winner of winners()">
           {{ winner.name }} wins ${{ winner.amount }}
         </div>
-        <div class="winning-hand" data-cy="winning-hand-display">
-          {{ replay.winningHand }}
+        <!-- Who won what: by run when the board was run twice, and by pot when there were side
+             pots, each with the hand that took it. A hand from before that was kept has only
+             its one winning hand. -->
+        <div class="run-results" *ngIf="resultsByRun().length; else oneHand" data-cy="replay-run-results">
+          <div class="run-result" *ngFor="let run of resultsByRun()" data-cy="replay-run-result">
+            <span class="run-name" *ngIf="runsTwice()">Run {{ run.run }}</span>
+            <span class="result" *ngFor="let r of run.results">
+              {{ r.playerName }} ${{ r.amount }}<span class="pot-note" *ngIf="r.pot > 0"> (side pot {{ r.pot }})</span><span class="hand" *ngIf="r.hand"> · {{ r.hand }}</span>
+            </span>
+          </div>
         </div>
+        <ng-template #oneHand>
+          <div class="winning-hand" data-cy="winning-hand-display">
+            {{ replay.winningHand }}
+          </div>
+        </ng-template>
       </div>
     </div>
 
@@ -277,7 +308,7 @@
 
       
       <label class="toggle-option" data-cy="show-cards-toggle">
-        <input type="checkbox" 
+        <input type="checkbox"
                [checked]="showCards()"
                (change)="toggleCards()"
                data-cy="show-cards-checkbox">
@@ -285,6 +316,14 @@
       </label>
     </div>
   </div>
+
+  <!-- The hand's permanent settlement record: every pot, each run's share of it and who won
+       it, chips given back, and each seat's answer to running the board twice. -->
+  <section class="settlement-section" data-cy="replay-settlement">
+    <h4>How it was settled</h4>
+    <app-settlement-view *ngIf="settlement() as s" [settlement]="s" />
+    <p class="settlement-note" *ngIf="settlementNote() as note" data-cy="replay-settlement-note">{{ note }}</p>
+  </section>
 </div>
 
 

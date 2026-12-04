@@ -13,8 +13,26 @@ import {
   previewOverview,
 } from './admin-preview-data';
 import { isAdminPreview } from './admin-preview-mode';
+import { previewSettlement, previewSettlements } from './admin-preview-settlements';
 
 const BASE = '/api/v1/admin/tournaments';
+const SETTLEMENTS = '/api/v1/admin/settlements';
+
+/** The settlement records' two reads, from sample records. */
+function answerSettlements(url: URL, requestUrl: string) {
+  const rest = url.pathname.slice(SETTLEMENTS.length);
+  const reply = (status: number, payload: unknown) =>
+    of(new HttpResponse({ status, body: payload, url: requestUrl })).pipe(delay(150));
+  if (rest === '' || rest === '/') {
+    const hand = url.searchParams.get('handNumber');
+    return reply(200, previewSettlements(url.searchParams.get('gameId'), hand ? Number(hand) : null));
+  }
+  const record = previewSettlement(decodeURIComponent(rest.slice(1)));
+  if (record) return reply(200, record);
+  return of(null).pipe(delay(150), mergeMap(() => throwError(() => new HttpErrorResponse({
+    status: 404, error: { message: 'No such settlement record' }, url: requestUrl,
+  }))));
+}
 
 /**
  * Answers the administration API from sample data while the admin preview is on (see
@@ -25,6 +43,9 @@ const BASE = '/api/v1/admin/tournaments';
 export const adminPreviewInterceptor: HttpInterceptorFn = (req, next) => {
   if (!isAdminPreview()) return next(req);
   const url = new URL(req.url, window.location.origin);
+  if (url.pathname.startsWith(SETTLEMENTS) && req.method === 'GET') {
+    return answerSettlements(url, req.url);
+  }
   if (!url.pathname.startsWith(BASE)) return next(req);
 
   const rest = url.pathname.slice(BASE.length);

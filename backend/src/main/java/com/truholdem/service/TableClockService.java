@@ -186,11 +186,10 @@ public class TableClockService {
      * holds the seat on the clock to its deadline.
      */
     private void runOutOrEnforceTurnClock(Game table) {
-        // The players all in are choosing to run the board once or twice: closed when the
-        // last of them answers, or when their time is up.
+        // The players all in are choosing to run the board once or twice: closed when one of
+        // them says once or the last of them answers, or when their time is up.
         if (table.isRunItDecisionOpen()) {
-            boolean everyone = table.getPlayersStillInHand().stream().allMatch(p -> p.getRunItChoice() != null);
-            if (everyone || !Instant.now().isBefore(table.getRunItDeadline())) {
+            if (table.isRunItDecided() || !Instant.now().isBefore(table.getRunItDeadline())) {
                 pokerGameService.closeRunItDecision(table.getId());
             }
             return;

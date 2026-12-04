@@ -92,6 +92,15 @@ public class HandHistoryService {
         }
     }
 
+    /** See {@link HandHistory#recordRunResults}: run 2's board, and who won what on each run. */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public void recordRunResults(UUID gameId, List<Card> secondBoard, List<HandHistory.ResultRecord> results) {
+        HandHistory history = activeHandHistories.get(gameId);
+        if (history != null) {
+            history.recordRunResults(secondBoard, results);
+        }
+    }
+
     /** Keeps the account of how the hand being recorded was settled. */
     @Transactional(propagation = Propagation.SUPPORTS)
     public void recordSettlement(UUID gameId, String settlement) {
@@ -301,6 +310,14 @@ public class HandHistoryService {
     }
 
     
+    /**
+     * A hand to play over again.
+     *
+     * @param board       the board; run 1's when it was run twice
+     * @param runoutCount how many boards it was run on: 1, or 2
+     * @param secondBoard run 2's whole board, shared cards first; empty when run once
+     * @param results     who won what: each winner's share of each pot on each run
+     */
     public record ReplayData(
         UUID id,
         int handNumber,
@@ -312,10 +329,21 @@ public class HandHistoryService {
         List<String> board,
         String winnerName,
         String winningHand,
-        int finalPot
+        int finalPot,
+        int runoutCount,
+        List<String> secondBoard,
+        List<ReplayResult> results
     ) {
         public ReplayData(HandHistory history) {
             this(history, seat -> true);
+        }
+
+        /** A hand run once, with no per-run results. */
+        public ReplayData(UUID id, int handNumber, int smallBlind, int bigBlind, int dealerPosition,
+                          List<PlayerSnapshot> players, List<ReplayAction> actions, List<String> board,
+                          String winnerName, String winningHand, int finalPot) {
+            this(id, handNumber, smallBlind, bigBlind, dealerPosition, players, actions, board, winnerName,
+                    winningHand, finalPot, 1, List.of(), List.of());
         }
 
         /** @param visible the seats whose cards may be shown; the others' are null */
@@ -344,9 +372,25 @@ public class HandHistoryService {
                     .toList(),
                 history.getWinnerName(),
                 history.getWinningHandDescription(),
-                history.getFinalPot()
+                history.getFinalPot(),
+                history.getRunoutCount(),
+                history.getSecondBoard().stream()
+                    .map(c -> c.value() + " of " + c.suit())
+                    .toList(),
+                history.getResults().stream()
+                    .map(r -> new ReplayResult(r.runNumber(), r.potIndex(), r.playerName(), r.amount(), r.handDescription()))
+                    .toList()
             );
         }
+    }
+
+    /**
+     * One winner's share of one pot on one run.
+     *
+     * @param pot  0 for the main pot, then each side pot
+     * @param hand the hand that took it; null for a pot nobody else could win
+     */
+    public record ReplayResult(int run, int pot, String playerName, int amount, String hand) {
     }
 
     private static String cardName(String value, String suit) {

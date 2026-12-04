@@ -14,8 +14,13 @@ public record HandViewer(UUID userId, String username) {
 
     /** Whether a seat in the hand was theirs. */
     public boolean played(HandHistoryPlayer seat) {
-        return seat.getUserId() != null
-                ? seat.getUserId().equals(userId)
-                : username != null && username.equals(seat.getPlayerName());
+        return played(seat.getUserId(), seat.getPlayerName());
+    }
+
+    /** Whether the seat played by this account (or, for a seat from before it was kept, this name) was theirs. */
+    public boolean played(UUID seatUserId, String seatName) {
+        return seatUserId != null
+                ? seatUserId.equals(userId)
+                : username != null && username.equals(seatName);
     }
 }

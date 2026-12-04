@@ -33,6 +33,13 @@ public interface GameRepository extends JpaRepository<Game, UUID> {
     boolean isHandFinishedInStore(@Param("id") UUID id, @Param("hand") int handNumber);
 
     /**
+     * These tables' names without loading the tables, for listing their hands: each row is the
+     * table's id, then its name.
+     */
+    @Query("select g.id, g.name from Game g where g.id in :ids")
+    List<Object[]> findNamesByIdIn(@Param("ids") Collection<UUID> ids);
+
+    /**
      * The lobby: the room's own cash tables, lowest stakes first. Tournament tables are
      * seated by their tournament, and never listed here.
      */

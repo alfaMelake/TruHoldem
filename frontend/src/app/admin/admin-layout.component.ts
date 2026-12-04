@@ -22,6 +22,7 @@ interface AdminSection {
  */
 export const SECTIONS: AdminSection[] = [
   { path: 'tournaments', label: 'Tournaments', icon: 'tournament' },
+  { path: 'hands', label: 'Hands', icon: 'cards' },
   { path: 'audit', label: 'Audit log', icon: 'history' },
 ];
 

@@ -187,6 +187,41 @@
   margin-bottom: 1rem;
 }
 
+// Run twice: each board labelled, the second under the first; the cards both runs shared are
+// faded on the second, which is told by its own cards after them.
+.run-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.community-cards.second-run .card.shared {
+  opacity: 0.4;
+}
+
+.settlement-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+
+  h4 {
+    margin: 0;
+    font-size: 1rem;
+    color: #ffd700;
+  }
+}
+
+.settlement-note {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.9rem;
+}
+
 .pot-display {
   font-size: 1.2rem;
   font-weight: 600;
@@ -250,6 +285,31 @@
   .winning-hand {
     font-size: 1rem;
     color: rgba(255, 255, 255, 0.8);
+  }
+
+  .run-results {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.95rem;
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .run-result {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.25rem 1rem;
+  }
+
+  .run-name {
+    color: #ffd700;
+    font-weight: 600;
+  }
+
+  .pot-note,
+  .hand {
+    color: rgba(255, 255, 255, 0.65);
   }
 }
 

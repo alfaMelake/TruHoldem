@@ -146,21 +146,21 @@
 						[class.is-revealed]="!isHero(player) && isFaceUp(player)">
 						<ng-container *ngIf="isHero(player); else opponentCards">
 							<span class="hero-card" *ngFor="let card of heroCards(); let j = index; trackBy: trackByHeroCard"
-								[class.is-shown]="isCardShown(j)" data-cy="hero-card-slot">
+								[class.is-shown]="isCardShownByChoice(j)" data-cy="hero-card-slot">
 								<app-playing-card
 									[card]="card"
 									[faceUp]="!!card && !hideOwnCards()"
 									size="hero"
 									[dealDelay]="0.08 * j"
 									[backColor]="cardBackColor()"
-									[highlight]="revealingWinner() && winnerName() === player.name"
+									[highlight]="revealingWinner() && isWinner(player)"
 									data-cy="hero-card"></app-playing-card>
 								<button type="button" class="card-show" *ngIf="canToggleShown()"
 									[attr.aria-pressed]="isCardShown(j)"
 									[attr.aria-label]="cardShowLabel(j)"
 									[title]="isCardShown(j) ? 'Showing to the table: touch to hide' : 'Show this card to the table'"
 									(click)="toggleCardShown(j)" data-cy="hero-card-show"></button>
-								<app-icon class="card-eye" *ngIf="isCardShown(j)" name="eye" [size]="14" [strokeWidth]="2.2"
+								<app-icon class="card-eye" *ngIf="isCardShownByChoice(j)" name="eye" [size]="14" [strokeWidth]="2.2"
 									aria-hidden="true" data-cy="hero-card-eye" />
 							</span>
 						</ng-container>

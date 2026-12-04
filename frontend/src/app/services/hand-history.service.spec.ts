@@ -570,6 +570,37 @@ describe('HandHistoryService', () => {
       expect(service.formatAction({ playerName: 'Bob', action: 'RAISE', amount: 90, phase: 'FLOP', total: 150 }))
         .toBe('Bob raises to $150');
     });
+
+    it('should bring out the second run\'s board only at the end of a hand run twice', () => {
+      const secondBoard = ['TEN of HEARTS', 'JACK of CLUBS', 'TWO of DIAMONDS', 'KING of SPADES', 'ACE of DIAMONDS'];
+      const twice = states({ ...allIn, runoutCount: 2, secondBoard });
+
+      expect(twice.slice(0, -1).every(s => s.secondBoard.length === 0)).toBe(true);
+      expect(twice[twice.length - 1].secondBoard).toEqual(secondBoard);
+      expect(twice[twice.length - 1].board).toEqual(allIn.board);
+    });
+
+    it('should show no second board for a hand run once, even one that kept a stray one', () => {
+      const once = states({ ...allIn, runoutCount: 1, secondBoard: ['KING of SPADES'] });
+      expect(once[once.length - 1].secondBoard).toEqual([]);
+      // A hand from before the runs were kept says nothing of them.
+      const older = states(allIn);
+      expect(older[older.length - 1].secondBoard).toEqual([]);
+    });
+  });
+
+  describe('How a hand was settled', () => {
+    it('should be asked for by the hand in the player\'s history', () => {
+      service.getSettlement('history-123').subscribe(record => expect(record.runCount).toBe(2));
+      httpMock.expectOne(`${apiUrl}/history-123/settlement`).flush({ runCount: 2 });
+    });
+
+    it('should pass on that a hand has no record, so the page can say so', () => {
+      const failed = jest.fn();
+      service.getSettlement('old').subscribe({ error: failed });
+      httpMock.expectOne(`${apiUrl}/old/settlement`).flush(null, { status: 404, statusText: 'Not Found' });
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({ status: 404 }));
+    });
   });
 
   describe('The player\'s own hands', () => {

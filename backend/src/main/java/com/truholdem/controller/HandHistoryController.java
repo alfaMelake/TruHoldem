@@ -3,11 +3,13 @@ package com.truholdem.controller;
 import com.truholdem.config.api.ApiV1Config;
 import com.truholdem.dto.ErrorResponse;
 import com.truholdem.dto.HandHistoryDto;
+import com.truholdem.dto.HandSettlementDto;
 import com.truholdem.dto.HandSummaryDto;
 import com.truholdem.model.HandHistory;
 import com.truholdem.model.HandViewer;
 import com.truholdem.service.GameAuthorizationService;
 import com.truholdem.service.HandHistoryService;
+import com.truholdem.service.SettlementRecordService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -39,11 +41,14 @@ public class HandHistoryController {
 
     private final HandHistoryService handHistoryService;
     private final GameAuthorizationService authorizationService;
+    private final SettlementRecordService settlementRecords;
 
     public HandHistoryController(HandHistoryService handHistoryService,
-                                 GameAuthorizationService authorizationService) {
+                                 GameAuthorizationService authorizationService,
+                                 SettlementRecordService settlementRecords) {
         this.handHistoryService = handHistoryService;
         this.authorizationService = authorizationService;
+        this.settlementRecords = settlementRecords;
     }
 
     @GetMapping("/mine")
@@ -180,6 +185,35 @@ public class HandHistoryController {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(replayData);
+    }
+
+    @GetMapping("/{historyId}/settlement")
+    @Operation(
+        summary = "How a hand you were in was settled",
+        description = """
+            The hand's permanent settlement record: every seat (what it put in, got back and won,
+            and its answer to running the board twice), every chip given back and why, every pot
+            with who could win it and each share paid from it run by run, and each run's board.
+            Your own cards and those the table was shown; nobody else's.
+            """
+    )
+    @ApiResponses({
+        @ApiResponse(
+            responseCode = "200",
+            description = "Settlement retrieved",
+            content = @Content(schema = @Schema(implementation = HandSettlementDto.class))
+        ),
+        @ApiResponse(
+            responseCode = "404",
+            description = "Not a hand you were in, or one played before settlements were recorded",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))
+        )
+    })
+    public ResponseEntity<HandSettlementDto> getSettlement(
+            @Parameter(description = "UUID of the hand history") @PathVariable UUID historyId) {
+        return settlementRecords.forHistory(historyId, viewer())
+            .map(ResponseEntity::ok)
+            .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/game/{gameId}/count")

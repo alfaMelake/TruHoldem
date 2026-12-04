@@ -326,6 +326,87 @@ class HandHistoryServiceTest {
         }
     }
 
+    @Nested
+    @DisplayName("A hand run twice")
+    class RunTwice {
+
+        /** Alice wins run 1, Bob run 2, 1,000 each, recorded as the settlement records it. */
+        private HandHistory playedTwice() {
+            handHistoryService.startRecording(testGame);
+            handHistoryService.recordRunCount(testGame.getId(), 2);
+            handHistoryService.recordCommunityCards(testGame.getId(), List.of(
+                    new Card(Suit.CLUBS, Value.TWO), new Card(Suit.DIAMONDS, Value.SEVEN), new Card(Suit.HEARTS, Value.NINE),
+                    new Card(Suit.SPADES, Value.FOUR), new Card(Suit.CLUBS, Value.JACK)));
+            handHistoryService.recordRunResults(testGame.getId(), List.of(
+                    new Card(Suit.DIAMONDS, Value.KING), new Card(Suit.CLUBS, Value.THREE), new Card(Suit.HEARTS, Value.EIGHT),
+                    new Card(Suit.DIAMONDS, Value.FIVE), new Card(Suit.CLUBS, Value.TEN)), List.of(
+                    new HandHistory.ResultRecord(1, 0, player1.getId(), "Alice", 1000, "One Pair, Aces"),
+                    new HandHistory.ResultRecord(2, 0, player2.getId(), "Bob", 1000, "Three of a Kind, Kings")));
+            handHistoryService.recordPlayerResult(testGame.getId(), player1, 1000, 1000, true);
+            handHistoryService.recordPlayerResult(testGame.getId(), player2, 1000, 1000, true);
+            when(handHistoryRepository.save(any(HandHistory.class))).thenAnswer(inv -> inv.getArgument(0));
+            handHistoryService.finishRecording(testGame.getId(), "Alice", "Run 1: One Pair, Aces", 2000);
+            verify(handHistoryRepository).save(handHistoryCaptor.capture());
+            HandHistory saved = handHistoryCaptor.getValue();
+            saved.setId(UUID.randomUUID());
+            return saved;
+        }
+
+        @Test
+        @DisplayName("keeps both boards, run 1's as the board and run 2's apart, and who won what on each")
+        void keepsBothBoards() {
+            HandHistory saved = playedTwice();
+
+            assertThat(saved.getRunoutCount()).isEqualTo(2);
+            assertThat(saved.getBoard()).extracting(HandHistory.CardRecord::value)
+                    .containsExactly("TWO", "SEVEN", "NINE", "FOUR", "JACK");
+            assertThat(saved.getSecondBoard()).extracting(HandHistory.CardRecord::value)
+                    .containsExactly("KING", "THREE", "EIGHT", "FIVE", "TEN");
+            assertThat(saved.getResults()).extracting(HandHistory.ResultRecord::runNumber, HandHistory.ResultRecord::playerName,
+                            HandHistory.ResultRecord::amount)
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple(1, "Alice", 1000),
+                            org.assertj.core.groups.Tuple.tuple(2, "Bob", 1000));
+        }
+
+        @Test
+        @DisplayName("shows both boards and each run's winners, and names every winner of the hand, not one")
+        void showsEveryWinner() {
+            HandHistory saved = playedTwice();
+            com.truholdem.model.HandViewer alice = new com.truholdem.model.HandViewer(null, "Alice");
+
+            com.truholdem.dto.HandHistoryDto hand = com.truholdem.dto.HandHistoryDto.of(saved, alice);
+            assertThat(hand.runoutCount()).isEqualTo(2);
+            assertThat(hand.secondBoard()).hasSize(5);
+            assertThat(hand.results()).hasSize(2);
+
+            com.truholdem.dto.HandSummaryDto line = com.truholdem.dto.HandSummaryDto.of(saved, alice);
+            assertThat(line.runoutCount()).isEqualTo(2);
+            assertThat(line.winners()).containsExactlyInAnyOrder(
+                    new com.truholdem.dto.HandSummaryDto.Winner("Alice", 1000),
+                    new com.truholdem.dto.HandSummaryDto.Winner("Bob", 1000));
+
+            HandHistoryService.ReplayData replay = new HandHistoryService.ReplayData(saved);
+            assertThat(replay.runoutCount()).isEqualTo(2);
+            assertThat(replay.board()).first().isEqualTo("TWO of CLUBS");
+            assertThat(replay.secondBoard()).containsExactly("KING of DIAMONDS", "THREE of CLUBS", "EIGHT of HEARTS",
+                    "FIVE of DIAMONDS", "TEN of CLUBS");
+            assertThat(replay.results()).containsExactly(
+                    new HandHistoryService.ReplayResult(1, 0, "Alice", 1000, "One Pair, Aces"),
+                    new HandHistoryService.ReplayResult(2, 0, "Bob", 1000, "Three of a Kind, Kings"));
+        }
+
+        @Test
+        @DisplayName("a hand from before winners were kept still names its one winner")
+        void olderHandNamesItsWinner() {
+            HandHistory old = createTestHistory(UUID.randomUUID());
+            old.setWinnerName("Alice");
+            old.setFinalPot(300);
+
+            assertThat(com.truholdem.dto.HandSummaryDto.winners(old))
+                    .containsExactly(new com.truholdem.dto.HandSummaryDto.Winner("Alice", 300));
+        }
+    }
+
     
     private HandHistory createTestHistory(UUID id) {
         HandHistory history = new HandHistory();

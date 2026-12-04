@@ -327,7 +327,13 @@ public record GameViewDto(
         List<Card> hand = player.getHand() == null ? List.of() : player.getHand();
         int cardCount = hand.size();
         int allCards = (1 << cardCount) - 1;
-        int shownCards = revealed ? allCards : player.getShownCards() & allCards;
+        // Which cards the table can see: all of a hand turned over, otherwise those the
+        // player chose to show. A player's own seat is told only what they chose -- they hold
+        // the whole hand anyway, and `revealed` says when the table sees all of it -- so their
+        // screen marks the cards they are showing, and not every card a showdown or an
+        // all-in runout turned over.
+        int chosen = player.getShownCards() & allCards;
+        int shownCards = revealed && !isOwnSeat ? allCards : chosen;
 
         // What leaves the server: the whole hand for its owner or a reveal, otherwise only
         // the cards the player chose to show, in order.

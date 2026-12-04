@@ -40,7 +40,11 @@ public final class PotDistribution {
     public record Board(int run, List<Card> cards) {
     }
 
-    /** One seat's share of one pot on one run, and the hand that took it (null when no cards were needed). */
+    /**
+     * One seat's share of one pot on one run, and the hand that took it (null when no cards were
+     * needed). Always at least one chip: a tied seat whose part of a share rounds to nothing --
+     * a 1-chip share between two, say -- has no payout, and so has won nothing.
+     */
     public record Payout(int run, int pot, UUID playerId, int amount, String handDescription) {
     }
 
@@ -176,6 +180,11 @@ public final class PotDistribution {
                 for (int w = 0; w < ordered.size(); w++) {
                     UUID seat = ordered.get(w);
                     int amount = each + (w < odd ? 1 : 0);
+                    // A tied seat a share too small to reach it is paid nothing: it has not won
+                    // anything, and is not recorded as a winner of this share.
+                    if (amount == 0) {
+                        continue;
+                    }
                     HandRanking ranking = ranked.get(seat);
                     payouts.add(new Payout(board.run(), i, seat, amount, ranking == null ? null : ranking.getDescription()));
                     paid += amount;

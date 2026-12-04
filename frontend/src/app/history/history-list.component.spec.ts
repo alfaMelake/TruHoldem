@@ -39,6 +39,19 @@ describe('HistoryListComponent', () => {
     expect(el.querySelector('[data-cy="history-list"] a')!.getAttribute('href')).toBe('/replay/h3');
   });
 
+  it('names every player who took chips, and marks a hand run twice', () => {
+    const el = page(of([
+      hand(2, {
+        won: true, net: 315, runoutCount: 2, finalPot: 1868,
+        winners: [{ playerName: 'Abebe', amount: 1092 }, { playerName: 'Chaltu', amount: 391 }, { playerName: 'Dawit', amount: 385 }],
+      }),
+      hand(1, { runoutCount: 1, winners: [{ playerName: 'rival', amount: 240 }] }),
+    ]));
+
+    expect(text(el, 'hand-type')).toEqual(['Abebe 1,092 · Chaltu 391 · Dawit 385', 'rival: Two Pair']);
+    expect(text(el, 'hand-run-twice')).toEqual(['Run twice']);
+  });
+
   it('says nothing of the result of a hand from before that was kept', () => {
     const el = page(of([hand(1, { net: null, won: true })]));
     expect(text(el, 'hand-result')).toEqual(['Won']);

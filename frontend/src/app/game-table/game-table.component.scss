@@ -322,7 +322,6 @@
 }
 
 .table-centre:has(.runout-note) .felt-caption,
-.table-centre:has(.run-it) .felt-caption,
 .felt-caption.is-quiet {
   visibility: hidden;
 }
@@ -346,12 +345,6 @@
   .runout-note {
     position: absolute;
     top: calc(100% + 4px);
-  }
-
-  // The same place, a little lower: under the second run's cards should the board run twice.
-  .run-it {
-    position: absolute;
-    top: calc(100% + 6px);
   }
 }
 
@@ -515,108 +508,26 @@
   translate: 0 22%;
 }
 
+// The first run's cards rise into the row the pot is said in over the board: while both runs
+// are out, it is said by the chips under the board alone, which hold all of it by then.
+// (An upright phone has the room to keep both: see there.)
+.table-centre:has(.board.runs-twice) .pot {
+  visibility: hidden;
+}
+
+// And the chips under the board, and what is said under them, go down by as much as the
+// second run's cards are laid under the first's (22% of a card's height: about 0.27 of a
+// seat's picture, which a board card is at most 0.86 of across).
+.table-centre:has(.board.runs-twice) :is(.pile-row, .runout-note) {
+  translate: 0 calc(var(--avatar-size) * 0.27);
+}
+
 .board .run-spacer {
   visibility: hidden;
 }
 
-// Run it once or twice: the question, put to every player all in at once, on a small
-// plate under the board with the time left to answer.
-.run-it {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 188px;
-  padding: 8px 10px 10px;
-  background: var(--plate);
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-md);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 35%);
-  animation: fade-in var(--duration-base) var(--ease-out);
-}
-
-.run-it-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.run-it-title {
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-}
-
-.run-it-time {
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-}
-
-.run-it-bar {
-  height: 3px;
-  overflow: hidden;
-  background: var(--fill-muted);
-  border-radius: var(--radius-pill);
-
-  span {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-    transform-origin: left center;
-    transition: transform 0.25s linear;
-  }
-}
-
-.run-it-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.run-it-btn {
-  flex: 1;
-  min-height: 34px;
-  padding: 0 var(--space-3);
-  background: var(--round-bg);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  color: var(--round-ink);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-
-  &:hover:not(:disabled) {
-    background: var(--round-bg-hover);
-  }
-
-  &.is-twice {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--accent-ink);
-
-    &:hover:not(:disabled) {
-      background: var(--accent-hover);
-    }
-  }
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--accent-hover);
-    outline-offset: 2px;
-  }
-}
-
-.run-it-note {
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .board app-playing-card,
-  .run-it-bar span {
+  .board app-playing-card {
     transition: none;
   }
 }
@@ -1375,10 +1286,13 @@
 
 // What a hand that is face up comes to so far, under its nameplate. A second line goes
 // upwards, over the stack: below is another seat, or your own buttons. Shown a moment after
-// it is known, so a card run out is seen before what it made.
+// it is known, so a card run out is seen before what it made. --label-bottom is how far its
+// foot is above the seat's, which the second run's box goes under.
 .hand-label {
+  --label-bottom: calc(var(--seat-w) * -0.195);
+
   position: absolute;
-  bottom: calc(var(--seat-w) * -0.195);
+  bottom: var(--label-bottom);
   left: 50%;
   z-index: 4;
   box-sizing: border-box;
@@ -1407,6 +1321,22 @@
     min-width: calc(var(--seat-w) * 1.18);
     white-space: nowrap;
   }
+
+  // Run twice: the second run's hand, right under the first run's, which stays where it was;
+  // a long one goes on downwards.
+  &.run-two {
+    top: calc(100% - var(--label-bottom) + 2px);
+    bottom: auto;
+  }
+}
+
+// Run twice, a seat along the top has both its boxes between it and the board, which the
+// first run's cards rise towards: each is made wide enough for one line, so neither hangs on
+// to them. (An upright phone has the room for two: see there.)
+.seat:not(.hero):has(.hand-label.run-two) .hand-label {
+  --top: clamp(0, (10 - var(--y)) * 1000, 1);
+
+  min-width: calc(var(--seat-w) * 2 * var(--top));
 }
 
 // The dealer button, beside the nameplate on whichever side faces the middle
@@ -1662,6 +1592,12 @@
 
 // Kept in the layout while empty, so the dock is the same height with or without it.
 .hand-strength.is-empty {
+  visibility: hidden;
+}
+
+// Run twice, your seat shows what you have on each board, the second run's in the room
+// this takes under your nameplate: it would only say the first run's again.
+.table-screen:has(.seat.hero .hand-label.run-two) .hand-strength {
   visibility: hidden;
 }
 
@@ -2721,8 +2657,9 @@ app-table-fx {
     --foot-seat: 0.966;
     --head: calc(var(--avatar-size) / 2 - 4px);
     // From the middle of a seat's picture to the foot of its nameplate, and what is kept
-    // between that and the buttons.
-    --drop: calc(var(--avatar-size) * 1.041 + 10px);
+    // between that and the buttons: room, run twice, for the second run's hand under the
+    // first's beside your nameplate.
+    --drop: calc(var(--avatar-size) * 1.041 + 20px);
     // Where the highest seat is well down the sides, it is the table itself that keeps clear
     // of the bar.
     --felt-h: min(
@@ -2758,6 +2695,26 @@ app-table-fx {
   .table-centre {
     top: 49%;
     width: 92%;
+  }
+
+  // Run twice, there is room over and under the board for both runs: as much as the first
+  // run's cards rise (32% of a card's height, which is 1.41 of its width, its font-size), so
+  // the pot over the board and the chips under it keep clear of them. The same on every card,
+  // the second run's too, so each stays in line with the first run's card in its place.
+  .board.runs-twice app-playing-card {
+    margin-block: 0.45em;
+  }
+
+  .table-centre:has(.board.runs-twice) .pot {
+    visibility: visible;
+  }
+
+  .table-centre:has(.board.runs-twice) :is(.pile-row, .runout-note) {
+    translate: none;
+  }
+
+  .seat:not(.hero):has(.hand-label.run-two) .hand-label {
+    min-width: 0;
   }
 
   // The upright table, felt-tall.webp (404 x 746), drawn whole.
@@ -3040,14 +2997,15 @@ app-table-fx {
   // What its hand is called goes under your cards, beside the nameplate; somebody else's goes
   // over their stack.
   .seat.hero .hand-label {
-    bottom: 0;
+    --label-bottom: 0px;
+
     left: calc(100% + 3px);
     min-width: 0;
     transform: none;
   }
 
   .seat-0:not(.hero) .hand-label {
-    bottom: calc(var(--seat-w) * -0.045);
+    --label-bottom: calc(var(--seat-w) * -0.045);
   }
 
   .act:not(.act-pre) {
@@ -3143,12 +3101,13 @@ app-table-fx {
   }
 
   // As on an upright phone: every picture on the middle of the rail, the highest just clear
-  // of the bar and the bottom seat's nameplate just clear of the foot of the screen.
+  // of the bar and the bottom seat's nameplate clear of the foot of the screen, with room
+  // under the hand beside it for the second run's, run twice.
   .felt {
     --top-seat: 0.041;
     --foot-seat: 0.941;
     --head: calc(var(--avatar-size) / 2 + 2px);
-    --drop: calc(var(--avatar-size) * 1.041 + 4px);
+    --drop: calc(var(--avatar-size) * 1.041 + 20px);
     --felt-h: min(
       (100cqh - var(--head) - var(--drop)) / (var(--foot-seat) - var(--top-seat)),
       (100cqh - var(--drop) - 2px) / var(--foot-seat));
@@ -3218,8 +3177,7 @@ app-table-fx {
   // The board is right under the seats along the top: their box goes over the stack instead.
   .hand-label {
     --top: clamp(0, (10 - var(--y)) * 1000, 1);
-
-    bottom: calc(var(--seat-w) * (0.15 * var(--top) - 0.195));
+    --label-bottom: calc(var(--seat-w) * (0.15 * var(--top) - 0.195));
   }
 
   .action-dock {

@@ -32,5 +32,6 @@
     <include file="db/changelog/25-tournament-system.xml"/>
     <include file="db/changelog/26-pot-settlement.xml"/>
     <include file="db/changelog/27-run-it-twice.xml"/>
+    <include file="db/changelog/28-run-it-records.xml"/>
 
 </databaseChangeLog>

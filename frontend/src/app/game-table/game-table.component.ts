@@ -1068,6 +1068,26 @@ export class GameTableComponent implements OnInit, OnDestroy {
     return (this.heroShown() & (1 << index)) !== 0;
   }
 
+  /**
+   * Your cards you chose to show, a bit per card: by touching the top of one, or with the
+   * Show button. Not those a showdown or an all-in runout turned over for everybody --
+   * your own seat is told only what you chose.
+   */
+  readonly heroChoseToShow = computed(() => {
+    const me = this.humanPlayer();
+    const count = me?.hand?.length ?? 0;
+    if (!me || count === 0) return 0;
+    return (this.pendingShown() ?? me.shownCards ?? 0) & ((1 << count) - 1);
+  });
+
+  /**
+   * Whether you chose to show your card at this position: it stands a little higher, with
+   * an eye over it.
+   */
+  isCardShownByChoice(index: number): boolean {
+    return (this.heroChoseToShow() & (1 << index)) !== 0;
+  }
+
   /** What touching the top of your card at this position does, for a screen reader. */
   cardShowLabel(index: number): string {
     return this.isCardShown(index)
@@ -1157,18 +1177,36 @@ export class GameTableComponent implements OnInit, OnDestroy {
   //
   // Cash tables: when every player left in a hand is all in (or all in but one who has
   // called) with cards still to come, each of them is asked at once whether to run the rest
-  // of the board once or twice. Nobody's cards are turned over until they have all answered
-  // or the time is up; no answer is once, and the board runs twice only if all say twice.
+  // of the board once or twice. The board runs twice only if all say twice, so the first
+  // to say once settles it there and then; otherwise nobody's cards are turned over until
+  // they have all answered or the time is up, and no answer is once.
+  //
+  // The question is put in the dock, where the betting buttons are -- nobody has anything
+  // left to bet -- with the time left to answer on the viewer's own nameplate.
 
   /** The players all in are choosing to run the board once or twice. */
   readonly runItDeciding = computed(() => !!this.game()?.runItDeciding && !this.isGameFinished());
 
-  /** The viewer is one of them and has yet to answer: Once and Twice are offered. */
+  /** The viewer is one of them and has yet to answer: Run Once and Run Twice are in the dock. */
   readonly runItAsked = computed(() =>
     this.runItDeciding() && this.humanPlayer()?.runItChoice === 'PENDING' && this.runItAnswer() === null);
 
-  /** What the viewer answered this hand, kept here so it shows at once and stays shown. */
-  readonly runItAnswer = signal<'ONCE' | 'TWICE' | null>(null);
+  /**
+   * What the viewer answered, and in which hand, kept here so it shows at once and stays
+   * shown until the choice closes.
+   */
+  private readonly runItAnswerGiven = signal<{ hand: number | undefined; choice: 'ONCE' | 'TWICE' } | null>(null);
+
+  /**
+   * What the viewer answered in the choice now open, if they have. Only ever this hand's:
+   * an answer that closed the last choice arrives after the table has moved on, so one kept
+   * from an earlier hand would stand in for the viewer's answer to the next.
+   */
+  readonly runItAnswer = computed<'ONCE' | 'TWICE' | null>(() => {
+    const given = this.runItAnswerGiven();
+    if (!given || !this.runItDeciding()) return null;
+    return given.hand === this.game()?.handNumber ? given.choice : null;
+  });
 
   /** How many of the players asked have answered, out of how many. */
   readonly runItAnswered = computed(() => {
@@ -1176,14 +1214,17 @@ export class GameTableComponent implements OnInit, OnDestroy {
     return { answered: asked.filter(p => p.runItChoice !== 'PENDING').length, asked: asked.length };
   });
 
-  /** What the table is told while the choice is open, under the question. */
+  /**
+   * What the dock says while the choice is open to anyone not being asked: what the viewer
+   * chose, or how many of those asked have answered.
+   */
   readonly runItStatus = computed(() => {
     const answer = this.runItAnswer() ?? this.viewerRunItChoice();
     const { answered, asked } = this.runItAnswered();
     if (answer) {
       return `You chose ${answer === 'TWICE' ? 'twice' : 'once'} · waiting for the others`;
     }
-    return `Players all in are choosing · ${answered} of ${asked} answered`;
+    return `Run once or twice? ${answered} of ${asked} answered`;
   });
 
   /** The viewer's own answer as the server has it, if it has one. */
@@ -1198,10 +1239,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
   /** Seconds left to choose, counted down here from the server's figure. */
   readonly runItSecondsLeft = signal<number | null>(null);
 
-  /** Whole seconds left, as the prompt shows them. */
-  readonly runItSecondsShown = computed(() => Math.ceil(this.runItSecondsLeft() ?? 0));
-
-  /** The share of the time to choose that is left, for the bar under the question. */
+  /**
+   * The share of the time to choose that is left, for the clock on the viewer's own
+   * nameplate: the turn clock's bar, emptying from the right.
+   */
   readonly runItTimeShare = computed(() => {
     const left = this.runItSecondsLeft();
     const total = this.game()?.runItSeconds || 10;
@@ -1223,7 +1264,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const remaining = deciding ? this.game()?.runItSecondsRemaining ?? null : null;
     untracked(() => {
       if (!deciding) {
-        this.runItAnswer.set(null);
+        this.runItAnswerGiven.set(null);
       }
       if (remaining !== null && remaining === this.runItAnchor && this.runItTimer) {
         return;
@@ -1260,13 +1301,14 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const tableId = this.currentTableId;
     const me = this.humanPlayer();
     if (!tableId || !me || !this.runItAsked() || this.runItSent()) return;
+    const hand = this.game()?.handNumber;
     this.runItSent.set(true);
     this.tableService.runIt(tableId, me.id, twice)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: view => {
           this.runItSent.set(false);
-          this.runItAnswer.set(twice ? 'TWICE' : 'ONCE');
+          this.runItAnswerGiven.set({ hand, choice: twice ? 'TWICE' : 'ONCE' });
           this.applyOwnView(view);
         },
         error: err => {
@@ -1640,7 +1682,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly canPreAct = computed(() => {
     const me = this.humanPlayer();
     if (!me || !this.handInProgress() || this.isGameFinished() || this.phase() === 'SHOWDOWN') return false;
-    if (me.folded || me.isAllIn || me.sittingOut || this.runningOut()) return false;
+    // Nothing is left to bet while the board is run, or while how many times is being chosen.
+    if (me.folded || me.isAllIn || me.sittingOut || this.runningOut() || this.runItDeciding()) return false;
     return !this.canPlayerAct();
   });
 
@@ -1879,8 +1922,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
       // As the seat itself is drawn: a folded or sat-out seat faded, your own less so.
       dim: sittingOut || (folded && !hero) ? 0.45 : folded ? 0.7 : 1,
       winner: this.isWinner(player),
+      // Your own cards light up whenever you won any of the pot -- a share of a split, one
+      // run of two -- as everybody else's do; not only when you won the most.
       highlight: hero
-        ? this.revealingWinner() && this.winnerName() === player.name
+        ? this.revealingWinner() && this.isWinner(player)
         : this.isWinningCard(player),
     };
   }
@@ -2862,7 +2907,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
 
     if (this.soundEnabled() && this.active()) {
       const human = this.humanPlayer();
-      if (human && this.winnerName() === human.name) {
+      // Any share of the pot is a win: half of a split, one run of two, a side pot.
+      if (human && this.isWinner(human)) {
         this.soundService.playWinSound();
       } else {
         this.soundService.playLoseSound();
@@ -3058,8 +3104,20 @@ export class GameTableComponent implements OnInit, OnDestroy {
    * <p>Only ever from cards this browser has been given. At a showdown the server turns over
    * the winners', so a hand that lost without being shown has no box, except its own
    * player's on their own screen.
+   *
+   * <p>Run twice, this is the first run's hand, and stays so while the second is dealt.
    */
-  readonly handLabels = computed<ReadonlyMap<string, string>>(() => {
+  readonly handLabels = computed<ReadonlyMap<string, string>>(() => this.labelHands(this.communityCards()));
+
+  /**
+   * Run twice: what each hand comes to on the second run's board, card by card once it has
+   * begun, for a second box under the first run's.
+   */
+  readonly secondRunHandLabels = computed<ReadonlyMap<string, string>>(() =>
+    this.secondRunStarted() ? this.labelHands(this.game()?.secondBoard ?? []) : new Map<string, string>());
+
+  /** What each face-up hand still in comes to with `board`, by player. */
+  private labelHands(board: Card[]): Map<string, string> {
     const labels = new Map<string, string>();
     const contenders = this.sortedPlayers().filter(p => !p.folded && !p.sittingOut);
     if (contenders.length < 2) return labels;
@@ -3067,9 +3125,6 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const faceUp = this.runningOut() || contenders.every(p => p.revealed);
     if (!faceUp && !this.isGameFinished()) return labels;
 
-    // Run twice: the hand on the board being dealt -- the first run's, then the second's
-    // once it begins.
-    const board = this.secondRunStarted() ? this.game()?.secondBoard ?? [] : this.communityCards();
     for (const player of contenders) {
       const hand = player.hand ?? [];
       const whole = hand.length >= Math.max(2, player.cardCount ?? 2);
@@ -3078,11 +3133,17 @@ export class GameTableComponent implements OnInit, OnDestroy {
       if (label) labels.set(player.id, label);
     }
     return labels;
-  });
+  }
 
   /** A list of the one label, so a hand that improves is drawn as a new box. */
   handLabelOf(player: Player): string[] {
     const label = this.handLabels().get(player.id);
+    return label ? [label] : [];
+  }
+
+  /** The same, for the second run's box under it. */
+  secondRunLabelOf(player: Player): string[] {
+    const label = this.secondRunHandLabels().get(player.id);
     return label ? [label] : [];
   }
 

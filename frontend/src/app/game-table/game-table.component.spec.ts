@@ -420,14 +420,33 @@ describe('GameTableComponent', () => {
       return game;
     };
 
-    it('asks the viewer, under the board, with the time left to answer', fakeAsync(() => {
+    /** The clock on a seat's nameplate, by player id. */
+    const clockOn = (id: string) =>
+      fixture.nativeElement.querySelector(`[data-player-id="${id}"] [data-cy="run-it-clock"]`) as HTMLElement | null;
+
+    it('asks the viewer in the dock, in place of the betting buttons, with nothing in the middle', fakeAsync(() => {
       choosing('PENDING');
 
       expect(component.runItAsked()).toBe(true);
-      expect(button('run-it-prompt')?.textContent).toContain('Run it twice?');
-      expect(button('run-once-btn')?.textContent).toContain('Once');
-      expect(button('run-twice-btn')?.textContent).toContain('Twice');
-      expect(button('run-it-seconds')?.textContent).toContain('7s');
+      expect(button('run-once-btn')?.textContent).toContain('Run Once');
+      expect(button('run-twice-btn')?.textContent).toContain('Run Twice');
+      expect(button('run-once-btn')?.closest('.action-dock')).not.toBeNull();
+      expect(button('run-twice-btn')?.closest('.action-dock')).not.toBeNull();
+      expect(button('fold-btn')).toBeNull();
+      expect(button('raise-btn')).toBeNull();
+      expect(button('pre-actions')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.table-centre [data-cy="run-once-btn"]')).toBeNull();
+      discardPeriodicTasks();
+    }));
+
+    it('runs the time left to answer on the viewer\'s own nameplate only, like a turn clock', fakeAsync(() => {
+      choosing('PENDING');
+
+      expect(clockOn('p1')).not.toBeNull();
+      expect(clockOn('p1')!.classList).toContain('pod-clock');
+      expect(clockOn('p1')!.style.transform).toMatch(/^scaleX\(0\.(69|7)/);
+      expect(clockOn('p2')).toBeNull();
+      expect(clockOn('p3')).toBeNull();
       expect(component.runItTimeShare()).toBeCloseTo(0.7, 1);
       discardPeriodicTasks();
     }));
@@ -436,8 +455,19 @@ describe('GameTableComponent', () => {
       choosing('PENDING');
       choosing('PENDING', { runItSecondsRemaining: 4.2 });
 
-      expect(button('run-it-seconds')?.textContent).toContain('5s');
       expect(component.runItTimeShare()).toBeCloseTo(0.42, 1);
+      discardPeriodicTasks();
+    }));
+
+    it('takes the clock off the nameplate once the viewer has answered', fakeAsync(() => {
+      choosing('PENDING');
+      spyOn(TestBed.inject(TableService), 'runIt').and.returnValue(of(new Game()));
+      spyOn(component['store'], 'setGameFromPrivateView');
+
+      button('run-twice-btn')!.click();
+      fixture.detectChanges();
+
+      expect(clockOn('p1')).toBeNull();
       discardPeriodicTasks();
     }));
 
@@ -452,6 +482,26 @@ describe('GameTableComponent', () => {
       expect(answer).toHaveBeenCalledWith('t1', 'p1', true);
       expect(button('run-twice-btn')).toBeNull();
       expect(button('run-it-status')?.textContent).toContain('You chose twice');
+      discardPeriodicTasks();
+    }));
+
+    it('asks again in the next hand, though its answer came back after the last choice closed', fakeAsync(() => {
+      choosing('PENDING');
+      const reply = new Subject<Game>();
+      spyOn(TestBed.inject(TableService), 'runIt').and.returnValue(reply);
+      spyOn(component['store'], 'setGameFromPrivateView');
+
+      // The last to answer: the table hears the choice closed before the answer's own reply.
+      button('run-twice-btn')!.click();
+      choosing('PENDING', { runItDeciding: false, runCount: 2 });
+      reply.next(new Game());
+      fixture.detectChanges();
+
+      // The next hand's choice opens: asked again, not told it chose twice.
+      choosing('PENDING', { handNumber: 4 });
+      expect(component.runItAsked()).toBe(true);
+      expect(button('run-twice-btn')).not.toBeNull();
+      expect(button('run-it-status')).toBeNull();
       discardPeriodicTasks();
     }));
 
@@ -962,15 +1012,28 @@ describe('GameTableComponent', () => {
         expect(component['store'].setError).toHaveBeenCalledWith('No');
       }));
 
-      it('marks what the server says the table can see, and the whole hand at a showdown', fakeAsync(() => {
+      it('marks the cards you chose to show, with an eye over each', fakeAsync(() => {
         midHand({ shownCards: 2 });
         expect(slots().map(slot => slot.classList.contains('is-shown'))).toEqual([false, true]);
         expect(fixture.nativeElement.querySelectorAll('[data-cy="hero-card-eye"]').length).toBe(1);
+        expect(slots()[1].querySelector('[data-cy="hero-card-eye"]')).toBeTruthy();
+      }));
 
-        midHand({ revealed: true });
-        expect(slots().map(slot => slot.classList.contains('is-shown'))).toEqual([true, true]);
+      it('marks nothing on a hand turned over for everybody that you did not choose to show', fakeAsync(() => {
+        midHand({ revealed: true, shownCards: 0 });
+
+        expect(slots().map(slot => slot.classList.contains('is-shown'))).toEqual([false, false]);
+        expect(fixture.nativeElement.querySelectorAll('[data-cy="hero-card-eye"]').length).toBe(0);
         // Face up for everyone: there is nothing left to switch.
         expect(fixture.nativeElement.querySelector('[data-cy="hero-card-show"]')).toBeNull();
+        expect(component.heroShown()).toBe(3);
+      }));
+
+      it('keeps the eye on a card you showed when the hand is then turned over whole', fakeAsync(() => {
+        midHand({ revealed: true, shownCards: 1 });
+
+        expect(slots().map(slot => slot.classList.contains('is-shown'))).toEqual([true, false]);
+        expect(fixture.nativeElement.querySelectorAll('[data-cy="hero-card-eye"]').length).toBe(1);
       }));
 
       it('gives the Show button the same mark once both are shown', fakeAsync(() => {
@@ -2213,6 +2276,49 @@ describe('GameTableComponent', () => {
     it('names nothing when the pot was won by everybody else folding', fakeAsync(() => {
       deal({ isFinished: true, communityCards: BOARD, winnerIds: ['p1'] }, { folded: true });
       expect(labels()).toEqual({});
+    }));
+
+    it('lights your cards for any share of the pot -- a split, one run of two -- and not when you won none', fakeAsync(() => {
+      const lit = () => (Array.from(fixture.nativeElement.querySelectorAll('[data-cy="hero-card"]')) as HTMLElement[])
+        .filter(card => card.classList.contains('is-highlighted') || !!card.querySelector('.is-highlighted')).length;
+      const rival = { hand: JACKS, revealed: true };
+
+      // Run twice, one run each: both took chips, so both are winners.
+      deal({ isFinished: true, communityCards: BOARD, runCount: 2, winnerIds: ['p2', 'p1'] }, rival, { revealed: true });
+      expect(component.isWinner(component.humanPlayer()!)).toBe(true);
+      expect(lit()).toBe(2);
+
+      deal({ isFinished: true, communityCards: BOARD, winnerIds: ['p2'] }, rival, { revealed: true });
+      expect(lit()).toBe(0);
+    }));
+
+    it('run twice, keeps each first-run hand and names its second-run hand under it', fakeAsync(() => {
+      const faceUp = { hand: JACKS, revealed: true, isAllIn: true };
+      const flop = [card('SPADES', 'ACE'), card('DIAMONDS', 'SEVEN'), card('CLUBS', 'FOUR')];
+      const firstRun = [...flop, card('HEARTS', 'TWO'), card('CLUBS', 'NINE')];
+      const secondRun = [...flop, card('HEARTS', 'JACK'), card('DIAMONDS', 'JACK')];
+      const runTwice = { runningOut: true, runCount: 2, runItSharedCards: 3, communityCards: firstRun };
+      const drawnSecond = (id: string) =>
+        fixture.nativeElement.querySelector(`[data-player-id="${id}"] [data-cy="hand-label-run2"]`)?.textContent.trim() ?? null;
+
+      // The first run dealt: one box each, as always.
+      deal({ ...runTwice, secondBoard: flop }, faceUp, { revealed: true, isAllIn: true });
+      expect(drawn('p2')).toBe("Pair of J's");
+      expect(drawnSecond('p2')).toBeNull();
+
+      // The second run under way: the first run's box stays, the second's goes under it.
+      deal({ ...runTwice, secondBoard: secondRun }, faceUp, { revealed: true, isAllIn: true });
+      expect(labels()).toEqual({ p1: 'Three of a Kind A', p2: "Pair of J's" });
+      expect(Object.fromEntries(component.secondRunHandLabels())).toEqual({ p1: "Full House A's and J's", p2: 'Four of a Kind J' });
+      expect(drawn('p2')).toBe("Pair of J's");
+      expect(drawnSecond('p2')).toBe('Four of a Kind J');
+      expect(drawnSecond('p3')).toBeNull();
+
+      // And both stay up once the hand is settled.
+      deal({ ...runTwice, runningOut: false, isFinished: true, secondBoard: secondRun, winnerIds: ['p1', 'p2'] },
+        faceUp, { revealed: true, isAllIn: true });
+      expect(drawn('p1')).toBe('Three of a Kind A');
+      expect(drawnSecond('p1')).toBe("Full House A's and J's");
     }));
   });
 

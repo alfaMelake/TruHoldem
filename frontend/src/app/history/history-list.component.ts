@@ -79,7 +79,10 @@ import { HandHistoryService, HandScope, HandSummary } from '../services/hand-his
                 }
               </div>
               <div class="hand-details" data-cy="hand-details">
-                <span class="hand-type" data-cy="hand-type">{{ hand.winnerName }}: {{ hand.winningHandDescription }}</span>
+                <span class="hand-type" data-cy="hand-type">{{ resultLine(hand) }}</span>
+                @if ((hand.runoutCount ?? 1) === 2) {
+                  <span class="run-tag" data-cy="hand-run-twice">Run twice</span>
+                }
                 <span class="hand-pot" data-cy="hand-pot" title="Pot">
                   {{ hand.finalPot | number }}
                 </span>
@@ -265,6 +268,16 @@ import { HandHistoryService, HandScope, HandSummary } from '../services/hand-his
       white-space: nowrap;
     }
 
+    .run-tag {
+      flex: none;
+      padding: 1px var(--space-2);
+      border-radius: var(--radius-pill);
+      background: var(--accent-dim);
+      color: var(--text-secondary);
+      font-size: var(--text-2xs);
+      white-space: nowrap;
+    }
+
     .hand-pot {
       color: var(--text-primary);
       font-family: var(--font-numeric);
@@ -338,6 +351,18 @@ export class HistoryListComponent implements OnInit, OnDestroy {
   get winRate(): number {
     if (this.hands.length === 0) return 0;
     return (this.hands.filter(hand => hand.won).length / this.hands.length) * 100;
+  }
+
+  /**
+   * Who won the hand. One winner: their name and what they won with. A split -- between tied
+   * hands, side pots or the two runs of a board run twice -- every winner and what each took.
+   */
+  resultLine(hand: HandSummary): string {
+    const winners = hand.winners ?? [];
+    if (winners.length > 1) {
+      return winners.map(w => `${w.playerName} ${w.amount.toLocaleString('en-US')}`).join(' · ');
+    }
+    return hand.winningHandDescription ? `${hand.winnerName}: ${hand.winningHandDescription}` : hand.winnerName;
   }
 
   /** A hand let go for nothing was not lost. */
