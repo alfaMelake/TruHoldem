@@ -191,6 +191,22 @@ public class Player implements Persistable<UUID> {
     private int pendingTopUp;
 
     /**
+     * The cash-table session this seat belongs to ({@link TableSession}): every chip brought to
+     * the seat and the stack taken away when it ends are recorded against it. Null at tournament
+     * tables, and for seats from before sessions were kept.
+     */
+    @Column(name = "session_id")
+    private UUID sessionId;
+
+    public UUID getSessionId() {
+        return sessionId;
+    }
+
+    public void setSessionId(UUID sessionId) {
+        this.sessionId = sessionId;
+    }
+
+    /**
      * Dead money this seat has put into the hand being played: a missed small blind posted
      * dead, a tournament's big-blind ante. In the pot -- the main pot -- but no part of the
      * seat's bet, so it never sets a side-pot level and is never "uncalled". Kept so the pot

@@ -30,4 +30,34 @@ export const ADMIN_PAGE_STYLES = `
     .status[data-status="REGISTERING"], .status[data-status="LATE_REGISTRATION"] { background: var(--success-dim); color: var(--success); }
     .status[data-status="RUNNING"], .status[data-status="ON_BREAK"], .status[data-status="FINAL_TABLE"], .status[data-status="HEADS_UP"] { background: var(--info-dim); color: var(--info); }
     .status[data-status="PAUSED"] { background: var(--warning-dim); color: var(--warning); }
+
+    /* Wallet requests and cash tables. Status colours mean state only, always with the word. */
+    .status[data-status="PENDING"] { background: var(--warning-dim); color: var(--warning); }
+    .status[data-status="APPROVED"], .status[data-status="PROCESSING"], .status[data-status="WAITING"] { background: var(--info-dim); color: var(--info); }
+    .status[data-status="COMPLETED"], .status[data-status="OK"] { background: var(--success-dim); color: var(--success); }
+    .status[data-status="REJECTED"], .status[data-status="FAILED"], .status[data-status="REVERSED"],
+    .status[data-status="ISSUES"], .status[data-status="ERROR"] { background: var(--danger-dim); color: var(--danger); }
+    .mode { padding: 1px var(--space-2); border-radius: var(--radius-pill); font-size: var(--text-2xs); font-weight: var(--weight-semibold);
+      white-space: nowrap; border: 1px solid var(--border-muted); color: var(--text-secondary); }
+    .mode[data-mode="REAL"] { border-color: var(--border-accent); color: var(--text-primary); }
+
+    .toolbar { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); }
+    .field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+    .field-label { color: var(--text-muted); font-size: var(--text-xs); }
+    .field-hint { color: var(--text-muted); font-size: var(--text-xs); }
+    .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+    .tile { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) var(--space-4); min-width: 0; }
+    .tile-label { color: var(--text-muted); font-size: var(--text-xs); }
+    .tile-value { color: var(--text-primary); font-size: var(--text-xl); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+    .tile-sub { color: var(--text-secondary); font-size: var(--text-xs); }
+    .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: var(--space-4);
+      margin-bottom: var(--space-4); }
+    .charts .panel { margin-bottom: 0; }
+    .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: var(--space-3); margin: 0; }
+    .pager { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); font-size: var(--text-sm); }
+    .section-gap { margin-top: var(--space-4); }
+    .mono { font-family: var(--font-numeric); font-size: var(--text-xs); }
+    .up { color: var(--success); }
+    .down { color: var(--danger); }
   `;

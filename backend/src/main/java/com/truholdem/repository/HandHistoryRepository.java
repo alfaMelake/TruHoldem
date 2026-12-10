@@ -34,6 +34,9 @@ public interface HandHistoryRepository extends JpaRepository<HandHistory, UUID> 
     
     List<HandHistory> findTop50ByOrderByPlayedAtDesc();
 
+    /** The readable history of one hand at one table, for the administrators' action timeline. */
+    java.util.Optional<HandHistory> findFirstByGameIdAndHandNumber(UUID gameId, int handNumber);
+
     /**
      * The hands an account was dealt, newest first. A seat that was sitting out is in the
      * hand's list of seats, but holds no cards. Hands from before the account was kept are

@@ -117,7 +117,18 @@ public record GameViewDto(
          * Run twice: the second run's board, shared cards first, as far as it has been dealt;
          * empty when the board is run once. {@code communityCards} is the first run's.
          */
-        List<Card> secondBoard) {
+        List<Card> secondBoard,
+        /** PLAY (free chips) or REAL (every chip is a birr from the player's wallet). */
+        String moneyMode,
+        /** The mode the table changes to once its players have left; null when none is waiting. */
+        String pendingMoneyMode,
+        /** The poker game dealt here: NLHE. */
+        String gameType,
+        /** The buy-in range, in chips: also the range of a refill, and the most a top-up reaches. */
+        int minBuyIn,
+        int maxBuyIn,
+        /** Whether a new player may sit down: open, in service, not waiting to change mode. */
+        boolean takingNewPlayers) {
 
     /** How the viewer's own seats are identified when building a view. */
     private enum Ownership {
@@ -215,7 +226,13 @@ public record GameViewDto(
                 Game.RUN_IT_SECONDS,
                 game.getRunCount(),
                 game.getRunItSharedCards(),
-                List.copyOf(game.getSecondBoard()));
+                List.copyOf(game.getSecondBoard()),
+                game.getMoneyMode().name(),
+                game.getPendingMoneyMode() == null ? null : game.getPendingMoneyMode().name(),
+                game.getGameType().name(),
+                game.getMinBuyIn(),
+                game.getMaxBuyIn(),
+                game.isTakingNewPlayers());
     }
 
     /** Seconds left to choose to run it once or twice, or null when nobody is choosing. */

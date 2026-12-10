@@ -26,16 +26,16 @@
     </nav>
 
     <div class="header-actions">
-      <!-- The account's money. There is no wallet endpoint yet, so this reports
-           that rather than showing a figure that would be read as a balance. -->
-      <div class="wallet" [class.is-unavailable]="wallet.balanceUnavailable()"
-        [title]="wallet.balanceUnavailable() ? 'Account balance is not available yet' : 'Account balance'"
-        data-cy="header-balance">
+      <!-- The account's money as the server last said: the available balance in birr, and the
+           way to the wallet. Nothing is shown while there is no figure to show. -->
+      <a routerLink="/wallet" class="wallet" [class.is-unavailable]="wallet.balanceUnavailable()"
+        [title]="wallet.balanceUnavailable() ? 'Wallet' : 'Available balance (birr) - open your wallet'"
+        aria-label="Wallet" data-cy="header-balance">
         <app-icon name="chip" [size]="15" />
         <span class="wallet-amount numeric">
-          {{ wallet.balanceUnavailable() ? '—' : (wallet.balance() | number) }}
+          {{ wallet.balanceUnavailable() ? '—' : birr(wallet.available()) }}
         </span>
-      </div>
+      </a>
 
       <button type="button" class="btn-icon" (click)="toggleSound()"
         [class.is-active]="soundEnabled"
@@ -62,6 +62,11 @@
 
           @if (accountMenuOpen()) {
             <div class="account-menu" role="menu">
+              <a routerLink="/wallet" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()"
+                data-cy="account-wallet">
+                <app-icon name="chip" [size]="16" />
+                Wallet
+              </a>
               <a routerLink="/my-tables" role="menuitem" class="account-menu-item" (click)="closeAccountMenu()"
                 data-cy="account-my-tables">
                 <app-icon name="table" [size]="16" />

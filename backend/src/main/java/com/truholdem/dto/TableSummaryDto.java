@@ -34,6 +34,19 @@ public class TableSummaryDto {
     /** The account that made the table, which may remove it; null for the lobby's own tables. */
     private UUID createdByUserId;
 
+    /** PLAY (free chips) or REAL (wallet money), and the buy-in range in chips. */
+    private String moneyMode;
+    private String pendingMoneyMode;
+    private String gameType;
+    private int minBuyIn;
+    private int maxBuyIn;
+
+    public String getMoneyMode() { return moneyMode; }
+    public String getPendingMoneyMode() { return pendingMoneyMode; }
+    public String getGameType() { return gameType; }
+    public int getMinBuyIn() { return minBuyIn; }
+    public int getMaxBuyIn() { return maxBuyIn; }
+
     /**
      * @param averagePot the average pot lately at the table; 0 when nothing has been played
      */
@@ -58,6 +71,11 @@ public class TableSummaryDto {
         summary.createdAt = game.getCreatedAt();
         summary.playerNames = seated.stream().map(Player::getName).toList();
         summary.createdByUserId = game.getCreatedByUserId();
+        summary.moneyMode = game.getMoneyMode().name();
+        summary.pendingMoneyMode = game.getPendingMoneyMode() == null ? null : game.getPendingMoneyMode().name();
+        summary.gameType = game.getGameType().name();
+        summary.minBuyIn = game.getMinBuyIn();
+        summary.maxBuyIn = game.getMaxBuyIn();
         return summary;
     }
 

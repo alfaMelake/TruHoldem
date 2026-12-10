@@ -1,0 +1,280 @@
+<div class="wallet-page" data-cy="wallet-page">
+  <header class="page-head">
+    <h1 class="page-title">Wallet</h1>
+    <span class="page-note">Amounts in Ethiopian birr</span>
+  </header>
+
+  @if (loadError(); as message) {
+    <div class="alert" role="alert" data-cy="wallet-error">
+      <app-icon name="warning" [size]="17" />
+      <span class="alert-text">{{ message }}</span>
+    </div>
+  }
+
+  <!-- The player's money in its states, every figure the server's. -->
+  <section class="balances" aria-label="Your balances">
+    <div class="balance is-main" data-cy="wallet-available">
+      <span class="balance-label">Available</span>
+      <span class="balance-amount numeric">{{ birr(summary()?.available) }}</span>
+      <span class="balance-hint">Spend at real-money tables, or withdraw</span>
+    </div>
+    <div class="balance" data-cy="wallet-at-tables">
+      <span class="balance-label">At tables</span>
+      <span class="balance-amount numeric">{{ birr(summary()?.atTables) }}</span>
+      <span class="balance-hint">Comes back when you leave the table</span>
+    </div>
+    <div class="balance" data-cy="wallet-held">
+      <span class="balance-label">Held for withdrawals</span>
+      <span class="balance-amount numeric">{{ birr(summary()?.held) }}</span>
+      <span class="balance-hint">Still yours until it is paid</span>
+    </div>
+    <div class="balance" data-cy="wallet-pending">
+      <span class="balance-label">Deposits waiting</span>
+      <span class="balance-amount numeric">{{ birr(summary()?.pendingDeposits) }}</span>
+      <span class="balance-hint">Not in your balance until approved</span>
+    </div>
+  </section>
+
+  <nav class="tabs" role="tablist" aria-label="Wallet">
+    <button type="button" role="tab" class="tab" [class.is-active]="tab() === 'deposit'" [attr.aria-selected]="tab() === 'deposit'"
+      (click)="select('deposit')" data-cy="wallet-tab-deposit">Deposit</button>
+    <button type="button" role="tab" class="tab" [class.is-active]="tab() === 'withdraw'" [attr.aria-selected]="tab() === 'withdraw'"
+      (click)="select('withdraw')" data-cy="wallet-tab-withdraw">Withdraw</button>
+    <button type="button" role="tab" class="tab" [class.is-active]="tab() === 'history'" [attr.aria-selected]="tab() === 'history'"
+      (click)="select('history')" data-cy="wallet-tab-history">History</button>
+  </nav>
+
+  <!-- ------------------------------------------------------------- deposit -->
+  @if (tab() === 'deposit') {
+    <section class="card" aria-labelledby="deposit-title">
+      <h2 id="deposit-title" class="card-title">Add money</h2>
+      @if (methods(); as m) {
+        @if (m.deposit.length === 0) {
+          <p class="muted" data-cy="wallet-no-deposit-methods">Deposits are not open yet.</p>
+        } @else {
+          <ol class="steps">
+            <li>Choose how you pay, and send the money to the account shown.</li>
+            <li>Enter the amount and the transaction reference from your receipt.</li>
+            <li>We check the payment on our statement, then add it to your balance.</li>
+          </ol>
+
+          <form class="form" (ngSubmit)="submitDeposit()" data-cy="wallet-deposit-form">
+            <div class="field">
+              <span class="label">Pay with</span>
+              <div class="choices" role="radiogroup" aria-label="Pay with">
+                @for (method of m.deposit; track method.method) {
+                  <button type="button" role="radio" class="choice" [class.is-on]="depositMethod() === method.method"
+                    [attr.aria-checked]="depositMethod() === method.method" (click)="depositMethod.set(method.method)"
+                    [attr.data-cy]="'wallet-deposit-method-' + method.method">{{ method.label }}</button>
+                }
+              </div>
+            </div>
+
+            @if (chosenDeposit(); as pay) {
+              <div class="pay-to" data-cy="wallet-pay-to">
+                <span class="label">Send to</span>
+                <span class="pay-account numeric">{{ pay.account }}</span>
+                @if (pay.accountName) { <span class="muted">{{ pay.accountName }}</span> }
+                <span class="muted small">
+                  At least {{ birr(pay.min) }} birr{{ pay.max > 0 ? ', at most ' + birr(pay.max) + ' birr' : '' }}.
+                </span>
+              </div>
+            }
+
+            <label class="field">
+              <span class="label">Amount you sent (birr)</span>
+              <input class="form-control numeric" name="amount" inputmode="decimal" autocomplete="off" required
+                [(ngModel)]="depositAmount" placeholder="e.g. 500 or 500.50" data-cy="wallet-deposit-amount" />
+            </label>
+            <label class="field">
+              <span class="label">Transaction reference</span>
+              <input class="form-control" name="reference" autocomplete="off" required [(ngModel)]="depositReference"
+                placeholder="As it is on your receipt" data-cy="wallet-deposit-reference" />
+            </label>
+            <label class="field">
+              <span class="label">{{ depositMethod() === 'CBE' ? 'Account you paid from' : 'Phone number you paid from' }}</span>
+              <input class="form-control" name="payerAccount" autocomplete="off" required [(ngModel)]="depositPayerAccount"
+                data-cy="wallet-deposit-payer" />
+            </label>
+            <label class="field">
+              <span class="label">Name on that account <span class="muted small">(optional)</span></span>
+              <input class="form-control" name="payerName" autocomplete="name" [(ngModel)]="depositPayerName" />
+            </label>
+            <label class="field">
+              <span class="label">Receipt <span class="muted small">(optional: a picture or PDF, at most 2 MB)</span></span>
+              <input class="form-control" type="file" name="receipt" accept="image/jpeg,image/png,image/webp,application/pdf"
+                (change)="onFile($event)" data-cy="wallet-deposit-file" />
+            </label>
+            <label class="field">
+              <span class="label">Note <span class="muted small">(optional)</span></span>
+              <input class="form-control" name="note" maxlength="500" [(ngModel)]="depositNote" />
+            </label>
+
+            <p class="notice">Your balance changes only after we have checked the payment and approved the request.</p>
+            @if (depositError(); as message) { <p class="error" role="alert" data-cy="wallet-deposit-error">{{ message }}</p> }
+            @if (depositDone(); as message) { <p class="ok" role="status" data-cy="wallet-deposit-done">{{ message }}</p> }
+            <button type="submit" class="btn-primary" [disabled]="depositBusy() || !depositMethod()" data-cy="wallet-deposit-submit">
+              {{ depositBusy() ? 'Sending…' : 'Send deposit request' }}
+            </button>
+          </form>
+        }
+      } @else {
+        <p class="muted">Loading…</p>
+      }
+    </section>
+
+    <section class="card" aria-labelledby="deposits-title">
+      <h2 id="deposits-title" class="card-title">Your deposit requests</h2>
+      @for (d of deposits(); track d.id) {
+        <article class="request" [attr.data-status]="d.status" data-cy="wallet-deposit-row">
+          <div class="request-head">
+            <span class="request-ref numeric">{{ d.reference }}</span>
+            <span class="status" [attr.data-status]="d.status">{{ statusLabel(d.status) }}</span>
+          </div>
+          <div class="request-body">
+            <span class="numeric request-amount">{{ birr(d.amount) }} birr</span>
+            <span class="muted">{{ methodLabel(d.method) }} · ref {{ d.providerReference }}</span>
+            <span class="muted small">{{ d.createdAt | date: 'd MMM y, HH:mm' }}</span>
+          </div>
+          @if (d.decisionNote) { <p class="request-note">{{ d.decisionNote }}</p> }
+          @if (d.status === 'PENDING') {
+            <div class="request-actions">
+              <span class="muted small">{{ d.evidenceCount }} receipt{{ d.evidenceCount === 1 ? '' : 's' }} attached</span>
+              @if (d.evidenceCount < 3) {
+                <label class="btn-ghost btn-sm file-button">
+                  Attach receipt
+                  <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" (change)="attachLater(d, $event)" hidden />
+                </label>
+              }
+              <button type="button" class="btn-ghost btn-sm" (click)="cancelDeposit(d)" data-cy="wallet-deposit-cancel">Cancel</button>
+            </div>
+          }
+        </article>
+      } @empty {
+        <p class="muted" data-cy="wallet-no-deposits">No deposit requests yet.</p>
+      }
+    </section>
+  }
+
+  <!-- ------------------------------------------------------------ withdraw -->
+  @if (tab() === 'withdraw') {
+    <section class="card" aria-labelledby="withdraw-title">
+      <h2 id="withdraw-title" class="card-title">Withdraw</h2>
+      @if (methods(); as m) {
+        @if (m.withdrawal.length === 0) {
+          <p class="muted">Withdrawals are not open right now.</p>
+        } @else {
+          <p class="muted">You can withdraw up to <strong class="numeric">{{ birr(summary()?.available) }} birr</strong>.
+            Money at a table comes back to your balance when you leave it.</p>
+          <form class="form" (ngSubmit)="submitWithdrawal()" data-cy="wallet-withdraw-form">
+            <div class="field">
+              <span class="label">Be paid by</span>
+              <div class="choices" role="radiogroup" aria-label="Be paid by">
+                @for (method of m.withdrawal; track method.method) {
+                  <button type="button" role="radio" class="choice" [class.is-on]="withdrawalMethod() === method.method"
+                    [attr.aria-checked]="withdrawalMethod() === method.method" (click)="withdrawalMethod.set(method.method)"
+                    [attr.data-cy]="'wallet-withdraw-method-' + method.method">{{ method.label }}</button>
+                }
+              </div>
+              @if (chosenWithdrawal(); as w) {
+                <span class="muted small">At least {{ birr(w.min) }} birr{{ w.max > 0 ? ', at most ' + birr(w.max) + ' birr' : '' }}.</span>
+              }
+            </div>
+            <label class="field">
+              <span class="label">Amount (birr)</span>
+              <input class="form-control numeric" name="amount" inputmode="decimal" autocomplete="off" required
+                [(ngModel)]="withdrawalAmount" data-cy="wallet-withdraw-amount" />
+            </label>
+            <label class="field">
+              <span class="label">{{ withdrawalMethod() === 'CBE' ? 'CBE account number' : 'Telebirr phone number' }}</span>
+              <input class="form-control" name="payeeAccount" autocomplete="off" required [(ngModel)]="withdrawalPayeeAccount"
+                data-cy="wallet-withdraw-account" />
+            </label>
+            <label class="field">
+              <span class="label">Account holder's name</span>
+              <input class="form-control" name="payeeName" autocomplete="name" required [(ngModel)]="withdrawalPayeeName"
+                data-cy="wallet-withdraw-name" />
+            </label>
+            <label class="field">
+              <span class="label">Note <span class="muted small">(optional)</span></span>
+              <input class="form-control" name="note" maxlength="500" [(ngModel)]="withdrawalNote" />
+            </label>
+            <p class="notice">The amount is set aside from your available balance at once. It is paid after we approve the
+              request, and comes back to your balance if it is rejected or the payment fails.</p>
+            @if (withdrawalError(); as message) { <p class="error" role="alert" data-cy="wallet-withdraw-error">{{ message }}</p> }
+            @if (withdrawalDone(); as message) { <p class="ok" role="status" data-cy="wallet-withdraw-done">{{ message }}</p> }
+            <button type="submit" class="btn-primary" [disabled]="withdrawalBusy() || !withdrawalMethod()" data-cy="wallet-withdraw-submit">
+              {{ withdrawalBusy() ? 'Sending…' : 'Request withdrawal' }}
+            </button>
+          </form>
+        }
+      } @else {
+        <p class="muted">Loading…</p>
+      }
+    </section>
+
+    <section class="card" aria-labelledby="withdrawals-title">
+      <h2 id="withdrawals-title" class="card-title">Your withdrawals</h2>
+      @for (w of withdrawals(); track w.id) {
+        <article class="request" [attr.data-status]="w.status" data-cy="wallet-withdrawal-row">
+          <div class="request-head">
+            <span class="request-ref numeric">{{ w.reference }}</span>
+            <span class="status" [attr.data-status]="w.status">{{ statusLabel(w.status) }}</span>
+          </div>
+          <div class="request-body">
+            <span class="numeric request-amount">{{ birr(w.amount) }} birr</span>
+            <span class="muted">{{ methodLabel(w.method) }} · {{ w.payeeAccount }}</span>
+            <span class="muted small">{{ w.createdAt | date: 'd MMM y, HH:mm' }}</span>
+          </div>
+          @if (w.paymentReference) { <p class="request-note">Payment reference {{ w.paymentReference }}</p> }
+          @if (w.decisionNote) { <p class="request-note">{{ w.decisionNote }}</p> }
+          @if (w.status === 'PENDING') {
+            <div class="request-actions">
+              <button type="button" class="btn-ghost btn-sm" (click)="cancelWithdrawal(w)" data-cy="wallet-withdraw-cancel">Cancel</button>
+            </div>
+          }
+        </article>
+      } @empty {
+        <p class="muted" data-cy="wallet-no-withdrawals">No withdrawals yet.</p>
+      }
+    </section>
+  }
+
+  <!-- ------------------------------------------------------------- history -->
+  @if (tab() === 'history') {
+    <section class="card" aria-labelledby="history-title">
+      <h2 id="history-title" class="card-title">History</h2>
+      <div class="history" role="table" aria-label="Every movement of your money">
+        <div class="history-row is-head" role="row">
+          <span role="columnheader">When</span><span role="columnheader">What</span>
+          <span role="columnheader" class="num">Available</span><span role="columnheader" class="num">Held</span>
+        </div>
+        @for (t of history(); track t.id) {
+          <div class="history-row" role="row" data-cy="wallet-history-row">
+            <span class="muted small" role="cell">{{ t.at | date: 'd MMM y, HH:mm' }}</span>
+            <span role="cell" class="what">
+              <span>{{ kindLabel(t.kind) }}{{ t.reference ? ' · ' + t.reference : '' }}{{ t.handNumber ? ' · hand ' + t.handNumber : '' }}</span>
+              @if (t.memo) { <span class="muted small">{{ t.memo }}</span> }
+            </span>
+            <span role="cell" class="num numeric" [class.is-in]="t.availableChange > 0" [class.is-out]="t.availableChange < 0">
+              {{ t.availableChange === 0 ? '' : (t.availableChange > 0 ? '+' : '') + birr(t.availableChange) }}
+            </span>
+            <span role="cell" class="num numeric muted">{{ t.heldChange === 0 ? '' : (t.heldChange > 0 ? '+' : '') + birr(t.heldChange) }}</span>
+          </div>
+        } @empty {
+          <p class="muted" data-cy="wallet-no-history">Nothing yet.</p>
+        }
+      </div>
+      @if (historyPages() > 1) {
+        <div class="pager">
+          <button type="button" class="btn-ghost btn-sm" [disabled]="historyPage() === 0" (click)="loadHistory(historyPage() - 1)">Newer</button>
+          <span class="muted small">Page {{ historyPage() + 1 }} of {{ historyPages() }}</span>
+          <button type="button" class="btn-ghost btn-sm" [disabled]="historyPage() + 1 >= historyPages()" (click)="loadHistory(historyPage() + 1)">Older</button>
+        </div>
+      }
+    </section>
+  }
+
+  <p class="footnote muted small">Cash tables that play for free chips never touch your wallet.
+    <a routerLink="/tables">Go to the tables</a></p>
+</div>

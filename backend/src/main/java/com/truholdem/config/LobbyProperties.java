@@ -7,12 +7,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * The room's own cash tables: the ones the lobby lists ({@code app.lobby.*}).
+ * The room's starting cash tables ({@code app.lobby.*}).
  *
- * <p>Until tables are run from an admin dashboard, this list is how they are set up. Each
- * entry is made at start-up if it does not exist yet and kept in step with what is written
- * here if it does, matched by its key -- so restarting never makes a second copy, and
- * renaming a table here renames the table rather than replacing it.
+ * <p>Each entry is made at start-up if no table has its key yet, and never touched again: the
+ * tables are run from the administration dashboard from then on, which can rename them, change
+ * their stakes and buy-in range, close them to new players or take them out of service, and make
+ * more. Matching by key means restarting never makes a second copy.
  */
 @Component
 @ConfigurationProperties(prefix = "app.lobby")

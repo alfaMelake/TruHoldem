@@ -755,7 +755,7 @@
 	     Buy-In sheet as sitting down. -->
 	<app-buy-in-sheet *ngIf="topUpOpen()" cy="topup" [smallBlind]="game()?.smallBlind ?? 0"
 		[bigBlind]="game()?.bigBlind ?? 0" [min]="topUpMin()" [max]="topUpRoom()" [amount]="topUpAmount()"
-		[balance]="walletBalance()" [busy]="topUpBusy()" [error]="topUpError()"
+		[balance]="walletBalance()" [money]="game()?.moneyMode ?? null" [busy]="topUpBusy()" [error]="topUpError()"
 		[notice]="topUpNotice()"
 		(amountChange)="setTopUp($event)" (accept)="confirmTopUp()" (closed)="closeTopUp()" />
 
@@ -763,7 +763,8 @@
 	     Opened from "I'm Back". -->
 	<app-buy-in-sheet *ngIf="refillOpen()" cy="refill" [smallBlind]="game()?.smallBlind ?? 0"
 		[bigBlind]="game()?.bigBlind ?? 0" [min]="refillMin()" [max]="refillMax()" [step]="game()?.bigBlind || 1"
-		[amount]="refillAmount()" [balance]="walletBalance()" [busy]="refillInFlight()" [notice]="refillNotice()"
+		[amount]="refillAmount()" [balance]="walletBalance()" [money]="game()?.moneyMode ?? null"
+		[busy]="refillInFlight()" [notice]="refillNotice()"
 		(amountChange)="setRefill($event)" (accept)="confirmRefill()" (closed)="cancelRefill()" />
 
 	<!-- A seat's profile card, opened from its avatar. -->

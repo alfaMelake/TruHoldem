@@ -119,6 +119,17 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   color: var(--accent);
+  text-decoration: none;
+
+  // A link to the wallet: it says so on hover and focus.
+  &:hover {
+    border-color: var(--border-muted);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 
   &.is-unavailable {
     color: var(--text-muted);

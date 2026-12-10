@@ -29,7 +29,7 @@ import { TableService } from '../services/table.service';
 import { UiStateService } from '../services/ui-state.service';
 import { SoundService } from '../services/sound.service';
 import { PlayerStatsSummary, StatisticsService } from '../services/statistics.service';
-import { WalletService } from '../services/wallet.service';
+import { WalletService, newRequestKey } from '../services/wallet.service';
 import { BuyInSheetComponent } from './buy-in-sheet/buy-in-sheet.component';
 import { OpenTablesService, TableTabState } from '../services/open-tables.service';
 import { GameUpdateMessage, WebSocketService } from '../services/websocket.service';
@@ -104,10 +104,6 @@ const FRESH_TURN_SECONDS = 1.5;
  * The ring round the table's tab runs in the same two stages.
  */
 export const TURN_FINAL_SECONDS = 30;
-
-/** A refill is a buy-in, so it has the buy-in's range. */
-const MIN_REFILL_BIG_BLINDS = MIN_BUY_IN_BIG_BLINDS;
-const MAX_REFILL_BIG_BLINDS = MAX_BUY_IN_BIG_BLINDS;
 
 /** How long a seat in away mode is held before it is given up; the server's figure too. */
 const AWAY_SECONDS = 5 * 60;
@@ -639,8 +635,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
       smallBlind: game.smallBlind ?? 0,
       bigBlind,
       ante: game.ante ?? 0,
-      minBuyIn: cash ? bigBlind * MIN_BUY_IN_BIG_BLINDS : null,
-      maxBuyIn: cash ? bigBlind * MAX_BUY_IN_BIG_BLINDS : null,
+      minBuyIn: cash ? this.tableMinBuyIn() : null,
+      maxBuyIn: cash ? this.tableMaxBuyIn() : null,
       seated: (game.players ?? []).filter(p => !p.leaving).length,
       maxSeats: this.seatCount(),
       turnSeconds: game.turnSeconds ?? null,
@@ -683,7 +679,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const game = this.game();
     const id = game?.id ?? this.currentTableId;
     if (!game || !id) return null;
-    return { id, name: this.tableName(), smallBlind: game.smallBlind ?? 0, bigBlind: game.bigBlind ?? 0 };
+    return {
+      id, name: this.tableName(), smallBlind: game.smallBlind ?? 0, bigBlind: game.bigBlind ?? 0,
+      moneyMode: game.moneyMode, minBuyIn: game.minBuyIn, maxBuyIn: game.maxBuyIn,
+    };
   });
 
   private readonly buyInDialog = viewChild(BuyInDialogComponent);
@@ -733,13 +732,28 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly topUpBusy = signal(false);
   readonly topUpError = signal<string | null>(null);
 
-  /** How many chips still fit under the table maximum, counting any already waiting. */
+  /** Whether this table plays for money from the wallet (otherwise for free chips). */
+  readonly realMoney = computed(() => this.game()?.moneyMode === 'REAL');
+
+  /** The table's buy-in range in chips: its own, or 40 to 100 big blinds. */
+  readonly tableMinBuyIn = computed(() =>
+    this.game()?.minBuyIn ?? (this.game()?.bigBlind ?? 0) * MIN_BUY_IN_BIG_BLINDS);
+  readonly tableMaxBuyIn = computed(() =>
+    this.game()?.maxBuyIn ?? (this.game()?.bigBlind ?? 0) * MAX_BUY_IN_BIG_BLINDS);
+
+  /** The key for the top-up or refill on the sheet now open: the same press sent twice adds once. */
+  private moneyRequestKey = newRequestKey();
+
+  /**
+   * How many chips still fit under the table maximum, counting any already waiting -- and at a
+   * real-money table, no more than the wallet covers.
+   */
   readonly topUpRoom = computed(() => {
     const me = this.humanPlayer();
     const bigBlind = this.game()?.bigBlind ?? 0;
     if (!me || bigBlind <= 0) return 0;
-    const room = bigBlind * MAX_BUY_IN_BIG_BLINDS - me.chips - (me.pendingTopUp ?? 0);
-    return Math.max(0, this.wallet.maxBuyIn(room));
+    const room = this.tableMaxBuyIn() - me.chips - (me.pendingTopUp ?? 0);
+    return Math.max(0, this.wallet.maxBuyIn(room, this.realMoney()));
   });
 
   /** The least the Buy-In sheet offers to add: a big blind, or the room left when that is less. */
@@ -759,8 +773,8 @@ export class GameTableComponent implements OnInit, OnDestroy {
   readonly topUpNotice = computed(() =>
     this.topUpWaits() ? "You're in this hand: the chips join your stack when it ends." : null);
 
-  /** The spendable balance the Buy-In sheet shows, when the account has one. */
-  readonly walletBalance = computed(() => this.wallet.balance());
+  /** The spendable balance the Buy-In sheet shows at a real-money table; free chips have none. */
+  readonly walletBalance = computed(() => (this.realMoney() ? this.wallet.balance() : null));
 
   /**
    * The Add Stack button, for this table by its own rules: a spectator buys in, an empty
@@ -789,11 +803,14 @@ export class GameTableComponent implements OnInit, OnDestroy {
       return;
     }
     if (this.topUpRoom() <= 0) {
+      const bigBlind = this.game()?.bigBlind ?? 0;
+      const maxBb = bigBlind > 0 ? Math.round(this.tableMaxBuyIn() / bigBlind) : MAX_BUY_IN_BIG_BLINDS;
       this.errorHandler.addInfo(this.stackRoom() > 0
         ? 'Your balance has no chips left to add.'
-        : `Your stack is already at the table maximum of ${MAX_BUY_IN_BIG_BLINDS} big blinds.`);
+        : `Your stack is already at the table maximum of ${maxBb} big blinds.`);
       return;
     }
+    this.moneyRequestKey = newRequestKey();
     this.topUpAmount.set(this.topUpRoom());
     this.topUpError.set(null);
     this.topUpOpen.set(true);
@@ -817,13 +834,14 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const waits = this.topUpWaits();
     this.topUpBusy.set(true);
     this.topUpError.set(null);
-    this.tableService.topUp(tableId, me.id, this.topUpAmount())
+    this.tableService.topUp(tableId, me.id, this.topUpAmount(), this.moneyRequestKey)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: view => {
           this.topUpBusy.set(false);
           this.topUpOpen.set(false);
           this.applyOwnView(view);
+          if (this.realMoney()) this.wallet.refresh();
           if (waits) {
             this.errorHandler.addInfo('Your chips will be added when this hand ends.');
           }
@@ -1471,8 +1489,9 @@ export class GameTableComponent implements OnInit, OnDestroy {
   private readonly _awaySecondsLeft = signal<number | null>(null);
   readonly awaySecondsLeft = this._awaySecondsLeft.asReadonly();
 
-  readonly refillMin = computed(() => (this.game()?.bigBlind ?? 0) * MIN_REFILL_BIG_BLINDS);
-  readonly refillMax = computed(() => (this.game()?.bigBlind ?? 0) * MAX_REFILL_BIG_BLINDS);
+  /** A refill is a buy-in: the table's own range, and at a real-money table what the wallet covers. */
+  readonly refillMin = computed(() => this.tableMinBuyIn());
+  readonly refillMax = computed(() => this.wallet.maxBuyIn(this.tableMaxBuyIn(), this.realMoney()));
   readonly refillAmount = signal(0);
   readonly refillInFlight = signal(false);
 
@@ -1564,7 +1583,10 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const open = this.refillOpen();
     const max = this.refillMax();
     untracked(() => {
-      if (open && this.refillAmount() === 0) this.refillAmount.set(max);
+      if (open && this.refillAmount() === 0) {
+        this.moneyRequestKey = newRequestKey();
+        this.refillAmount.set(max);
+      }
       if (!open) this.refillAmount.set(0);
     });
   });
@@ -1579,13 +1601,14 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const me = this.humanPlayer();
     if (!tableId || !me || this.refillInFlight()) return;
     this.refillInFlight.set(true);
-    this.tableService.refill(tableId, me.id, this.refillAmount())
+    this.tableService.refill(tableId, me.id, this.refillAmount(), this.moneyRequestKey)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: view => {
           this.refillInFlight.set(false);
           this.refillRequested.set(false);
           this.applyOwnView(view);
+          if (this.realMoney()) this.wallet.refresh();
           // A refill is coming back. The server clears Sit Out with it; this covers a
           // server that predates that, which would otherwise leave the seat sat out.
           if (this.humanPlayer()?.away) this.setSitOut(false);
@@ -2046,7 +2069,7 @@ export class GameTableComponent implements OnInit, OnDestroy {
     const me = this.humanPlayer();
     const bigBlind = this.game()?.bigBlind ?? 0;
     if (!me || bigBlind <= 0) return 0;
-    return Math.max(0, bigBlind * MAX_BUY_IN_BIG_BLINDS - me.chips - (me.pendingTopUp ?? 0));
+    return Math.max(0, this.tableMaxBuyIn() - me.chips - (me.pendingTopUp ?? 0));
   });
 
   /**

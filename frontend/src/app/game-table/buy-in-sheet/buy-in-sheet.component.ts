@@ -64,6 +64,12 @@ export class BuyInSheetComponent {
   /** The spendable balance; null while the account has none to show. */
   readonly balance = input<number | null>(null);
 
+  /**
+   * What the chips are: REAL, birr paid from the wallet; PLAY, free chips that cost nothing.
+   * Null when the table does not say, which shows the sheet as it always was.
+   */
+  readonly money = input<'PLAY' | 'REAL' | null | undefined>(null);
+
   /** Buy-In And Accept is on its way to the server: nothing more until it answers. */
   readonly busy = input(false);
   readonly error = input<string | null>(null);

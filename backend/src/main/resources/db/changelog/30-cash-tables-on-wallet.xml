@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        Cash tables on the wallet.
+
+        poker_games.money_mode          - PLAY (free chips, as before) or REAL (wallet money).
+                                          Every existing table is PLAY: nothing changes for anybody
+                                          seated until an administrator switches real money on.
+        poker_games.pending_money_mode  - the mode a table changes to once its last player leaves.
+        poker_games.game_type           - NLHE; room for further games.
+        poker_games.min_buy_in_bb,
+        poker_games.max_buy_in_bb       - the buy-in range per table: 40 and 100 big blinds, the
+                                          values every table has used so far.
+        poker_games.accepting_players,
+        poker_games.active              - administrators closing a table to new players, or taking
+                                          it out of service. Both true for every existing table.
+        players.session_id              - the stay at the table a seat belongs to.
+        table_sessions                  - every stay at a cash table: what came in, what went out.
+        users.cash_blocked_until/...    - an administrator's restriction on taking cash seats.
+        users.signed_out_at             - when an administrator last signed the account out everywhere.
+
+        Only adds, with defaults that keep every existing table and player exactly as they are.
+    -->
+
+    <changeSet id="30-table-money-columns" author="truholdem">
+        <addColumn tableName="poker_games">
+            <column name="money_mode" type="VARCHAR(8)" defaultValue="PLAY"><constraints nullable="false"/></column>
+            <column name="pending_money_mode" type="VARCHAR(8)"/>
+            <column name="game_type" type="VARCHAR(16)" defaultValue="NLHE"><constraints nullable="false"/></column>
+            <column name="min_buy_in_bb" type="INT" defaultValueNumeric="40"><constraints nullable="false"/></column>
+            <column name="max_buy_in_bb" type="INT" defaultValueNumeric="100"><constraints nullable="false"/></column>
+            <column name="accepting_players" type="BOOLEAN" defaultValueBoolean="true"><constraints nullable="false"/></column>
+            <column name="active" type="BOOLEAN" defaultValueBoolean="true"><constraints nullable="false"/></column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="30-player-session" author="truholdem">
+        <addColumn tableName="players">
+            <column name="session_id" type="UUID"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="30-table-sessions" author="truholdem">
+        <createTable tableName="table_sessions">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="table_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="table_name" type="VARCHAR(100)"/>
+            <column name="user_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="username" type="VARCHAR(100)"><constraints nullable="false"/></column>
+            <column name="player_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="money_mode" type="VARCHAR(8)"><constraints nullable="false"/></column>
+            <column name="game_type" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="small_blind" type="INT"><constraints nullable="false"/></column>
+            <column name="big_blind" type="INT"><constraints nullable="false"/></column>
+            <column name="status" type="VARCHAR(8)"><constraints nullable="false"/></column>
+            <column name="started_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="ended_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="start_hand" type="INT"><constraints nullable="false"/></column>
+            <column name="end_hand" type="INT"/>
+            <column name="bought_in" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="buy_ins" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="cashed_out" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="end_reason" type="VARCHAR(16)"/>
+        </createTable>
+        <createIndex tableName="table_sessions" indexName="idx_table_sessions_user"><column name="user_id"/></createIndex>
+        <createIndex tableName="table_sessions" indexName="idx_table_sessions_table"><column name="table_id"/></createIndex>
+        <createIndex tableName="table_sessions" indexName="idx_table_sessions_started"><column name="started_at"/></createIndex>
+        <createIndex tableName="table_sessions" indexName="idx_table_sessions_status"><column name="status"/></createIndex>
+    </changeSet>
+
+    <changeSet id="30-user-cash-block" author="truholdem">
+        <addColumn tableName="users">
+            <column name="cash_blocked_until" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="cash_block_reason" type="VARCHAR(500)"/>
+            <column name="cash_blocked_by" type="VARCHAR(100)"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="30-user-signed-out" author="truholdem">
+        <comment>When an administrator last signed the account out everywhere: sign-ins from before then are refused.</comment>
+        <addColumn tableName="users">
+            <column name="signed_out_at" type="TIMESTAMP WITH TIME ZONE"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

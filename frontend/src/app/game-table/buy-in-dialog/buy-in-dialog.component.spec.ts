@@ -14,10 +14,10 @@ describe('BuyInDialogComponent', () => {
 
   const table: BuyInTable = { id: 't1', name: 'Addis', smallBlind: 25, bigBlind: 50 };
 
-  const open = (seat: number | null = null) => {
+  const open = (seat: number | null = null, at: BuyInTable = table) => {
     fixture = TestBed.createComponent(BuyInDialogComponent);
     dialog = fixture.componentInstance;
-    fixture.componentRef.setInput('table', table);
+    fixture.componentRef.setInput('table', at);
     fixture.componentRef.setInput('seat', seat);
     fixture.detectChanges();
   };
@@ -36,7 +36,10 @@ describe('BuyInDialogComponent', () => {
           provide: WalletService,
           useValue: {
             balance: () => balance,
-            maxBuyIn: (tableMax: number) => (balance === null ? tableMax : Math.min(tableMax, balance)),
+            refresh: jest.fn(),
+            // As the real wallet: only a real-money table is capped by the balance.
+            maxBuyIn: (tableMax: number, realMoney = false) =>
+              (!realMoney || balance === null ? tableMax : Math.min(tableMax, balance)),
           },
         },
       ],
@@ -84,15 +87,32 @@ describe('BuyInDialogComponent', () => {
     expect(dialog.chips()).toBe(5000);
   });
 
-  it('caps the buy-in at what a balance covers, once there is one', () => {
+  it('caps a real-money buy-in at what the wallet covers', () => {
     balance = 3000;
-    open();
+    open(null, { ...table, moneyMode: 'REAL' });
     expect(dialog.maxBb()).toBe(60);
     expect(dialog.bb()).toBe(60);
     fixture.detectChanges();
-    expect(el('buyin-balance').textContent).toContain('3,000');
+    expect(el('buyin-balance').textContent).toContain('3,000 birr');
+    expect(el('buyin-charge').textContent).toContain('3,000 birr');
     expect((el('buyin-preset-80BB') as HTMLButtonElement).disabled).toBe(true);
     expect((el('buyin-preset-60BB') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('never caps free chips by the wallet, and says they cost nothing', () => {
+    balance = 3000;
+    open(null, { ...table, moneyMode: 'PLAY' });
+    expect(dialog.maxBb()).toBe(100);
+    fixture.detectChanges();
+    expect(el('buyin-balance').textContent!.trim()).toBe('Free chips');
+    expect(el('buyin-charge').textContent).toContain('Nothing');
+  });
+
+  it('uses the table\'s own buy-in range when it has one', () => {
+    open(null, { ...table, minBuyIn: 1000, maxBuyIn: 2500 });
+    expect(dialog.minChips()).toBe(1000);
+    expect(dialog.maxChips()).toBe(2500);
+    expect(dialog.bb()).toBe(50);
   });
 
   it('takes the seat with the amount chosen, and hands back what the server answered', () => {

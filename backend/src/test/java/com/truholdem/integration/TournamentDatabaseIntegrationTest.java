@@ -79,7 +79,14 @@ import static org.mockito.Mockito.verify;
 @Import({ TestConfig.class, TestSecurityConfig.class })
 @TestPropertySource(properties = {
         "app.tournament.deal-delay-seconds=0",
-        "app.table.turn-seconds=60"
+        "app.table.turn-seconds=60",
+        // Its all-in boards are run out by the table clock, as on a server: it ticks here, while
+        // the other tests' contexts keep theirs still (application-test.properties).
+        "app.table.tick-ms=1000",
+        // ...and on a database of its own: the other contexts share one, where a running clock
+        // would deal and run out boards at their tables.
+        "spring.datasource.url=jdbc:h2:mem:truholdem_tournaments;DB_CLOSE_DELAY=-1;MODE=PostgreSQL;"
+                + "DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;LOCK_TIMEOUT=10000"
 })
 @DisplayName("Tournaments against the database")
 class TournamentDatabaseIntegrationTest {

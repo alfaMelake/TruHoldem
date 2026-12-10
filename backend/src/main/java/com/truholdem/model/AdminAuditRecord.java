@@ -19,7 +19,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "admin_audit_log", indexes = {
     @Index(name = "idx_audit_tournament", columnList = "tournament_id"),
-    @Index(name = "idx_audit_created", columnList = "created_at")
+    @Index(name = "idx_audit_created", columnList = "created_at"),
+    @Index(name = "idx_audit_target", columnList = "target_id")
 })
 public class AdminAuditRecord {
 

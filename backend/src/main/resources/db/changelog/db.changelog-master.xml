@@ -33,5 +33,8 @@
     <include file="db/changelog/26-pot-settlement.xml"/>
     <include file="db/changelog/27-run-it-twice.xml"/>
     <include file="db/changelog/28-run-it-records.xml"/>
+    <include file="db/changelog/29-wallet-ledger.xml"/>
+    <include file="db/changelog/30-cash-tables-on-wallet.xml"/>
+    <include file="db/changelog/31-rake.xml"/>
 
 </databaseChangeLog>

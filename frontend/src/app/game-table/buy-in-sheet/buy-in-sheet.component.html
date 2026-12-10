@@ -27,7 +27,13 @@
 			</div>
 			<div class="bi-fact is-plain">
 				<dt>Available balance:</dt>
-				<dd [attr.data-cy]="cy() + '-balance'">{{ balance() === null ? '—' : (balance() | number) }}</dd>
+				@if (money() === 'PLAY') {
+					<dd [attr.data-cy]="cy() + '-balance'">Free chips</dd>
+				} @else if (money() === 'REAL') {
+					<dd [attr.data-cy]="cy() + '-balance'">{{ balance() === null ? '—' : (balance() | number) + ' birr' }}</dd>
+				} @else {
+					<dd [attr.data-cy]="cy() + '-balance'">{{ balance() === null ? '—' : (balance() | number) }}</dd>
+				}
 			</div>
 			<div class="bi-fact">
 				<!-- A bank card. -->
@@ -45,7 +51,13 @@
 					<path d="M14.2 12.2h3.1M18 12.2h3.4" stroke="#a5671f" stroke-width="1" />
 				</svg>
 				<dt>You will be charged:</dt>
-				<dd [attr.data-cy]="cy() + '-charge'">{{ amount() | number }}</dd>
+				@if (money() === 'PLAY') {
+					<dd [attr.data-cy]="cy() + '-charge'">Nothing ({{ amount() | number }} free chips)</dd>
+				} @else if (money() === 'REAL') {
+					<dd [attr.data-cy]="cy() + '-charge'">{{ amount() | number }} birr</dd>
+				} @else {
+					<dd [attr.data-cy]="cy() + '-charge'">{{ amount() | number }}</dd>
+				}
 			</div>
 		</dl>
 

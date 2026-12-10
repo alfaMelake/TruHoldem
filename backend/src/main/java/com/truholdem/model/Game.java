@@ -294,6 +294,71 @@ public class Game {
     private String lobbyKey;
 
     /**
+     * Whether the table plays for money ({@link TableMoneyMode}). Changes only while nobody is
+     * seated; tournament tables are always {@link TableMoneyMode#PLAY}.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "money_mode", length = 8, columnDefinition = "varchar(8) not null default 'PLAY'")
+    private TableMoneyMode moneyMode = TableMoneyMode.PLAY;
+
+    /**
+     * The mode the table changes to as soon as its last player has gone: set when the
+     * platform's real-money setting changed while people were playing. Until then the table
+     * takes no new players.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pending_money_mode", length = 8)
+    private TableMoneyMode pendingMoneyMode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "game_type", length = 16, columnDefinition = "varchar(16) not null default 'NLHE'")
+    private GameType gameType = GameType.NLHE;
+
+    /** The smallest buy-in, and refill, in big blinds. */
+    @Column(name = "min_buy_in_bb", columnDefinition = "integer not null default 40")
+    private int minBuyInBb = 40;
+
+    /** The largest buy-in, and the most a stack may be topped up to, in big blinds. */
+    @Column(name = "max_buy_in_bb", columnDefinition = "integer not null default 100")
+    private int maxBuyInBb = 100;
+
+    /** False when administrators have closed the table to new players; those seated play on. */
+    @Column(name = "accepting_players", columnDefinition = "boolean not null default true")
+    private boolean acceptingPlayers = true;
+
+    /** False when administrators have taken the table out of service: not listed, no new players. */
+    @Column(name = "active", columnDefinition = "boolean not null default true")
+    private boolean active = true;
+
+    /**
+     * The rake rule in force when the hand being played was dealt: the hand is raked by it, however
+     * the rule changes before the hand ends. Null at a table that takes no rake.
+     */
+    @Column(name = "rake_rule_id")
+    @JsonIgnore
+    private UUID rakeRuleId;
+
+    /** When the hand being played (or the last one) was dealt: how long it has been running. */
+    @Column(name = "hand_started_at")
+    private Instant handStartedAt;
+
+    public Instant getHandStartedAt() {
+        return handStartedAt;
+    }
+
+    public void setHandStartedAt(Instant handStartedAt) {
+        this.handStartedAt = handStartedAt;
+    }
+
+    public UUID getRakeRuleId() {
+        return rakeRuleId;
+    }
+
+    public void setRakeRuleId(UUID rakeRuleId) {
+        this.rakeRuleId = rakeRuleId;
+    }
+
+    /**
      * The ante for the current level, paid by the big blind for the whole table (the
      * big blind ante the TDA recommends). Zero at cash tables and in early levels.
      */
@@ -425,10 +490,10 @@ public class Game {
         return Math.max(0, maxSeats - players.size());
     }
 
-    /** True when someone may still sit down here. */
+    /** True when someone may still sit down here: a free seat, and a table taking new players. */
     @JsonProperty("joinable")
     public boolean isJoinable() {
-        return tableStatus != TableStatus.CLOSED && getOpenSeats() > 0;
+        return tableStatus != TableStatus.CLOSED && getOpenSeats() > 0 && isTakingNewPlayers();
     }
 
     /**
@@ -1120,6 +1185,89 @@ public class Game {
     @JsonIgnore
     public boolean isLobbyTable() {
         return lobbyKey != null;
+    }
+
+    public TableMoneyMode getMoneyMode() {
+        return moneyMode == null ? TableMoneyMode.PLAY : moneyMode;
+    }
+
+    public void setMoneyMode(TableMoneyMode moneyMode) {
+        this.moneyMode = moneyMode;
+    }
+
+    /** Whether every chip here is money from a wallet. Never a tournament table. */
+    @JsonIgnore
+    public boolean isRealMoney() {
+        return !isTournamentTable() && getMoneyMode() == TableMoneyMode.REAL;
+    }
+
+    public TableMoneyMode getPendingMoneyMode() {
+        return pendingMoneyMode;
+    }
+
+    public void setPendingMoneyMode(TableMoneyMode pendingMoneyMode) {
+        this.pendingMoneyMode = pendingMoneyMode;
+    }
+
+    public GameType getGameType() {
+        return gameType == null ? GameType.NLHE : gameType;
+    }
+
+    public void setGameType(GameType gameType) {
+        this.gameType = gameType;
+    }
+
+    public int getMinBuyInBb() {
+        return minBuyInBb > 0 ? minBuyInBb : 40;
+    }
+
+    public void setMinBuyInBb(int minBuyInBb) {
+        this.minBuyInBb = minBuyInBb;
+    }
+
+    public int getMaxBuyInBb() {
+        return maxBuyInBb > 0 ? maxBuyInBb : 100;
+    }
+
+    public void setMaxBuyInBb(int maxBuyInBb) {
+        this.maxBuyInBb = maxBuyInBb;
+    }
+
+    /** The smallest buy-in, in chips. */
+    @JsonIgnore
+    public int getMinBuyIn() {
+        return Math.multiplyExact(getBigBlind(), getMinBuyInBb());
+    }
+
+    /** The largest buy-in, and the most a stack may be topped up to, in chips. */
+    @JsonIgnore
+    public int getMaxBuyIn() {
+        return Math.multiplyExact(getBigBlind(), getMaxBuyInBb());
+    }
+
+    public boolean isAcceptingPlayers() {
+        return acceptingPlayers;
+    }
+
+    public void setAcceptingPlayers(boolean acceptingPlayers) {
+        this.acceptingPlayers = acceptingPlayers;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
+    }
+
+    /**
+     * Whether a new player may sit down here: in service, open to new players, not waiting to
+     * change between free chips and money, and not closed.
+     */
+    @JsonIgnore
+    public boolean isTakingNewPlayers() {
+        return active && acceptingPlayers && pendingMoneyMode == null && tableStatus != TableStatus.CLOSED;
     }
 
     public int getAnte() {

@@ -40,6 +40,9 @@ import com.truholdem.model.PotDistribution;
 import com.truholdem.model.PotShare;
 import com.truholdem.model.Pots;
 import com.truholdem.model.RakePolicy;
+import com.truholdem.model.LedgerTransactionKind;
+import com.truholdem.model.TableMoneyMode;
+import com.truholdem.model.TableSession;
 import com.truholdem.model.TableStatus;
 import com.truholdem.dto.PotSettlementDto;
 import com.truholdem.repository.GameRepository;
@@ -149,6 +152,82 @@ public class PokerGameService {
 
     public void setRakePolicy(RakePolicy rakePolicy) {
         this.rakePolicy = rakePolicy == null ? RakePolicy.NONE : rakePolicy;
+    }
+
+    /**
+     * Where a cash table's chips meet the players' wallets: buy-ins, refills and top-ups taken
+     * from them, stacks given back, sessions recorded. Not wired in services built by hand (unit
+     * tests), where every table plays for free chips as before.
+     */
+    private TableMoneyService tableMoney;
+
+    @Autowired(required = false)
+    public void setTableMoney(TableMoneyService tableMoney) {
+        this.tableMoney = tableMoney;
+    }
+
+    /**
+     * The house's share of real-money hands: the rule each hand is dealt under, the rake it pays,
+     * and its posting to the ledger. Not wired in services built by hand (unit tests), which keep
+     * the rake policy they set themselves.
+     */
+    private RakeService rakeService;
+
+    /** Administrators' settings; not wired in services built by hand (unit tests). */
+    private PlatformSettingsService platformSettings;
+
+    @Autowired(required = false)
+    public void setPlatformSettings(PlatformSettingsService platformSettings) {
+        this.platformSettings = platformSettings;
+    }
+
+    /**
+     * How long a seat sitting out, or busted, is held: the administrators' setting when there is
+     * one, otherwise the server's configured {@code app.table.refill-seconds}.
+     */
+    int awaySeconds() {
+        if (platformSettings != null) {
+            String set = platformSettings.getCached(com.truholdem.model.SettingKey.CASH_AWAY_SECONDS);
+            if (set != null && !set.isBlank()) {
+                return Integer.parseInt(set);
+            }
+        }
+        return refillSeconds;
+    }
+
+    /**
+     * Whether cash tables offer straddles: the administrators' setting when there is one,
+     * otherwise the server's configured {@code app.table.straddles}. Asked as each straddle is
+     * offered, so a change reaches the next deal (or, at worst, ends the straddles of this one).
+     */
+    boolean straddlesOffered() {
+        return switchedOn(com.truholdem.model.SettingKey.CASH_STRADDLES, straddles);
+    }
+
+    /**
+     * Whether players all in at a cash table are asked to run the board twice: the
+     * administrators' setting when there is one, otherwise {@code app.table.run-it-twice}.
+     */
+    boolean runItTwiceOffered() {
+        return switchedOn(com.truholdem.model.SettingKey.CASH_RUN_IT_TWICE, runItTwice);
+    }
+
+    private boolean switchedOn(com.truholdem.model.SettingKey key, boolean configured) {
+        if (platformSettings != null) {
+            String set = platformSettings.getCached(key);
+            if (set != null && !set.isBlank()) {
+                return Boolean.parseBoolean(set);
+            }
+        }
+        return configured;
+    }
+
+    @Autowired(required = false)
+    public void setRakeService(RakeService rakeService) {
+        this.rakeService = rakeService;
+        if (rakeService != null) {
+            this.rakePolicy = rakeService;
+        }
     }
 
     HandSettlement lastSettlement() {
@@ -515,6 +594,8 @@ public class PokerGameService {
         game.setTurnSeconds(turnSeconds);
         game.setTableStatus(TableStatus.WAITING);
         game.setCreatedByUserId(ownerId);
+        // A new cash table plays the way the platform's real-money setting says now.
+        game.setMoneyMode(tableMoney == null ? TableMoneyMode.PLAY : tableMoney.desiredMode());
 
         Game saved = gameRepository.save(game);
         logger.info("Created table {} ({}) with {} seats, blinds {}/{}",
@@ -533,6 +614,12 @@ public class PokerGameService {
     @Transactional(readOnly = true)
     public List<Game> listTables() {
         return gameRepository.findLobbyTables(List.of(TableStatus.WAITING, TableStatus.RUNNING));
+    }
+
+    /** Every cash table, listed or not, in or out of service: for administrators. */
+    @Transactional(readOnly = true)
+    public List<Game> listCashTables() {
+        return gameRepository.findCashTables();
     }
 
     /**
@@ -684,11 +771,11 @@ public class PokerGameService {
         Game game = findGameById(gameId);
         rejectTournamentTable(game, "Tournament seats are assigned by the tournament");
 
-        int min = game.getBigBlind() * MIN_BUY_IN_BIG_BLINDS;
-        int max = game.getBigBlind() * MAX_BUY_IN_BIG_BLINDS;
+        int min = game.getMinBuyIn();
+        int max = game.getMaxBuyIn();
         if (buyIn < min || buyIn > max) {
             throw new IllegalArgumentException("Buy-in must be between " + min + " and " + max
-                    + " (" + MIN_BUY_IN_BIG_BLINDS + " to " + MAX_BUY_IN_BIG_BLINDS + " big blinds)");
+                    + " (" + game.getMinBuyInBb() + " to " + game.getMaxBuyInBb() + " big blinds)");
         }
         if (seatPosition != null && (seatPosition < 0 || seatPosition >= game.getMaxSeats())) {
             throw new IllegalArgumentException("This table has no seat " + (seatPosition + 1));
@@ -712,6 +799,9 @@ public class PokerGameService {
         if (userId == null) {
             throw new IllegalArgumentException("You must be signed in to take a seat");
         }
+        if (tableMoney != null) {
+            tableMoney.requireMayPlay(userId);
+        }
 
         String trimmedName = playerName.trim();
 
@@ -731,6 +821,15 @@ public class PokerGameService {
                 throw new IllegalStateException("You are already seated at this table");
             }
             return reclaimSeat(game, existing, startingChips);
+        }
+
+        // Closed to new players by an administrator, out of service, or waiting to change between
+        // free chips and money once its players have gone.
+        if (!game.isTakingNewPlayers()) {
+            throw new IllegalStateException(game.getPendingMoneyMode() != null
+                    ? "This table is changing to " + (game.getPendingMoneyMode() == TableMoneyMode.REAL ? "real money" : "free chips")
+                            + " once its players have left, and is not taking new players until then"
+                    : "This table is not taking new players");
         }
 
         // Somebody else's seat wears this name. Two seats answering to the same name
@@ -774,8 +873,16 @@ public class PokerGameService {
         // (see planPositions); a table that cannot otherwise deal takes them straight in.
         player.setWaitingForBigBlind(true);
 
+        // At a real-money table the buy-in is paid from the wallet here, in this transaction:
+        // refused (and nothing seated) if the wallet does not cover it.
+        if (tableMoney != null) {
+            tableMoney.openSession(game, player);
+            tableMoney.bringIn(game, player, startingChips, LedgerTransactionKind.BUY_IN, null);
+        }
+
         // The buy-in is the only chips that come to the table.
         accounting.verify(game, before, startingChips, "buy-in by " + trimmedName);
+        requireEscrowMatches(game, "buy-in by " + trimmedName);
         Game saved = gameRepository.save(game);
         // Counts as present from the moment they sit down, so a seat is never swept for
         // silence before its page has had a chance to check in for the first time.
@@ -820,6 +927,20 @@ public class PokerGameService {
         String name = game.getName();
         int seatsTaken = game.getPlayers().size();
 
+        // Every stack goes back to its player before the table goes -- at a real-money table,
+        // to their wallet -- and the escrow is left empty.
+        if (tableMoney != null) {
+            List<Player> seats = game.getPlayers().stream()
+                    .sorted(Comparator.comparing(Player::getUserId, Comparator.nullsLast(Comparator.naturalOrder())))
+                    .toList();
+            for (Player p : seats) {
+                tableMoney.cashOut(game, p, (long) p.getChips() + p.getPendingTopUp(), TableSession.EndReason.TABLE_REMOVED);
+                p.setChips(0);
+                p.setPendingTopUp(0);
+            }
+            requireEscrowMatches(game, "removing the table");
+        }
+
         game.getPlayers().forEach(p -> presenceService.forget(gameId, p.getId()));
         gameRepository.delete(game);
 
@@ -841,6 +962,17 @@ public class PokerGameService {
      */
     @CacheEvict(value = "games", key = "#gameId")
     public Game leaveTable(UUID gameId, UUID playerId) {
+        return leaveTable(gameId, playerId, TableSession.EndReason.LEFT);
+    }
+
+    /**
+     * Gives up a seat, saying why: the player left, or the table clock gave it up (no page
+     * open, an away countdown run out). At a real-money table the stack goes back to the
+     * player's wallet as the seat goes -- now between hands, or when the hand the seat is still
+     * in has been settled.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game leaveTable(UUID gameId, UUID playerId, TableSession.EndReason reason) {
         Game game = findGameById(gameId);
         rejectTournamentTable(game,
                 "You cannot leave a tournament table -- your chips stay in play until you are eliminated");
@@ -851,6 +983,7 @@ public class PokerGameService {
 
         // A seat given up takes its stack, and any top-up waiting, away from the table with it.
         long leftWith = 0;
+        boolean released = false;
         boolean midHand = game.getTableStatus() == TableStatus.RUNNING && !game.isFinished();
         if (midHand) {
             player.setLeaving(true);
@@ -862,14 +995,22 @@ public class PokerGameService {
             // of waiting for a deal that a table down to one player will never reach.
             if (game.getTableStatus() != TableStatus.RUNNING || game.isFinished()) {
                 leftWith = (long) player.getChips() + player.getPendingTopUp();
-                releaseSeat(game, player);
+                released = true;
             }
         } else {
             leftWith = (long) player.getChips() + player.getPendingTopUp();
+            released = true;
+        }
+        if (released) {
+            if (tableMoney != null) {
+                tableMoney.cashOut(game, player, leftWith, reason);
+            }
             releaseSeat(game, player);
         }
 
         accounting.verify(game, before, -leftWith, "leaving by " + player.getName());
+        requireEscrowMatches(game, "leaving by " + player.getName());
+        changeModeIfEmpty(game);
         Game saved = gameRepository.save(game);
         notificationService.broadcastGameUpdate(saved);
 
@@ -898,6 +1039,25 @@ public class PokerGameService {
         game.markSeatingChanged();
         boolean handInProgress = game.getTableStatus() == TableStatus.RUNNING && !game.isFinished();
         boolean stillInHand = handInProgress && !seat.isFolded();
+        if (!stillInHand) {
+            // Not back to a hand they are still in: this is sitting down again, with a new buy-in,
+            // so the table has to be taking players -- and the stack they left with goes back to
+            // their wallet first, ending the stay it belonged to.
+            if (!game.isTakingNewPlayers()) {
+                throw new IllegalStateException("This table is not taking new players");
+            }
+            // At a real-money table, chips this seat put into the hand still being played belong to
+            // that hand until it is settled -- some may yet come back to the seat. Sitting down again
+            // with a new buy-in waits until then, so each stay at the table answers, in money, for its
+            // own hands. (Free-chip tables keep their old behaviour: straight back in.)
+            if (game.isRealMoney() && handInProgress
+                    && (seat.getTotalBetInRound() + seat.getRefundedInHand() > 0 || seat.getDeadInHand() > 0)) {
+                throw new IllegalStateException("You can take your seat again when this hand is over");
+            }
+            if (tableMoney != null) {
+                tableMoney.cashOut(game, seat, leftWith, TableSession.EndReason.REJOINED);
+            }
+        }
         seat.setLeaving(false);
         seat.setAway(false);
         seat.setRefillDeadline(null);
@@ -917,11 +1077,16 @@ public class PokerGameService {
             // dealt in from the next one.
             seat.setFolded(handInProgress);
             seat.setSittingOut(handInProgress);
+            if (tableMoney != null) {
+                tableMoney.openSession(game, seat);
+                tableMoney.bringIn(game, seat, startingChips, LedgerTransactionKind.BUY_IN, null);
+            }
         }
 
         // Back in the same hand: nothing comes or goes. Otherwise the stack they left with went
         // with them, and the new buy-in comes in its place.
         accounting.verify(game, before, stillInHand ? 0 : startingChips - leftWith, "rejoining by " + seat.getName());
+        requireEscrowMatches(game, "rejoining by " + seat.getName());
         Game saved = gameRepository.save(game);
         presenceService.touch(game.getId(), seat.getId());
         recorder.record(() -> playerStatisticsService.startSession(seat.getName()));
@@ -1004,19 +1169,192 @@ public class PokerGameService {
      * wrong seat.
      */
     private long removeDepartedSeats(Game game) {
-        long[] took = {0};
-        game.getPlayers().removeIf(p -> {
-            // A busted seat with a refill deadline is held for its player until the
-            // deadline passes; the table clock gives it up then.
-            boolean departed = p.isLeaving() || (p.getChips() <= 0 && p.getRefillDeadline() == null);
-            if (departed) {
-                took[0] += (long) p.getChips() + p.getPendingTopUp();
-                presenceService.forget(game.getId(), p.getId());
-                p.setGame(null);
+        // A busted seat with a refill deadline is held for its player until the deadline passes;
+        // the table clock gives it up then. Taken in a fixed order (by account), so two tables
+        // sweeping the same two players lock their wallets the same way round.
+        List<Player> departed = game.getPlayers().stream()
+                .filter(p -> p.isLeaving() || (p.getChips() <= 0 && p.getRefillDeadline() == null))
+                .sorted(Comparator.comparing(Player::getUserId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        long took = 0;
+        for (Player p : departed) {
+            long stack = (long) p.getChips() + p.getPendingTopUp();
+            took += stack;
+            if (tableMoney != null && !game.isTournamentTable()) {
+                // Whatever the seat still holds goes back to its player's wallet now.
+                tableMoney.cashOut(game, p, stack,
+                        p.isLeaving() ? TableSession.EndReason.SWEPT : TableSession.EndReason.BUSTED);
             }
-            return departed;
-        });
-        return took[0];
+            presenceService.forget(game.getId(), p.getId());
+        }
+        if (!departed.isEmpty()) {
+            game.getPlayers().removeAll(departed);
+            departed.forEach(p -> p.setGame(null));
+        }
+        return took;
+    }
+
+    /**
+     * Between hands, gives up the seats whose players have gone -- left during a hand, or busted
+     * without a refill countdown -- and returns their stacks to their wallets. The table clock
+     * does this for a table that is not about to deal, so money never sits on a seat nobody is
+     * coming back to just because no next hand comes.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game releaseDepartedSeats(UUID gameId) {
+        Game game = findGameById(gameId);
+        if (game.isTournamentTable() || game.isHandInProgress()) {
+            return game;
+        }
+        ChipAccountingService.Snapshot before = accounting.snapshot(game);
+        long departed = removeDepartedSeats(game);
+        accounting.verify(game, before, -departed, "releasing departed seats");
+        requireEscrowMatches(game, "releasing departed seats");
+        changeModeIfEmpty(game);
+        game.markSeatingChanged();
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
+    }
+
+    /** Requires a real-money table's escrow to hold exactly the money behind its chips. */
+    private void requireEscrowMatches(Game game, String operation) {
+        if (tableMoney != null) {
+            tableMoney.requireEscrowMatches(game, operation);
+        }
+    }
+
+    /**
+     * Changes the table between free chips and money if the platform's setting asked it to and its
+     * last player has now gone.
+     */
+    private void changeModeIfEmpty(Game game) {
+        TableMoneyMode pending = game.getPendingMoneyMode();
+        if (pending == null || !game.getPlayers().isEmpty()) {
+            return;
+        }
+        // Empty: whatever was in the escrow has gone back to the players.
+        requireEscrowMatches(game, "changing to " + pending);
+        game.setMoneyMode(pending);
+        game.setPendingMoneyMode(null);
+        logger.info("Table {} ({}) now plays for {}", game.getName(), game.getId(),
+                pending == TableMoneyMode.REAL ? "real money" : "free chips");
+    }
+
+    /**
+     * An administrator's settings for a cash table. The name and the time to act can change at any
+     * moment (a turn already running keeps its clock); the stakes, the seats and the buy-in range
+     * only while nobody is seated -- changing them under somebody who bought in for the old ones
+     * is not on.
+     *
+     * @throws IllegalArgumentException for settings the table cannot have
+     * @throws IllegalStateException    for stakes, seats or buy-in changed with players seated
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game configureCashTable(UUID gameId, String name, int smallBlind, int bigBlind, int maxSeats,
+                                   int minBuyInBb, int maxBuyInBb, Integer turnSeconds) {
+        Game game = findGameById(gameId);
+        rejectTournamentTable(game, "A tournament table is set up by its tournament");
+        if (name == null || name.isBlank() || name.trim().length() > 100) {
+            throw new IllegalArgumentException("A table needs a name of at most 100 characters");
+        }
+        if (smallBlind <= 0 || bigBlind <= smallBlind) {
+            throw new IllegalArgumentException("The big blind must be larger than a positive small blind");
+        }
+        if (maxSeats < MIN_SEATS_PER_TABLE || maxSeats > MAX_CASH_SEATS) {
+            throw new IllegalArgumentException("A cash table has " + MIN_SEATS_PER_TABLE + " to " + MAX_CASH_SEATS + " seats");
+        }
+        if (minBuyInBb < 1 || maxBuyInBb < minBuyInBb || maxBuyInBb > 1000) {
+            throw new IllegalArgumentException("The buy-in range is at least 1 big blind, its top no lower than its bottom");
+        }
+        if (turnSeconds != null && (turnSeconds < 10 || turnSeconds > 120)) {
+            throw new IllegalArgumentException("The time to act is 10 to 120 seconds");
+        }
+        boolean stakesChange = game.getSmallBlind() != smallBlind || game.getBigBlind() != bigBlind
+                || game.getMaxSeats() != maxSeats || game.getMinBuyInBb() != minBuyInBb
+                || game.getMaxBuyInBb() != maxBuyInBb;
+        if (stakesChange && !game.getPlayers().isEmpty()) {
+            throw new IllegalStateException("Stakes, seats and the buy-in range change only while nobody is seated");
+        }
+        game.setName(name.trim());
+        if (stakesChange) {
+            game.setSmallBlind(smallBlind);
+            game.setBigBlind(bigBlind);
+            game.setMinRaiseAmount(bigBlind);
+            game.setMaxSeats(maxSeats);
+            game.setMinBuyInBb(minBuyInBb);
+            game.setMaxBuyInBb(maxBuyInBb);
+        }
+        if (turnSeconds != null) {
+            game.setTurnSeconds(turnSeconds);
+        }
+        game.markSeatingChanged();
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
+    }
+
+    /**
+     * Opens or closes a cash table: {@code active} false takes it out of service (out of the lobby,
+     * no new players); {@code accepting} false keeps it listed but takes no new players. Either way
+     * the players seated play on and leave with their stacks; null leaves that flag as it is.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game setTableAvailability(UUID gameId, Boolean active, Boolean accepting) {
+        Game game = findGameById(gameId);
+        rejectTournamentTable(game, "A tournament table is opened and closed by its tournament");
+        if (active != null) {
+            game.setActive(active);
+        }
+        if (accepting != null) {
+            game.setAcceptingPlayers(accepting);
+        }
+        game.markSeatingChanged();
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
+    }
+
+    /** Makes a cash table one of the lobby's, under a key no configured table uses. */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game listInLobby(UUID gameId, String lobbyKey) {
+        Game game = findGameById(gameId);
+        rejectTournamentTable(game, "A tournament table cannot be a lobby table");
+        game.setLobbyKey(lobbyKey);
+        return gameRepository.save(game);
+    }
+
+    /**
+     * Puts a cash table in the money mode the platform's setting asks for: at once if nobody is
+     * seated, otherwise once its last player has gone (meanwhile it takes no new players). A mode
+     * never changes under a player's chips.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game applyMoneyMode(UUID gameId, TableMoneyMode desired) {
+        Game game = findGameById(gameId);
+        if (game.isTournamentTable()) {
+            return game;
+        }
+        boolean changed = false;
+        if (game.getMoneyMode() == desired) {
+            if (game.getPendingMoneyMode() != null) {
+                game.setPendingMoneyMode(null);
+                changed = true;
+            }
+        } else if (game.getPendingMoneyMode() != desired) {
+            game.setPendingMoneyMode(desired);
+            changed = true;
+        }
+        if (game.getPendingMoneyMode() != null && game.getPlayers().isEmpty()) {
+            changeModeIfEmpty(game);
+            changed = true;
+        }
+        if (!changed) {
+            return game;
+        }
+        Game saved = gameRepository.save(game);
+        notificationService.broadcastGameUpdate(saved);
+        return saved;
     }
 
     /** The seat a given account holds at a table, if it holds one. */
@@ -1111,6 +1449,10 @@ public class PokerGameService {
         if (straddler != null) {
             offerStraddle(game, straddler);
         }
+        // The rake rule this hand is played under: kept on the table, so a rule changed while the
+        // hand is being played applies from the next hand, never to this one.
+        game.setRakeRuleId(rakeService == null ? null : rakeService.ruleIdInForce(game));
+        game.setHandStartedAt(Instant.now());
 
         Game saved = gameRepository.save(game);
         // Taken now, as the hand was dealt: a hand the blinds decide is over before it is recorded.
@@ -1129,6 +1471,7 @@ public class PokerGameService {
 
         // Blinds, antes and any runout only move chips into the pot; the seats that went took theirs.
         accounting.verify(saved, before, -departed, "dealing hand " + saved.getHandNumber());
+        requireEscrowMatches(saved, "dealing hand " + saved.getHandNumber());
         notificationService.broadcastGameUpdate(saved);
         metricsService.incrementGamesCreated();
         metricsService.setActivePlayers(saved.getPlayers().size());
@@ -1589,7 +1932,7 @@ public class PokerGameService {
      * have seen their cards, and somebody else has to be able to bet against it.
      */
     private Player nextStraddler(Game game, Player lastPoster) {
-        if (!straddles || game.isTournamentTable()) {
+        if (game.isTournamentTable() || !straddlesOffered()) {
             return null;
         }
         if (game.getPlayers().stream().filter(Player::canAct).count() < 2) {
@@ -2024,10 +2367,10 @@ public class PokerGameService {
     // ------------------------------------------------------------------
 
     private boolean offersRunItTwice(Game game) {
-        return runItTwice
-                && !game.isTournamentTable()
+        return !game.isTournamentTable()
                 && game.getCommunityCards().size() < 5
-                && game.getPlayersStillInHand().size() >= 2;
+                && game.getPlayersStillInHand().size() >= 2
+                && runItTwiceOffered();
     }
 
     private void openRunItDecision(Game game) {
@@ -2407,6 +2750,9 @@ public class PokerGameService {
         accounting.verify(game, before, 0, operation);
         HandSettlement record = recordSettlement(game, stillIn, putIn, totalInPot, result, boards, won,
                 log.toString().trim());
+        if (rakeService != null) {
+            rakeService.describe(record, game, plan.pots());
+        }
         if (!record.balances()) {
             throw accounting.reject(game, operation, List.of("the settlement record does not balance"));
         }
@@ -2414,6 +2760,12 @@ public class PokerGameService {
             settlementRecords.save(record);
         }
         lastSettlement = record;
+        // The rake leaves the table for the house: one ledger transaction, keyed by table and hand,
+        // in this same transaction -- and the table's escrow still holds exactly its chips' money.
+        if (rakeService != null) {
+            rakeService.collect(game, record, rake);
+        }
+        requireEscrowMatches(game, operation);
 
         ShowdownResult showdown = new ShowdownResult(allWinners, paidOut, buildWinMessage(allWinners));
         // Before the record is finished: finishing it saves it and closes it.
@@ -2629,7 +2981,7 @@ public class PokerGameService {
         // big in the meantime takes only what still fits.
         // What does not fit -- the stack won big in the meantime -- is not thrown away: it waits,
         // and joins the stack at the end of a later hand when it does fit.
-        int maxStack = game.getBigBlind() * MAX_BUY_IN_BIG_BLINDS;
+        int maxStack = game.getMaxBuyIn();
         for (Player p : game.getPlayers()) {
             if (p.getPendingTopUp() > 0) {
                 int fits = Math.max(0, maxStack - p.getChips());
@@ -2654,7 +3006,7 @@ public class PokerGameService {
         // this hand was still being played. Both keep the seat for a while, to come back
         // (or refill) if they want to. A tournament bust is the tournament's business.
         if (!game.isTournamentTable()) {
-            Instant deadline = Instant.now().plusSeconds(refillSeconds);
+            Instant deadline = Instant.now().plusSeconds(awaySeconds());
             game.getPlayers().stream()
                     .filter(p -> isAwayMode(p) && p.getRefillDeadline() == null)
                     .forEach(p -> p.setRefillDeadline(deadline));
@@ -2746,9 +3098,22 @@ public class PokerGameService {
      */
     @CacheEvict(value = "games", key = "#gameId")
     public Game refill(UUID gameId, UUID playerId, int amount) {
+        return refill(gameId, playerId, amount, null);
+    }
+
+    /**
+     * Refills, with the client's key for this request: at a real-money table the refill is paid
+     * from the wallet, and the same key sent again refills once.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game refill(UUID gameId, UUID playerId, int amount, String clientKey) {
         Game game = findGameById(gameId);
         rejectTournamentTable(game, "Tournament chips cannot be refilled");
         Player player = findPlayerInGame(game, playerId);
+        if (tableMoney != null && tableMoney.alreadyApplied(game, player, LedgerTransactionKind.REBUY, clientKey)) {
+            // This very refill was made already, and the stack it made is what the checks below would see.
+            return game;
+        }
 
         if (player.isLeaving()) {
             throw new IllegalStateException("This seat has been given up");
@@ -2759,20 +3124,29 @@ public class PokerGameService {
         if (isInLiveHand(game, player)) {
             throw new IllegalStateException("You are still in this hand: refill when it is over");
         }
-        int min = game.getBigBlind() * MIN_REFILL_BIG_BLINDS;
-        int max = game.getBigBlind() * MAX_REFILL_BIG_BLINDS;
+        // A refill is a buy-in: the table's own range.
+        int min = game.getMinBuyIn();
+        int max = game.getMaxBuyIn();
         if (amount < min || amount > max) {
             throw new IllegalArgumentException("Refill must be between " + min + " and " + max);
         }
 
         // Refilling is coming back: it ends away mode whichever way the seat got there.
         ChipAccountingService.Snapshot before = accounting.snapshot(game);
+        if (tableMoney != null) {
+            tableMoney.requireMayPlay(player.getUserId());
+            if (!tableMoney.bringIn(game, player, amount, LedgerTransactionKind.REBUY, clientKey)) {
+                // This very refill was made already: nothing more to do.
+                return game;
+            }
+        }
         player.setChips(amount);
         player.setAway(false);
         player.setRefillDeadline(null);
         waitIfBlindsOwed(player);
 
         accounting.verify(game, before, amount, "refill by " + player.getName());
+        requireEscrowMatches(game, "refill by " + player.getName());
         Game saved = gameRepository.save(game);
         presenceService.touch(gameId, playerId);
         notificationService.broadcastGameUpdate(saved);
@@ -2792,9 +3166,22 @@ public class PokerGameService {
      */
     @CacheEvict(value = "games", key = "#gameId")
     public Game topUp(UUID gameId, UUID playerId, int amount) {
+        return topUp(gameId, playerId, amount, null);
+    }
+
+    /**
+     * Tops up, with the client's key for this request: at a real-money table the chips are paid
+     * from the wallet, and the same key sent again adds them once.
+     */
+    @CacheEvict(value = "games", key = "#gameId")
+    public Game topUp(UUID gameId, UUID playerId, int amount, String clientKey) {
         Game game = findGameById(gameId);
         rejectTournamentTable(game, "Chips cannot be added at a tournament table");
         Player player = findPlayerInGame(game, playerId);
+        if (tableMoney != null && tableMoney.alreadyApplied(game, player, LedgerTransactionKind.TOP_UP, clientKey)) {
+            // This very top-up was made already: the room left below no longer counts it.
+            return game;
+        }
 
         if (player.isLeaving()) {
             throw new IllegalStateException("This seat has been given up");
@@ -2805,10 +3192,10 @@ public class PokerGameService {
         if (amount <= 0) {
             throw new IllegalArgumentException("Add at least one chip");
         }
-        int room = game.getBigBlind() * MAX_BUY_IN_BIG_BLINDS - player.getChips() - player.getPendingTopUp();
+        int room = game.getMaxBuyIn() - player.getChips() - player.getPendingTopUp();
         if (room <= 0) {
             throw new IllegalStateException("Your stack is already at the table maximum of "
-                    + MAX_BUY_IN_BIG_BLINDS + " big blinds");
+                    + game.getMaxBuyInBb() + " big blinds");
         }
         if (amount > room) {
             throw new IllegalArgumentException("You can add at most " + room + " chips");
@@ -2817,6 +3204,13 @@ public class PokerGameService {
         boolean inLiveHand = game.getTableStatus() == TableStatus.RUNNING && !game.isFinished()
                 && !player.isSittingOut();
         ChipAccountingService.Snapshot before = accounting.snapshot(game);
+        if (tableMoney != null) {
+            tableMoney.requireMayPlay(player.getUserId());
+            if (!tableMoney.bringIn(game, player, amount, LedgerTransactionKind.TOP_UP, clientKey)) {
+                // This very top-up was made already: nothing more to do.
+                return game;
+            }
+        }
         if (inLiveHand) {
             player.setPendingTopUp(player.getPendingTopUp() + amount);
         } else {
@@ -2824,6 +3218,7 @@ public class PokerGameService {
         }
 
         accounting.verify(game, before, amount, "top-up by " + player.getName());
+        requireEscrowMatches(game, "top-up by " + player.getName());
         Game saved = gameRepository.save(game);
         notificationService.broadcastGameUpdate(saved);
         logger.info("{} added {} chips at table {}{}", player.getName(), amount, gameId,
@@ -2860,7 +3255,7 @@ public class PokerGameService {
             boolean inLiveHand = game.getTableStatus() == TableStatus.RUNNING && !game.isFinished()
                     && !player.isSittingOut();
             if (!inLiveHand && player.getRefillDeadline() == null) {
-                player.setRefillDeadline(Instant.now().plusSeconds(refillSeconds));
+                player.setRefillDeadline(Instant.now().plusSeconds(awaySeconds()));
             }
         } else {
             if (player.getChips() > 0) {

@@ -10,6 +10,13 @@ interface AdminSection {
   path: string;
   label: string;
   icon: IconName;
+  /** Active only on this very path, not the sections beneath it. */
+  exact?: boolean;
+}
+
+interface AdminSectionGroup {
+  label: string;
+  sections: AdminSection[];
 }
 
 /**
@@ -17,14 +24,43 @@ interface AdminSection {
  *
  * Administrators only. The route is guarded here, and every call the sections make is
  * checked again by the server, which refuses anyone without the ADMIN role whatever this
- * client shows. Sections are listed in {@link SECTIONS}; cash-game management is meant to
- * be added there as a section of its own, beside the tournaments.
+ * client shows. Sections are listed in {@link SECTION_GROUPS}.
  */
-export const SECTIONS: AdminSection[] = [
-  { path: 'tournaments', label: 'Tournaments', icon: 'tournament' },
-  { path: 'hands', label: 'Hands', icon: 'cards' },
-  { path: 'audit', label: 'Audit log', icon: 'history' },
+export const SECTION_GROUPS: AdminSectionGroup[] = [
+  {
+    label: 'Cash games',
+    sections: [
+      { path: 'cash', label: 'Overview', icon: 'chart', exact: true },
+      { path: 'cash/tables', label: 'Tables', icon: 'table' },
+      { path: 'cash/live', label: 'Live', icon: 'eye' },
+      { path: 'cash/players', label: 'Players', icon: 'user' },
+      { path: 'cash/revenue', label: 'Revenue and rake', icon: 'chip-stack' },
+      { path: 'cash/reports', label: 'Reports', icon: 'clock' },
+      { path: 'cash/activity', label: 'Activity', icon: 'chip' },
+      { path: 'hands', label: 'Hands', icon: 'cards' },
+    ],
+  },
+  {
+    label: 'Wallet',
+    sections: [
+      { path: 'wallet/deposits', label: 'Deposits', icon: 'wallet' },
+      { path: 'wallet/withdrawals', label: 'Withdrawals', icon: 'send' },
+      { path: 'wallet/players', label: 'Player wallets', icon: 'user-solid' },
+      { path: 'wallet/reconciliation', label: 'Reconciliation', icon: 'check' },
+    ],
+  },
+  { label: 'Tournaments', sections: [{ path: 'tournaments', label: 'Tournaments', icon: 'tournament' }] },
+  {
+    label: 'System',
+    sections: [
+      { path: 'settings', label: 'Settings', icon: 'settings' },
+      { path: 'audit', label: 'Audit log', icon: 'history' },
+    ],
+  },
 ];
+
+/** Every section, in the order the rail shows them. */
+export const SECTIONS: AdminSection[] = SECTION_GROUPS.flatMap(g => g.sections);
 
 @Component({
   selector: 'app-admin-layout',
@@ -35,12 +71,16 @@ export const SECTIONS: AdminSection[] = [
     <div class="admin" data-cy="admin-layout">
       <nav class="admin-nav" aria-label="Administration">
         <span class="admin-title">Admin</span>
-        @for (section of sections; track section.path) {
-          <a class="admin-link" [routerLink]="section.path" routerLinkActive="is-active"
-            [attr.data-cy]="'admin-nav-' + section.path">
-            <app-icon [name]="section.icon" [size]="16" />
-            {{ section.label }}
-          </a>
+        @for (group of groups; track group.label) {
+          <span class="admin-group">{{ group.label }}</span>
+          @for (section of group.sections; track section.path) {
+            <a class="admin-link" [routerLink]="section.path" routerLinkActive="is-active"
+              [routerLinkActiveOptions]="{ exact: section.exact ?? false }"
+              [attr.data-cy]="'admin-nav-' + section.path.replace('/', '-')">
+              <app-icon [name]="section.icon" [size]="16" />
+              {{ section.label }}
+            </a>
+          }
         }
       </nav>
       <main class="admin-main">
@@ -60,6 +100,8 @@ export const SECTIONS: AdminSection[] = [
       border-right: 1px solid var(--border-subtle); }
     .admin-title { padding: 0 var(--space-3) var(--space-3); color: var(--text-muted); font-size: var(--text-2xs);
       text-transform: uppercase; letter-spacing: 0.08em; }
+    .admin-group { padding: var(--space-3) var(--space-3) var(--space-1); color: var(--text-faint); font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold); }
     .admin-link { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3);
       border-radius: var(--radius-sm); color: var(--text-secondary); font-size: var(--text-sm); text-decoration: none; }
     .admin-link:hover { background: var(--fill-subtle); color: var(--text-primary); }
@@ -74,6 +116,7 @@ export const SECTIONS: AdminSection[] = [
       .admin-nav { flex-direction: row; flex-wrap: wrap; align-items: center; padding: var(--space-3) var(--space-4);
         border-right: 0; border-bottom: 1px solid var(--border-subtle); }
       .admin-title { padding: 0 var(--space-2) 0 0; }
+      .admin-group { flex-basis: 100%; padding: var(--space-2) var(--space-1) 0; }
       .admin-main { padding: var(--space-4) var(--space-4) var(--space-8); }
     }
   `],
@@ -81,7 +124,7 @@ export const SECTIONS: AdminSection[] = [
 export class AdminLayoutComponent {
   private readonly router = inject(Router);
 
-  readonly sections = SECTIONS;
+  readonly groups = SECTION_GROUPS;
   /** Opened at /dev/admin: the real pages with sample data (development builds only). */
   readonly preview = isAdminPreview();
 

@@ -95,4 +95,88 @@ class AdminAuthorizationHttpTest {
         // A player's own view of a hand is theirs only: one they were not in is not found.
         assertThat(get("/v1/history/" + java.util.UUID.randomUUID() + "/settlement", player).statusCode()).isEqualTo(404);
     }
+
+    @Test
+    @DisplayName("the wallet's administration is for administrators only; a player's own wallet is theirs")
+    void walletAdministration() throws Exception {
+        String player = token("pat", false);
+        String admin = token("boss", true);
+
+        for (String path : new String[] {"/v1/admin/wallet/queues", "/v1/admin/wallet/deposits",
+                "/v1/admin/wallet/withdrawals", "/v1/admin/wallet/ledger", "/v1/admin/wallet/settings"}) {
+            HttpResponse<String> asPlayer = get(path, player);
+            assertThat(asPlayer.statusCode()).as(path).isEqualTo(403);
+            assertThat(get(path, null).statusCode()).as(path).isEqualTo(401);
+            assertThat(get(path, admin).statusCode()).as(path).isEqualTo(200);
+        }
+        assertThat(get("/v1/wallet", null).statusCode()).isEqualTo(401);
+        assertThat(get("/v1/wallet", player).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("cash-game administration, reports and exports are for administrators only")
+    void cashAdministration() throws Exception {
+        String player = token("pat", false);
+        String admin = token("boss", true);
+
+        for (String path : new String[] {"/v1/admin/cash/overview", "/v1/admin/cash/tables", "/v1/admin/cash/live",
+                "/v1/admin/cash/players", "/v1/admin/cash/revenue", "/v1/admin/cash/revenue/csv",
+                "/v1/admin/cash/reports", "/v1/admin/cash/reports/csv", "/v1/admin/cash/rake"}) {
+            assertThat(get(path, player).statusCode()).as(path).isEqualTo(403);
+            assertThat(get(path, null).statusCode()).as(path).isEqualTo(401);
+            assertThat(get(path, admin).statusCode()).as(path).isEqualTo(200);
+        }
+        String table = "{\"name\":\"Theirs\",\"smallBlind\":5,\"bigBlind\":10,\"maxSeats\":6}";
+        assertThat(post("/v1/admin/cash/tables", table, player).statusCode()).isEqualTo(403);
+        assertThat(post("/v1/admin/cash/players/" + java.util.UUID.randomUUID() + "/sign-out",
+                "{\"reason\":\"test\"}", player).statusCode()).isEqualTo(403);
+
+        HttpResponse<String> csv = get("/v1/admin/cash/revenue/csv", admin);
+        assertThat(csv.headers().firstValue("Content-Type").orElse("")).startsWith("text/csv");
+        assertThat(csv.headers().firstValue("Content-Disposition").orElse("")).startsWith("attachment");
+        assertThat(csv.body()).startsWith("group,key,label,rake_birr,raked_hands");
+        assertThat(get("/v1/admin/cash/reports?period=year", admin).statusCode()).isEqualTo(400);
+        assertThat(post("/v1/admin/cash/players/" + java.util.UUID.randomUUID() + "/sign-out", "{\"reason\":\"\"}", admin)
+                .statusCode()).as("a reason is required").isEqualTo(400);
+    }
+
+    @Test
+    @DisplayName("a player signed out everywhere is refused at once, the token they hold with them")
+    void signedOutEverywhere() throws Exception {
+        String admin = token("boss", true);
+        String player = token("pat", false);
+        UUID playerId = userRepository.findByUsername(jwt.getUsernameFromToken(player)).orElseThrow().getId();
+        assertThat(get("/v1/wallet", player).statusCode()).isEqualTo(200);
+
+        HttpResponse<String> out = post("/v1/admin/cash/players/" + playerId + "/sign-out",
+                "{\"reason\":\"Account reported stolen\"}", admin);
+        assertThat(out.statusCode()).isEqualTo(204);
+
+        assertThat(get("/v1/wallet", player).statusCode()).as("the token from before").isEqualTo(401);
+        assertThat(get("/v1/wallet", admin).statusCode()).as("nobody else is touched").isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("only administrators create tables")
+    void tableCreation() throws Exception {
+        String player = token("pat", false);
+        String admin = token("boss", true);
+        String body = "{\"name\":\"Mine\",\"maxSeats\":6,\"smallBlind\":5,\"bigBlind\":10}";
+
+        HttpResponse<String> asPlayer = post("/v1/poker/tables", body, player);
+        assertThat(asPlayer.statusCode()).isEqualTo(403);
+        HttpResponse<String> asAdmin = post("/v1/poker/tables", body, admin);
+        assertThat(asAdmin.statusCode()).isEqualTo(201);
+        assertThat(asAdmin.body()).contains("\"moneyMode\":\"PLAY\"");
+    }
+
+    private HttpResponse<String> post(String path, String json, String token) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + contextPath + path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json));
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
 }

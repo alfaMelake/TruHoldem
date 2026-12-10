@@ -15,4 +15,6 @@ public interface AdminAuditRepository extends JpaRepository<AdminAuditRecord, UU
     List<AdminAuditRecord> findByTournamentIdOrderByCreatedAtDesc(UUID tournamentId, Pageable page);
 
     List<AdminAuditRecord> findAllByOrderByCreatedAtDesc(Pageable page);
+
+    List<AdminAuditRecord> findByTargetIdOrderByCreatedAtDesc(UUID targetId, Pageable page);
 }

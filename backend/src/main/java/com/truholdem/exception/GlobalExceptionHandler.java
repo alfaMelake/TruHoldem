@@ -169,6 +169,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleDataIntegrity(
             org.springframework.dao.DataIntegrityViolationException ex, WebRequest request) {
         String detail = String.valueOf(ex.getMostSpecificCause().getMessage()).toLowerCase(Locale.ROOT);
+        if (detail.contains("uk_ledger_") || detail.contains("uk_wallet_")) {
+            // The ledger's and the wallet's unique keys: the same money movement, request or
+            // payment arriving twice at the same moment. The other one went through; this one
+            // changed nothing.
+            logger.info("A repeated wallet operation was refused by a unique key: {}", detail);
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse(
+                HttpStatus.CONFLICT.value(),
+                "Conflict",
+                "This was already recorded, or the payment reference is already in use. Refresh to see where it stands.",
+                getPath(request),
+                getCorrelationId()));
+        }
         if (!detail.contains("uk_hand_settlements_game_hand")) {
             return handleGenericException(ex, request);
         }
@@ -201,6 +213,20 @@ public class GlobalExceptionHandler {
         );
 
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+    }
+
+    /** Not enough money for what was asked: an answer for the player, not a fault. */
+    @ExceptionHandler(InsufficientFundsException.class)
+    public ResponseEntity<ErrorResponse> handleInsufficientFunds(InsufficientFundsException ex, WebRequest request) {
+        logger.info("Refused for insufficient funds: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse(
+            HttpStatus.CONFLICT.value(),
+            "Insufficient funds",
+            ex.getMessage(),
+            getPath(request),
+            getCorrelationId()
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
     }
 
     /** A wrong phone number or password: an answer for the person signing in, not a fault. */

@@ -1,4 +1,5 @@
-<!-- Buying in: how much to sit down with, between 40 and 100 big blinds, on the shared sheet. -->
+<!-- Buying in: how much to sit down with, within the table's range, on the shared sheet. -->
 <app-buy-in-sheet cy="buyin" [smallBlind]="table().smallBlind" [bigBlind]="table().bigBlind"
 	[min]="minChips()" [max]="maxChips()" [step]="table().bigBlind" [amount]="chips()" [balance]="walletBalance()"
+	[money]="table().moneyMode ?? null"
 	[busy]="busy()" [error]="error()" (amountChange)="setChips($event)" (accept)="confirm()" (closed)="close()" />

@@ -63,7 +63,22 @@ class SessionsIntegrationTest {
     @Autowired
     private UserRepository users;
 
+    @Autowired
+    private com.truholdem.service.UserService userService;
+
     private static int nextPhone = 10_000_000;
+
+    /**
+     * A table made the only way tables are made: by an administrator. Players then sit at it as
+     * at any lobby table.
+     */
+    private String newTable(String name, int maxSeats) {
+        Session boss = signIn(register("boss_" + nextPhone));
+        User account = users.findByUsername(boss.username()).orElseThrow();
+        userService.addRoleToUser(account.getId(), "ADMIN");
+        return (String) call(HttpMethod.POST, TABLES, boss.access(),
+                Map.of("name", name, "maxSeats", maxSeats, "smallBlind", 10, "bigBlind", 20)).getBody().get("id");
+    }
 
     private record Session(String username, String access, String refresh) {
     }
@@ -204,8 +219,11 @@ class SessionsIntegrationTest {
         Session a = signIn(register("dealer_a"));
         Session b = signIn(register("dealer_b"));
         Session passerBy = signIn(register("passer_by"));
-        String id = (String) call(HttpMethod.POST, TABLES, a.access(),
-                Map.of("name", "Dealing", "maxSeats", 6, "smallBlind", 10, "bigBlind", 20)).getBody().get("id");
+        // A player may not make a table; an administrator does.
+        assertThat(call(HttpMethod.POST, TABLES, a.access(),
+                Map.of("name", "Mine", "maxSeats", 6, "smallBlind", 10, "bigBlind", 20)).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        String id = newTable("Dealing", 6);
         for (Session s : List.of(a, b)) {
             assertThat(call(HttpMethod.POST, TABLES + "/" + id + "/join", s.access(), Map.of("startingChips", 2000))
                     .getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -231,8 +249,7 @@ class SessionsIntegrationTest {
         Session a = signIn(register("history_a"));
         Session b = signIn(register("history_b"));
         Session passerBy = signIn(register("history_c"));
-        String id = (String) call(HttpMethod.POST, TABLES, a.access(),
-                Map.of("name", "History", "maxSeats", 2, "smallBlind", 10, "bigBlind", 20)).getBody().get("id");
+        String id = newTable("History", 2);
         for (Session s : List.of(a, b)) {
             call(HttpMethod.POST, TABLES + "/" + id + "/join", s.access(), Map.of("startingChips", 2000));
         }
@@ -284,8 +301,7 @@ class SessionsIntegrationTest {
         Session a = signIn(register("mid_a"));
         Session b = signIn(register("mid_b"));
         Session late = signIn(register("mid_late"));
-        String id = (String) call(HttpMethod.POST, TABLES, a.access(),
-                Map.of("name", "Mid hand", "maxSeats", 6, "smallBlind", 10, "bigBlind", 20)).getBody().get("id");
+        String id = newTable("Mid hand", 6);
         call(HttpMethod.POST, TABLES + "/" + id + "/join", a.access(), Map.of("startingChips", 2000, "seatPosition", 2));
         call(HttpMethod.POST, TABLES + "/" + id + "/join", b.access(), Map.of("startingChips", 2000, "seatPosition", 4));
         call(HttpMethod.POST, TABLES + "/" + id + "/start", a.access(), null);

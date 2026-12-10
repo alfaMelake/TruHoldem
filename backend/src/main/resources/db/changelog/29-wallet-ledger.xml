@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        The wallet: a double-entry ledger, deposit and withdrawal requests, settings, and
+        reconciliation.
+
+        ledger_accounts         - a player's available balance and withdrawal hold, a cash table's
+                                  escrow, and the platform's own accounts. One row per account key.
+        ledger_transactions     - one per movement of money; its idempotency key is unique, so the
+                                  same movement is never posted twice. Never updated or deleted.
+        ledger_entries          - the legs of a transaction, adding up to zero. Never updated or
+                                  deleted.
+        deposit_requests        - "I have paid": credited only when an administrator approves.
+        payment_evidence        - receipts and screenshots attached to a deposit request.
+        withdrawal_requests     - "pay me": held at once, paid or given back later.
+        payment_request_events  - every step of every request, in order.
+        platform_settings       - settings an administrator has changed from their defaults.
+        reconciliation_runs     - each check of the books, and (reconciliation_issues) what it found.
+
+        All amounts are santim (BIGINT); one chip is one birr, 100 santim. Only adds tables: nothing
+        existing changes.
+    -->
+
+    <property name="binary.type" value="BYTEA" dbms="postgresql"/>
+    <property name="binary.type" value="VARBINARY(5242880)" dbms="h2"/>
+    <property name="binary.type" value="BLOB"/>
+
+    <changeSet id="29-ledger-accounts" author="truholdem">
+        <createTable tableName="ledger_accounts">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="account_key" type="VARCHAR(120)"><constraints nullable="false"/></column>
+            <column name="account_type" type="VARCHAR(32)"><constraints nullable="false"/></column>
+            <column name="user_id" type="UUID"/>
+            <column name="table_id" type="UUID"/>
+            <column name="balance" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="version" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+        </createTable>
+        <addUniqueConstraint tableName="ledger_accounts" columnNames="account_key" constraintName="uk_ledger_accounts_key"/>
+        <createIndex tableName="ledger_accounts" indexName="idx_ledger_accounts_user"><column name="user_id"/></createIndex>
+        <createIndex tableName="ledger_accounts" indexName="idx_ledger_accounts_table"><column name="table_id"/></createIndex>
+    </changeSet>
+
+    <changeSet id="29-ledger-transactions" author="truholdem">
+        <createTable tableName="ledger_transactions">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="kind" type="VARCHAR(32)"><constraints nullable="false"/></column>
+            <column name="idempotency_key" type="VARCHAR(160)"><constraints nullable="false"/></column>
+            <column name="user_id" type="UUID"/>
+            <column name="table_id" type="UUID"/>
+            <column name="hand_number" type="INT"/>
+            <column name="settlement_id" type="UUID"/>
+            <column name="deposit_id" type="UUID"/>
+            <column name="withdrawal_id" type="UUID"/>
+            <column name="reverses_id" type="UUID"/>
+            <column name="session_id" type="UUID"/>
+            <column name="admin_user_id" type="UUID"/>
+            <column name="admin_name" type="VARCHAR(100)"/>
+            <column name="game_type" type="VARCHAR(16)"/>
+            <column name="provider_reference" type="VARCHAR(120)"/>
+            <column name="memo" type="VARCHAR(500)"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="business_date" type="DATE"><constraints nullable="false"/></column>
+        </createTable>
+        <addUniqueConstraint tableName="ledger_transactions" columnNames="idempotency_key" constraintName="uk_ledger_tx_idempotency"/>
+        <createIndex tableName="ledger_transactions" indexName="idx_ledger_tx_user"><column name="user_id"/></createIndex>
+        <createIndex tableName="ledger_transactions" indexName="idx_ledger_tx_table"><column name="table_id"/></createIndex>
+        <createIndex tableName="ledger_transactions" indexName="idx_ledger_tx_date"><column name="business_date"/></createIndex>
+        <createIndex tableName="ledger_transactions" indexName="idx_ledger_tx_kind"><column name="kind"/></createIndex>
+        <createIndex tableName="ledger_transactions" indexName="idx_ledger_tx_created"><column name="created_at"/></createIndex>
+        <createIndex tableName="ledger_transactions" indexName="idx_ledger_tx_session"><column name="session_id"/></createIndex>
+    </changeSet>
+
+    <changeSet id="29-ledger-entries" author="truholdem">
+        <createTable tableName="ledger_entries">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="transaction_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="account_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="amount" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="entry_order" type="INT"><constraints nullable="false"/></column>
+        </createTable>
+        <addUniqueConstraint tableName="ledger_entries" columnNames="transaction_id, entry_order" constraintName="uk_ledger_entries_order"/>
+        <addForeignKeyConstraint baseTableName="ledger_entries" baseColumnNames="transaction_id"
+                                 constraintName="fk_ledger_entries_transaction"
+                                 referencedTableName="ledger_transactions" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="ledger_entries" baseColumnNames="account_id"
+                                 constraintName="fk_ledger_entries_account"
+                                 referencedTableName="ledger_accounts" referencedColumnNames="id"/>
+        <createIndex tableName="ledger_entries" indexName="idx_ledger_entries_tx"><column name="transaction_id"/></createIndex>
+        <createIndex tableName="ledger_entries" indexName="idx_ledger_entries_account"><column name="account_id"/></createIndex>
+    </changeSet>
+
+    <changeSet id="29-deposit-requests" author="truholdem">
+        <createTable tableName="deposit_requests">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="reference" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="user_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="username" type="VARCHAR(50)"><constraints nullable="false"/></column>
+            <column name="method" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="amount" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="payer_name" type="VARCHAR(100)"/>
+            <column name="payer_account" type="VARCHAR(40)"/>
+            <column name="provider_reference" type="VARCHAR(80)"><constraints nullable="false"/></column>
+            <column name="player_note" type="VARCHAR(500)"/>
+            <column name="status" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="client_key" type="VARCHAR(64)"/>
+            <column name="approved_payment_key" type="VARCHAR(120)"/>
+            <column name="decided_by_id" type="UUID"/>
+            <column name="decided_by_name" type="VARCHAR(100)"/>
+            <column name="decided_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="decision_note" type="VARCHAR(500)"/>
+            <column name="internal_note" type="VARCHAR(1000)"/>
+            <column name="ledger_transaction_id" type="UUID"/>
+            <column name="reversal_transaction_id" type="UUID"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="updated_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="version" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+        </createTable>
+        <addUniqueConstraint tableName="deposit_requests" columnNames="reference" constraintName="uk_wallet_deposit_reference"/>
+        <addUniqueConstraint tableName="deposit_requests" columnNames="user_id, client_key" constraintName="uk_wallet_deposit_client_key"/>
+        <addUniqueConstraint tableName="deposit_requests" columnNames="approved_payment_key" constraintName="uk_wallet_deposit_payment"/>
+        <createIndex tableName="deposit_requests" indexName="idx_deposit_requests_user"><column name="user_id"/></createIndex>
+        <createIndex tableName="deposit_requests" indexName="idx_deposit_requests_status"><column name="status"/></createIndex>
+        <createIndex tableName="deposit_requests" indexName="idx_deposit_requests_created"><column name="created_at"/></createIndex>
+        <createIndex tableName="deposit_requests" indexName="idx_deposit_requests_provider_ref"><column name="provider_reference"/></createIndex>
+    </changeSet>
+
+    <changeSet id="29-payment-evidence" author="truholdem">
+        <createTable tableName="payment_evidence">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="deposit_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="file_name" type="VARCHAR(120)"/>
+            <column name="content_type" type="VARCHAR(60)"><constraints nullable="false"/></column>
+            <column name="size_bytes" type="INT"><constraints nullable="false"/></column>
+            <column name="sha256" type="VARCHAR(64)"><constraints nullable="false"/></column>
+            <column name="data" type="${binary.type}"><constraints nullable="false"/></column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+        </createTable>
+        <addForeignKeyConstraint baseTableName="payment_evidence" baseColumnNames="deposit_id"
+                                 constraintName="fk_payment_evidence_deposit"
+                                 referencedTableName="deposit_requests" referencedColumnNames="id"/>
+        <createIndex tableName="payment_evidence" indexName="idx_payment_evidence_deposit"><column name="deposit_id"/></createIndex>
+    </changeSet>
+
+    <changeSet id="29-withdrawal-requests" author="truholdem">
+        <createTable tableName="withdrawal_requests">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="reference" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="user_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="username" type="VARCHAR(50)"><constraints nullable="false"/></column>
+            <column name="method" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="amount" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="payee_name" type="VARCHAR(100)"><constraints nullable="false"/></column>
+            <column name="payee_account" type="VARCHAR(40)"><constraints nullable="false"/></column>
+            <column name="player_note" type="VARCHAR(500)"/>
+            <column name="status" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="client_key" type="VARCHAR(64)"/>
+            <column name="hold_transaction_id" type="UUID"/>
+            <column name="release_transaction_id" type="UUID"/>
+            <column name="payout_transaction_id" type="UUID"/>
+            <column name="payment_reference" type="VARCHAR(80)"/>
+            <column name="payout_payment_key" type="VARCHAR(120)"/>
+            <column name="approved_by_id" type="UUID"/>
+            <column name="approved_by_name" type="VARCHAR(100)"/>
+            <column name="approved_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="processing_by_id" type="UUID"/>
+            <column name="processing_by_name" type="VARCHAR(100)"/>
+            <column name="processing_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="completed_by_id" type="UUID"/>
+            <column name="completed_by_name" type="VARCHAR(100)"/>
+            <column name="completed_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="closed_by_id" type="UUID"/>
+            <column name="closed_by_name" type="VARCHAR(100)"/>
+            <column name="closed_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="decision_note" type="VARCHAR(500)"/>
+            <column name="internal_note" type="VARCHAR(1000)"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="updated_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="version" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+        </createTable>
+        <addUniqueConstraint tableName="withdrawal_requests" columnNames="reference" constraintName="uk_wallet_withdrawal_reference"/>
+        <addUniqueConstraint tableName="withdrawal_requests" columnNames="user_id, client_key" constraintName="uk_wallet_withdrawal_client_key"/>
+        <addUniqueConstraint tableName="withdrawal_requests" columnNames="payout_payment_key" constraintName="uk_wallet_withdrawal_payment"/>
+        <createIndex tableName="withdrawal_requests" indexName="idx_withdrawal_requests_user"><column name="user_id"/></createIndex>
+        <createIndex tableName="withdrawal_requests" indexName="idx_withdrawal_requests_status"><column name="status"/></createIndex>
+        <createIndex tableName="withdrawal_requests" indexName="idx_withdrawal_requests_created"><column name="created_at"/></createIndex>
+    </changeSet>
+
+    <changeSet id="29-payment-request-events" author="truholdem">
+        <createTable tableName="payment_request_events">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="request_type" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="request_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="from_status" type="VARCHAR(16)"/>
+            <column name="to_status" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="actor_id" type="UUID"/>
+            <column name="actor_name" type="VARCHAR(100)"/>
+            <column name="actor_role" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="note" type="VARCHAR(1000)"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+        </createTable>
+        <createIndex tableName="payment_request_events" indexName="idx_payment_events_request"><column name="request_id"/></createIndex>
+    </changeSet>
+
+    <changeSet id="29-platform-settings" author="truholdem">
+        <createTable tableName="platform_settings">
+            <column name="setting_key" type="VARCHAR(80)"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="setting_value" type="VARCHAR(2000)"/>
+            <column name="updated_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="updated_by_id" type="UUID"/>
+            <column name="updated_by_name" type="VARCHAR(100)"/>
+            <column name="version" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="29-reconciliation" author="truholdem">
+        <createTable tableName="reconciliation_runs">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="started_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="finished_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="trigger_kind" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="triggered_by_name" type="VARCHAR(100)"/>
+            <column name="status" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="checks_run" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="issues_found" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="error" type="VARCHAR(1000)"/>
+        </createTable>
+        <createIndex tableName="reconciliation_runs" indexName="idx_reconciliation_runs_started"><column name="started_at"/></createIndex>
+        <createTable tableName="reconciliation_issues">
+            <column name="run_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="entry_order" type="INT"><constraints nullable="false"/></column>
+            <column name="check_code" type="VARCHAR(48)"><constraints nullable="false"/></column>
+            <column name="subject_type" type="VARCHAR(32)"/>
+            <column name="subject_id" type="UUID"/>
+            <column name="expected_amount" type="BIGINT"/>
+            <column name="actual_amount" type="BIGINT"/>
+            <column name="detail" type="VARCHAR(1000)"/>
+        </createTable>
+        <addPrimaryKey tableName="reconciliation_issues" columnNames="run_id, entry_order" constraintName="pk_reconciliation_issues"/>
+        <addForeignKeyConstraint baseTableName="reconciliation_issues" baseColumnNames="run_id"
+                                 constraintName="fk_reconciliation_issues_run"
+                                 referencedTableName="reconciliation_runs" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="29-audit-target-index" author="truholdem">
+        <comment>The audit trail of one deposit, withdrawal, wallet or table, found quickly</comment>
+        <createIndex tableName="admin_audit_log" indexName="idx_audit_target"><column name="target_id"/></createIndex>
+    </changeSet>
+
+    <!--
+        PostgreSQL only: the ledger cannot be changed after the fact, even by a mistaken query or
+        a person with database access going through the application's user. A correction is a new
+        transaction. (H2, used by the tests, has no such trigger; the code has no path that
+        updates or deletes a ledger row either.)
+    -->
+    <changeSet id="29-ledger-immutable" author="truholdem" dbms="postgresql">
+        <sql splitStatements="false">
+            CREATE OR REPLACE FUNCTION ledger_refuse_change() RETURNS trigger AS $$
+            BEGIN
+                RAISE EXCEPTION 'The ledger is append-only: % on % is not allowed', TG_OP, TG_TABLE_NAME;
+            END;
+            $$ LANGUAGE plpgsql;
+        </sql>
+        <sql>CREATE TRIGGER ledger_transactions_immutable BEFORE UPDATE OR DELETE ON ledger_transactions FOR EACH ROW EXECUTE FUNCTION ledger_refuse_change()</sql>
+        <sql>CREATE TRIGGER ledger_entries_immutable BEFORE UPDATE OR DELETE ON ledger_entries FOR EACH ROW EXECUTE FUNCTION ledger_refuse_change()</sql>
+        <rollback>
+            <sql>DROP TRIGGER IF EXISTS ledger_entries_immutable ON ledger_entries</sql>
+            <sql>DROP TRIGGER IF EXISTS ledger_transactions_immutable ON ledger_transactions</sql>
+            <sql>DROP FUNCTION IF EXISTS ledger_refuse_change()</sql>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

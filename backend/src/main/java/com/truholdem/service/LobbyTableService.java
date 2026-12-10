@@ -13,13 +13,15 @@ import com.truholdem.model.Game;
 import com.truholdem.repository.GameRepository;
 
 /**
- * Keeps the room's own tables -- the ones the lobby lists -- the way the configuration
- * says they should be.
+ * Makes the room's starting tables -- the ones the configuration lists -- the first time the
+ * server starts, and never touches them again.
  *
- * <p>Run at start-up. A configured table that does not exist is made; one that does is
- * found again by its key and reused, so however many times the server restarts there is
- * one of each. A table taken out of the configuration leaves the lobby but is never
- * deleted: people may be sitting at it.
+ * <p>Run at start-up. A configured table that does not exist yet is made; one that does is found
+ * again by its key and left exactly as it is, so however many times the server restarts there is
+ * one of each. From then on the tables are run from the administration dashboard: their names,
+ * stakes, buy-in ranges and whether they are open are the dashboard's to change, and a restart
+ * never puts them back to what the file says, nor takes out of the lobby a table the file does
+ * not list (a table the dashboard made, or one the file no longer names).
  */
 @Service
 public class LobbyTableService {
@@ -38,9 +40,9 @@ public class LobbyTableService {
     }
 
     /**
-     * Brings the room's tables into line with the configuration.
+     * Makes each configured table that does not exist yet; leaves every other table alone.
      *
-     * @return how many tables the lobby has once it is done
+     * @return how many usable tables the configuration lists
      */
     @Transactional
     public int syncLobbyTables() {
@@ -53,27 +55,21 @@ public class LobbyTableService {
             }
         }
 
-        for (Game table : gameRepository.findByLobbyKeyIsNotNull()) {
-            if (!configured.containsKey(table.getLobbyKey())) {
-                logger.info("Table {} ({}) is no longer configured for the lobby; it leaves the lobby",
-                        table.getName(), table.getId());
-                pokerGameService.retireLobbyTable(table.getId());
-            }
-        }
-
+        int made = 0;
         for (LobbyProperties.Table spec : configured.values()) {
-            Game table = gameRepository.findByLobbyKey(spec.getKey()).orElse(null);
-            if (table == null) {
-                table = pokerGameService.createTable(spec.getName(), spec.getMaxSeats(),
-                        spec.getSmallBlind(), spec.getBigBlind());
-                logger.info("Made lobby table {} ({}) at {}/{}", spec.getName(), table.getId(),
-                        spec.getSmallBlind(), spec.getBigBlind());
+            if (gameRepository.findByLobbyKey(spec.getKey()).isPresent()) {
+                continue; // made before: the dashboard's now, as it is
             }
+            Game table = pokerGameService.createTable(spec.getName(), spec.getMaxSeats(),
+                    spec.getSmallBlind(), spec.getBigBlind());
             pokerGameService.configureLobbyTable(table.getId(), spec.getKey(), spec.getName(),
                     spec.getSmallBlind(), spec.getBigBlind(), spec.getMaxSeats());
+            made++;
+            logger.info("Made lobby table {} ({}) at {}/{}", spec.getName(), table.getId(),
+                    spec.getSmallBlind(), spec.getBigBlind());
         }
 
-        logger.info("Lobby has {} tables", configured.size());
+        logger.info("Lobby: {} configured tables, {} made now", configured.size(), made);
         return configured.size();
     }
 

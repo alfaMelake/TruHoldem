@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 
 import { AdminSettlementService } from '../services/admin-settlement.service';
@@ -90,6 +90,7 @@ import { ADMIN_PAGE_STYLES } from './admin-page.styles';
 })
 export class AdminSettlementsComponent implements OnInit {
   private readonly api = inject(AdminSettlementService);
+  private readonly route = inject(ActivatedRoute, { optional: true });
 
   readonly records = signal<HandSettlementSummary[]>([]);
   readonly loading = signal(true);
@@ -98,6 +99,11 @@ export class AdminSettlementsComponent implements OnInit {
   readonly handNumber = signal<number | null>(null);
 
   ngOnInit(): void {
+    // Opened from a table or a player's hand: that table's hands, or that one hand.
+    const query = this.route?.snapshot.queryParamMap;
+    const hand = query?.get('handNumber');
+    this.gameId.set(query?.get('gameId') ?? '');
+    this.handNumber.set(hand && /^\d+$/.test(hand) ? Number(hand) : null);
     this.load();
   }
 

@@ -2,6 +2,8 @@ import { Component, input, output, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
 
 import { BuyInDialogComponent, BuyInTable } from '../game-table/buy-in-dialog/buy-in-dialog.component';
@@ -67,6 +69,9 @@ describe('TablesComponent', () => {
           },
         },
         provideRouter([]),
+        // The wallet behind the buy-in reads its balance over HTTP.
+        provideHttpClient(),
+        provideHttpClientTesting(),
       ],
     })
       .overrideComponent(TablesComponent, {

@@ -155,6 +155,19 @@ export class Game {
 	 */
 	secondBoard?: Card[];
 
+	/** PLAY (free chips) or REAL (every chip is a birr from the player's wallet). */
+	moneyMode?: 'PLAY' | 'REAL';
+
+	/** The mode the table changes to once its players have left; absent when none is waiting. */
+	pendingMoneyMode?: 'PLAY' | 'REAL' | null;
+
+	/** The table's buy-in range in chips: also a refill's, and the most a top-up reaches. */
+	minBuyIn?: number;
+	maxBuyIn?: number;
+
+	/** Whether a new player may sit down: open, in service, not about to change mode. */
+	takingNewPlayers?: boolean;
+
 	constructor() {
 		this.currentPot = 0;
 		this.players = [];

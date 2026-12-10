@@ -140,19 +140,18 @@ class LobbyTableServiceTest {
     }
 
     @Test
-    @DisplayName("renames a table and changes its stakes in place, while it is empty")
-    void updatesAnEmptyTableInPlace() {
+    @DisplayName("leaves a table it made before exactly as it is: the dashboard runs it now, not the file")
+    void leavesAnExistingTableAlone() {
         lobby.syncLobbyTables();
         UUID id = lobbyTable("Addis").getId();
 
         configure(new LobbyProperties.Table("nlhe-10-20-1", "Addis Ababa", 25, 50, 6));
         lobby.syncLobbyTables();
 
-        Game renamed = saved.get(id);
-        assertThat(renamed.getName()).isEqualTo("Addis Ababa");
-        assertThat(renamed.getSmallBlind()).isEqualTo(25);
-        assertThat(renamed.getBigBlind()).isEqualTo(50);
-        assertThat(renamed.getMinRaiseAmount()).isEqualTo(50);
+        Game kept = saved.get(id);
+        assertThat(kept.getName()).isEqualTo("Addis");
+        assertThat(kept.getSmallBlind()).isEqualTo(10);
+        assertThat(kept.getBigBlind()).isEqualTo(20);
     }
 
     @Test
@@ -171,17 +170,16 @@ class LobbyTableServiceTest {
     }
 
     @Test
-    @DisplayName("takes a table dropped from the configuration out of the lobby, without deleting it")
-    void retiresADroppedTable() {
+    @DisplayName("keeps a table the configuration no longer lists: administrators take tables out of service in the dashboard")
+    void keepsADroppedTable() {
         lobby.syncLobbyTables();
         Game axum = lobbyTable("Axum");
 
         configure(new LobbyProperties.Table("nlhe-10-20-1", "Addis", 10, 20, 6));
         lobby.syncLobbyTables();
 
-        assertThat(lobbyNames()).containsExactly("Addis");
-        assertThat(saved).containsKey(axum.getId());
-        assertThat(saved.get(axum.getId()).getLobbyKey()).isNull();
+        assertThat(lobbyNames()).hasSize(6).contains("Axum");
+        assertThat(saved.get(axum.getId()).getLobbyKey()).isEqualTo("nlhe-20-40-3");
     }
 
     @Test

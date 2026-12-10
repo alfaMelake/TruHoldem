@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <!--
+        The rake.
+
+        rake_rules                     - every version of every rake rule: global per game type, and
+                                         tables' own. Never edited: a change closes the old version
+                                         (superseded_at) and writes a new one. The initial rule (7%,
+                                         no cap, off) is made by the server at start-up.
+        rake_attributions              - each player's share of a hand's rake, for reports only.
+        poker_games.rake_rule_id       - the rule the hand being played was dealt under.
+        poker_games.hand_started_at    - when that hand was dealt (for the live monitor).
+        hand_settlements.money_mode,
+        .game_type, .rake_rule_id,
+        .rake_bp, .rake_cap,
+        .eligible_pot                  - what a settled hand was raked by, and from how much. Every
+                                         existing record is a free-chip hand with no rake.
+    -->
+
+    <changeSet id="31-rake-rules" author="truholdem">
+        <createTable tableName="rake_rules">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="scope" type="VARCHAR(8)"><constraints nullable="false"/></column>
+            <column name="game_type" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="table_id" type="UUID"/>
+            <column name="percent_bp" type="INT"><constraints nullable="false"/></column>
+            <column name="cap_chips" type="INT"/>
+            <column name="min_pot_chips" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="no_flop_no_drop" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="enabled" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="effective_from" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="superseded_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="created_by_id" type="UUID"/>
+            <column name="created_by_name" type="VARCHAR(100)"/>
+            <column name="reason" type="VARCHAR(500)"/>
+            <column name="version" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+        </createTable>
+        <createIndex tableName="rake_rules" indexName="idx_rake_rules_current">
+            <column name="scope"/>
+            <column name="game_type"/>
+            <column name="table_id"/>
+            <column name="superseded_at"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="31-rake-attributions" author="truholdem">
+        <createTable tableName="rake_attributions">
+            <column name="id" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="settlement_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="game_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="hand_number" type="INT"><constraints nullable="false"/></column>
+            <column name="player_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="user_id" type="UUID"/>
+            <column name="game_type" type="VARCHAR(16)"><constraints nullable="false"/></column>
+            <column name="amount" type="INT"><constraints nullable="false"/></column>
+            <column name="business_date" type="DATE"><constraints nullable="false"/></column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+        </createTable>
+        <addUniqueConstraint tableName="rake_attributions" columnNames="game_id, hand_number, player_id"
+                             constraintName="uk_rake_attribution_hand_player"/>
+        <createIndex tableName="rake_attributions" indexName="idx_rake_attributions_user"><column name="user_id"/></createIndex>
+        <createIndex tableName="rake_attributions" indexName="idx_rake_attributions_date"><column name="business_date"/></createIndex>
+    </changeSet>
+
+    <changeSet id="31-table-rake-rule" author="truholdem">
+        <addColumn tableName="poker_games">
+            <column name="rake_rule_id" type="UUID"/>
+            <column name="hand_started_at" type="TIMESTAMP WITH TIME ZONE"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="31-settlement-rake" author="truholdem">
+        <addColumn tableName="hand_settlements">
+            <column name="money_mode" type="VARCHAR(8)" defaultValue="PLAY"><constraints nullable="false"/></column>
+            <column name="game_type" type="VARCHAR(16)" defaultValue="NLHE"><constraints nullable="false"/></column>
+            <column name="rake_rule_id" type="UUID"/>
+            <column name="rake_bp" type="INT"/>
+            <column name="rake_cap" type="INT"/>
+            <column name="eligible_pot" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+        </addColumn>
+        <createIndex tableName="hand_settlements" indexName="idx_hand_settlements_money_mode">
+            <column name="money_mode"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>

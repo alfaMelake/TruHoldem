@@ -49,6 +49,31 @@ class JwtUtilTest {
     }
 
     @Test
+    @DisplayName("issued before the account was signed out everywhere are no good; later ones are")
+    void notFromBeforeASignOut() {
+        User abebe = account("abebe");
+        String before = jwtUtil.generateToken(abebe);
+
+        abebe.signOutEverywhere(java.time.Instant.now());
+        assertThat(jwtUtil.validateToken(before, abebe)).as("signed out").isFalse();
+
+        // Signed out a while ago: a token issued since stands.
+        abebe.signOutEverywhere(java.time.Instant.now().minusSeconds(30));
+        assertThat(jwtUtil.validateToken(jwtUtil.generateToken(abebe), abebe)).isTrue();
+    }
+
+    @Test
+    @DisplayName("a sign-in in the same second as the sign-out is refused, never one from before it let through")
+    void signOutComparedToTheSecond() {
+        java.time.Instant out = java.time.Instant.parse("2026-12-09T12:00:00.500Z");
+        assertThat(User.signInStands(java.time.Instant.parse("2026-12-09T12:00:00Z"), out)).isFalse();
+        assertThat(User.signInStands(java.time.Instant.parse("2026-12-09T11:59:59Z"), out)).isFalse();
+        assertThat(User.signInStands(java.time.Instant.parse("2026-12-09T12:00:01Z"), out)).isTrue();
+        assertThat(User.signInStands(java.time.Instant.parse("2026-12-09T11:00:00Z"), null)).isTrue();
+        assertThat(User.signInStands(null, out)).isFalse();
+    }
+
+    @Test
     @DisplayName("are no good for a later account of the same name")
     void notForALaterAccountOfTheSameName() {
         String token = jwtUtil.generateToken(account("abebe"));

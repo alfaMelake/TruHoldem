@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -100,7 +101,10 @@ public class TableController {
     }
 
     @PostMapping
-    @Operation(summary = "Create a table", description = "Creates an empty table. No cards are dealt until the first hand starts.")
+    @Operation(summary = "Create a table",
+            description = "Administrators only. Creates an empty table, playing for free chips or money as the "
+                    + "platform's real-money setting says. No cards are dealt until the first hand starts.")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<TableSummaryDto> createTable(@Valid @RequestBody CreateTableRequest request) {
         Game table = pokerGameService.createTable(
                 request.getName(),
@@ -129,8 +133,10 @@ public class TableController {
 
     @PostMapping("/{tableId}/join")
     @Operation(summary = "Join a table",
-            description = "Buys in for 40 to 100 big blinds and takes the seat asked for (or the first free one) "
-                    + "under your own account name. Joining mid-hand seats you for the next hand.")
+            description = "Buys in within the table's range (by default 40 to 100 big blinds) and takes the seat "
+                    + "asked for (or the first free one) under your own account name. At a real-money table the "
+                    + "buy-in is paid from your available balance, and refused if it does not cover it. Joining "
+                    + "mid-hand seats you for the next hand.")
     public ResponseEntity<GameViewDto> joinTable(@PathVariable UUID tableId,
                                           @Valid @RequestBody JoinTableRequest request) {
         UUID userId = authorizationService.getCurrentUserId()
@@ -172,12 +178,14 @@ public class TableController {
 
     @PostMapping("/{tableId}/refill/{playerId}")
     @Operation(summary = "Refill a busted seat",
-            description = "Buys an empty stack back in, between 20 and 100 big blinds. A busted seat that is "
-                    + "not refilled within five minutes is given up.")
+            description = "Buys an empty stack back in, within the table's buy-in range; at a real-money table it is "
+                    + "paid from your wallet. A busted seat that is not refilled within five minutes is given up. "
+                    + "Send an Idempotency-Key so a repeated request refills once.")
     public ResponseEntity<GameViewDto> refill(@PathVariable UUID tableId, @PathVariable UUID playerId,
-                                              @RequestBody RefillRequest request) {
+                                              @RequestBody RefillRequest request,
+                                              @RequestHeader(name = "Idempotency-Key", required = false) String key) {
         authorizationService.validatePlayerAction(tableId, playerId);
-        return ResponseEntity.ok(viewFor(pokerGameService.refill(tableId, playerId, request.amount())));
+        return ResponseEntity.ok(viewFor(pokerGameService.refill(tableId, playerId, request.amount(), key)));
     }
 
     @PostMapping("/{tableId}/top-up/{playerId}")
@@ -185,9 +193,10 @@ public class TableController {
             description = "Adds chips to a stack that is not empty, up to 100 big blinds in all. During a hand "
                     + "the player is in, the chips join the stack when the hand ends.")
     public ResponseEntity<GameViewDto> topUp(@PathVariable UUID tableId, @PathVariable UUID playerId,
-                                             @RequestBody TopUpRequest request) {
+                                             @RequestBody TopUpRequest request,
+                                             @RequestHeader(name = "Idempotency-Key", required = false) String key) {
         authorizationService.validatePlayerAction(tableId, playerId);
-        return ResponseEntity.ok(viewFor(pokerGameService.topUp(tableId, playerId, request.amount())));
+        return ResponseEntity.ok(viewFor(pokerGameService.topUp(tableId, playerId, request.amount(), key)));
     }
 
     @PostMapping("/{tableId}/sit-out/{playerId}")

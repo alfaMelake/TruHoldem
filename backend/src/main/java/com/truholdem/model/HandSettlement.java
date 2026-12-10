@@ -114,6 +114,47 @@ public class HandSettlement {
     @Column(name = "total_paid", nullable = false)
     private int totalPaid;
 
+    /** Whether the hand was played for free chips or for money. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "money_mode", length = 8, columnDefinition = "varchar(8) not null default 'PLAY'")
+    private TableMoneyMode moneyMode = TableMoneyMode.PLAY;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "game_type", length = 16, columnDefinition = "varchar(16) not null default 'NLHE'")
+    private GameType gameType = GameType.NLHE;
+
+    /** The rake rule the hand was raked by (the one in force when it was dealt); null for none. */
+    @Column(name = "rake_rule_id")
+    private UUID rakeRuleId;
+
+    /** That rule's percentage, in basis points, and cap, in chips, as they were. */
+    @Column(name = "rake_bp")
+    private Integer rakeBp;
+
+    @Column(name = "rake_cap")
+    private Integer rakeCap;
+
+    /** Everything in the pots played for: what the rake was worked out from. */
+    @Column(name = "eligible_pot", columnDefinition = "integer not null default 0")
+    private int eligiblePot;
+
+    public TableMoneyMode getMoneyMode() { return moneyMode == null ? TableMoneyMode.PLAY : moneyMode; }
+    public void setMoneyMode(TableMoneyMode moneyMode) { this.moneyMode = moneyMode; }
+    public GameType getGameType() { return gameType == null ? GameType.NLHE : gameType; }
+    public void setGameType(GameType gameType) { this.gameType = gameType; }
+    public UUID getRakeRuleId() { return rakeRuleId; }
+    public Integer getRakeBp() { return rakeBp; }
+    public Integer getRakeCap() { return rakeCap; }
+    public int getEligiblePot() { return eligiblePot; }
+
+    /** Records the rule a hand was raked by, and what it was worked out from. */
+    public void rakedBy(UUID ruleId, Integer bp, Integer cap, int eligible) {
+        this.rakeRuleId = ruleId;
+        this.rakeBp = bp;
+        this.rakeCap = cap;
+        this.eligiblePot = eligible;
+    }
+
     /** The settlement in words, as the hand history has it. */
     @Column(name = "summary", length = 4000)
     private String summary;
@@ -158,6 +199,8 @@ public class HandSettlement {
         this.ante = game.getAnte();
         this.buttonSeat = game.getButtonSeatPosition();
         this.runCount = 1;
+        this.moneyMode = game.isRealMoney() ? TableMoneyMode.REAL : TableMoneyMode.PLAY;
+        this.gameType = game.getGameType();
     }
 
     /** "Ah Kd 7c": cards as a record keeps them. */

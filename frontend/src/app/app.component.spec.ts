@@ -1,5 +1,7 @@
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { AppComponent } from './app.component';
 import { AuthService, User } from './services/auth.service';
@@ -72,6 +74,9 @@ describe('AppComponent', () => {
       imports: [AppComponent],
       providers: [
         provideRouter([]),
+        // The header's wallet reads its balance over HTTP once somebody is signed in.
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: SoundService, useValue: soundServiceMock },
         { provide: AuthService, useValue: authServiceMock },
         { provide: TournamentNoticesService, useValue: noticesMock }

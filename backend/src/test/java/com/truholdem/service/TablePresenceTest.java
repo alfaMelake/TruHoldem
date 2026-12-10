@@ -21,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.truholdem.model.Game;
 import com.truholdem.model.Player;
+import com.truholdem.model.TableSession;
 import com.truholdem.model.TableStatus;
 
 /**
@@ -90,7 +91,7 @@ class TablePresenceTest {
             when(pokerGameService.listLiveTables()).thenReturn(List.of(table));
             clock.tick();
 
-            verify(pokerGameService, never()).leaveTable(any(), any());
+            verify(pokerGameService, never()).leaveTable(any(), any(), any());
         }
 
         @Test
@@ -164,8 +165,8 @@ class TablePresenceTest {
             when(pokerGameService.listLiveTables()).thenReturn(List.of(table));
             clock.tick();
 
-            verify(pokerGameService).leaveTable(table.getId(), alice.getId());
-            verify(pokerGameService, never()).leaveTable(table.getId(), bob.getId());
+            verify(pokerGameService).leaveTable(table.getId(), alice.getId(), TableSession.EndReason.ABSENT);
+            verify(pokerGameService, never()).leaveTable(eq(table.getId()), eq(bob.getId()), any());
         }
 
         @Test
@@ -178,7 +179,7 @@ class TablePresenceTest {
             when(pokerGameService.listLiveTables()).thenReturn(List.of(table));
             patientClock.tick();
 
-            verify(pokerGameService, never()).leaveTable(any(), any());
+            verify(pokerGameService, never()).leaveTable(any(), any(), any());
         }
     }
 

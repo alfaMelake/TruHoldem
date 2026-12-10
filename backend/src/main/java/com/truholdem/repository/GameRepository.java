@@ -43,7 +43,7 @@ public interface GameRepository extends JpaRepository<Game, UUID> {
      * The lobby: the room's own cash tables, lowest stakes first. Tournament tables are
      * seated by their tournament, and never listed here.
      */
-    @Query("select g from Game g where g.lobbyKey is not null and g.tournamentId is null "
+    @Query("select g from Game g where g.lobbyKey is not null and g.tournamentId is null and g.active = true "
             + "and g.tableStatus in :statuses order by g.bigBlind asc, g.smallBlind asc, g.name asc")
     List<Game> findLobbyTables(@Param("statuses") Collection<TableStatus> statuses);
 
@@ -52,6 +52,15 @@ public interface GameRepository extends JpaRepository<Game, UUID> {
 
     /** Every table that is, or was last configured as, one of the lobby's. */
     List<Game> findByLobbyKeyIsNotNull();
+
+    /** An account's stacks and waiting top-ups at real-money cash tables, in chips. */
+    @Query("select coalesce(sum(p.chips + p.pendingTopUp), 0) from Player p join p.game g "
+            + "where p.userId = :userId and g.moneyMode = com.truholdem.model.TableMoneyMode.REAL and g.tournamentId is null")
+    long sumRealChipsForUser(@Param("userId") UUID userId);
+
+    /** Every cash table: not a tournament's. */
+    @Query("select g from Game g where g.tournamentId is null")
+    List<Game> findCashTables();
 
     /**
      * Tables where an account holds a seat it has not given up. A seat left mid-hand is

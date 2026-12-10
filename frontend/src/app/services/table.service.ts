@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ownErrors } from '../interceptors/own-errors';
@@ -22,6 +22,12 @@ export interface TableSummary {
   averagePot?: number;
   createdAt: string;
   playerNames: string[];
+  /** PLAY (free chips) or REAL (wallet money); absent from a server older than the field. */
+  moneyMode?: 'PLAY' | 'REAL';
+  pendingMoneyMode?: 'PLAY' | 'REAL' | null;
+  /** The buy-in range, in chips. */
+  minBuyIn?: number;
+  maxBuyIn?: number;
 }
 
 /**
@@ -137,16 +143,19 @@ export class TableService {
 
   /** Deals the first hand. Requires at least two seated players. */
   /** Buys a busted seat back in. The server holds it for five minutes, then gives it up. */
-  refill(tableId: string, playerId: string, amount: number): Observable<Game> {
-    return this.http.post<Game>(`${this.API_URL}/${tableId}/refill/${playerId}`, { amount }, ownErrors());
+  refill(tableId: string, playerId: string, amount: number, key?: string): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/refill/${playerId}`, { amount },
+      { ...ownErrors(), ...(key ? { headers: new HttpHeaders({ 'Idempotency-Key': key }) } : {}) });
   }
 
   /**
-   * Adds chips to a stack that is not empty, up to 100 big blinds in all. During a hand
-   * the player is in, the chips join the stack when it ends.
+   * Adds chips to a stack that is not empty, up to the table's maximum. During a hand the
+   * player is in, the chips join the stack when it ends. At a real-money table they are paid
+   * from the wallet, and the key makes the same press sent twice add them once.
    */
-  topUp(tableId: string, playerId: string, amount: number): Observable<Game> {
-    return this.http.post<Game>(`${this.API_URL}/${tableId}/top-up/${playerId}`, { amount }, ownErrors());
+  topUp(tableId: string, playerId: string, amount: number, key?: string): Observable<Game> {
+    return this.http.post<Game>(`${this.API_URL}/${tableId}/top-up/${playerId}`, { amount },
+      { ...ownErrors(), ...(key ? { headers: new HttpHeaders({ 'Idempotency-Key': key }) } : {}) });
   }
 
   /** Sits out from the next hand (`away`), or comes back. */

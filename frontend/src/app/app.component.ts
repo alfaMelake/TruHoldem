@@ -1,5 +1,4 @@
 import { Component, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
 import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Subject, catchError, filter, map, of, startWith, takeUntil } from 'rxjs';
@@ -7,6 +6,7 @@ import { AuthService } from './services/auth.service';
 import { SoundService } from './services/sound.service';
 import { TournamentNoticesService } from './services/tournament-notices.service';
 import { WalletService } from './services/wallet.service';
+import { formatBirr } from './model/wallet';
 import { NotificationComponent } from './shared/notification/notification.component';
 import { BrandLogoComponent } from './shared/brand-logo/brand-logo.component';
 import { IconComponent } from './shared/icon/icon.component';
@@ -36,7 +36,7 @@ function isTablePage(url: string): boolean {
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.scss'],
   standalone: true,
-  imports: [RouterModule, NotificationComponent, BrandLogoComponent, IconComponent, LoadingScreenComponent, DecimalPipe],
+  imports: [RouterModule, NotificationComponent, BrandLogoComponent, IconComponent, LoadingScreenComponent],
 })
 export class AppComponent implements OnInit, OnDestroy {
   private readonly soundService = inject(SoundService);
@@ -46,6 +46,8 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
 
   protected readonly wallet = inject(WalletService);
+  /** Santim as birr, for the header's balance. */
+  protected readonly birr = formatBirr;
   protected readonly brand = BRAND;
 
   title = BRAND.name;

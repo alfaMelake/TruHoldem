@@ -5,6 +5,7 @@ import { of, throwError } from 'rxjs';
 import { AdminSettlementsComponent } from './admin-settlements.component';
 import { AdminSettlementDetailComponent } from './admin-settlement-detail.component';
 import { AdminSettlementService } from '../services/admin-settlement.service';
+import { AdminCashService } from '../services/admin-cash.service';
 import { previewSettlement, previewSettlements } from '../dev/admin-preview/admin-preview-settlements';
 
 describe('Admin settlement records', () => {
@@ -25,7 +26,8 @@ describe('Admin settlement records', () => {
       }),
     };
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: AdminSettlementService, useValue: api }],
+      providers: [provideRouter([]), { provide: AdminSettlementService, useValue: api },
+        { provide: AdminCashService, useValue: { handActions: jest.fn(() => of([])) } }],
     });
   });
 

@@ -1836,7 +1836,8 @@ describe('GameTableComponent', () => {
       expect(component.topUpWaits()).toBe(true);
       component.confirmTopUp();
 
-      expect(topUp).toHaveBeenCalledWith('t1', 'p1', 500);
+      // With this sheet's own key: the same press sent twice adds the chips once.
+      expect(topUp).toHaveBeenCalledWith('t1', 'p1', 500, expect.any(String));
       expect(component.topUpOpen()).toBe(false);
     }));
 

@@ -74,7 +74,7 @@ public class JwtUtil {
         try {
             final String username = getUsernameFromToken(token);
             return username.equals(userDetails.getUsername()) && !isTokenExpired(token)
-                    && isForAccount(token, userDetails);
+                    && isForAccount(token, userDetails) && isNotSignedOut(token, userDetails);
         } catch (JwtException e) {
             logger.warn("JWT validation failed: {}", e.getMessage());
             return false;
@@ -92,6 +92,15 @@ public class JwtUtil {
         }
         String account = getClaimFromToken(token, claims -> claims.get(ACCOUNT_CLAIM, String.class));
         return user.getId().toString().equals(account);
+    }
+
+    /** Whether a token was issued after the account was last signed out everywhere, if ever. */
+    private boolean isNotSignedOut(String token, UserDetails userDetails) {
+        if (!(userDetails instanceof User user) || user.getSignedOutAt() == null) {
+            return true;
+        }
+        Date issued = getIssuedAtDateFromToken(token);
+        return user.isSignInValid(issued == null ? null : issued.toInstant());
     }
 
     public Boolean validateToken(String token) {

@@ -16,6 +16,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     Optional<User> findByUsername(String username);
 
+    /** When an administrator last signed the account out everywhere; empty if never. */
+    @Query("select u.signedOutAt from User u where u.id = :id")
+    Optional<Instant> findSignedOutAtById(@Param("id") UUID id);
+
     /** @param phoneNumber in the E.164 form accounts are stored with */
     Optional<User> findByPhoneNumber(String phoneNumber);
 
@@ -34,4 +38,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     @Query("SELECT COUNT(u) FROM User u WHERE u.createdAt >= :since")
     Long countNewUsersInPeriod(@Param("since") Instant since);
+
+    /** Accounts whose name contains the text, any case: for administrators looking a player up. */
+    List<User> findByUsernameContainingIgnoreCase(String text, org.springframework.data.domain.Pageable page);
 }

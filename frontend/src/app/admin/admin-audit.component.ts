@@ -9,7 +9,8 @@ import { AdminAudit } from '../model/tournament';
 import { ADMIN_PAGE_STYLES } from './admin-page.styles';
 
 /**
- * The audit log across every tournament: who did what, to what, when, and why. Written by
+ * The audit log of every administrative action -- tournaments, cash tables, the wallet and the
+ * settings: who did what, to what, when, and why. Written by
  * the server for every administrative change; read-only here.
  */
 @Component({
@@ -39,7 +40,7 @@ import { ADMIN_PAGE_STYLES } from './admin-page.styles';
       <section class="panel">
         <div class="rows" role="table" aria-label="Audit log">
           <div class="row head" role="row">
-            <span>When</span><span>Who</span><span>Action</span><span>Reason and details</span><span>Tournament</span>
+            <span>When</span><span>Who</span><span>Action</span><span>Reason and details</span><span>Subject</span>
           </div>
           @for (a of shown(); track a.id) {
             <div class="row" role="row" data-cy="admin-audit-row">
@@ -48,7 +49,7 @@ import { ADMIN_PAGE_STYLES } from './admin-page.styles';
               <span class="type">{{ a.action }}</span>
               <span class="small">{{ a.reason ?? '' }}<span class="muted"> {{ a.details ?? '' }}</span></span>
               <span>
-                @if (a.tournamentId) { <a [routerLink]="['/admin/tournaments', a.tournamentId]">Open</a> }
+                @if (linkFor(a); as link) { <a [routerLink]="link" data-cy="admin-audit-open">Open</a> }
               </span>
             </div>
           } @empty {
@@ -82,6 +83,22 @@ export class AdminAuditComponent implements OnInit {
 
   ngOnInit(): void {
     this.load();
+  }
+
+  /** Where the thing a record is about can be seen, if anywhere. */
+  linkFor(a: AdminAudit): string[] | null {
+    if (a.tournamentId) return ['/admin/tournaments', a.tournamentId];
+    const id = a.targetId;
+    switch (a.targetType) {
+      case 'DEPOSIT': return id ? ['/admin/wallet/deposits', id] : null;
+      case 'WITHDRAWAL': return id ? ['/admin/wallet/withdrawals', id] : null;
+      case 'PLAYER': return id ? ['/admin/cash/players', id] : null;
+      case 'WALLET': return id ? ['/admin/wallet/players', id] : null;
+      case 'TABLE': return ['/admin/cash/tables'];
+      case 'RAKE_RULE': return ['/admin/cash/revenue'];
+      case 'SETTING': return ['/admin/settings'];
+      default: return null;
+    }
   }
 
   load(): void {

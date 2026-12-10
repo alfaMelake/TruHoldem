@@ -56,6 +56,66 @@ public class User implements UserDetails {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /**
+     * Until when this account may not take a seat at a cash table, set by an administrator with
+     * a reason; null for no restriction. Never interrupts a hand: a player already seated keeps
+     * playing and leaves with their stack, and is only refused the next seat or buy-in.
+     */
+    @Column(name = "cash_blocked_until")
+    private Instant cashBlockedUntil;
+
+    @Column(name = "cash_block_reason", length = 500)
+    private String cashBlockReason;
+
+    @Column(name = "cash_blocked_by", length = 100)
+    private String cashBlockedBy;
+
+    public Instant getCashBlockedUntil() { return cashBlockedUntil; }
+    public String getCashBlockReason() { return cashBlockReason; }
+    public String getCashBlockedBy() { return cashBlockedBy; }
+
+    /** Restricts, or with a null time lifts the restriction on, taking cash-table seats. */
+    public void blockCashGames(Instant until, String reason, String by) {
+        this.cashBlockedUntil = until;
+        this.cashBlockReason = until == null ? null : reason;
+        this.cashBlockedBy = until == null ? null : by;
+    }
+
+    /** Whether the account may not take a cash-table seat at this moment. */
+    public boolean isCashBlockedAt(Instant now) {
+        return cashBlockedUntil != null && now.isBefore(cashBlockedUntil);
+    }
+
+    /**
+     * When an administrator last signed this account out everywhere: every sign-in made before
+     * then is refused -- its tokens, and any table connection opened with one. Null if never.
+     */
+    @Column(name = "signed_out_at")
+    private Instant signedOutAt;
+
+    public Instant getSignedOutAt() { return signedOutAt; }
+
+    public void signOutEverywhere(Instant at) {
+        this.signedOutAt = at;
+    }
+
+    /**
+     * Whether a sign-in made at this moment still stands. Tokens carry their issue time to the
+     * second, so the sign-out is compared to the second too: a sign-in in the same second as the
+     * sign-out is refused, never one from before it let through.
+     */
+    public boolean isSignInValid(Instant signedInAt) {
+        return signInStands(signedInAt, signedOutAt);
+    }
+
+    /** {@link #isSignInValid}, for a sign-out time read on its own. */
+    public static boolean signInStands(Instant signedInAt, Instant signedOutAt) {
+        if (signedOutAt == null) {
+            return true;
+        }
+        return signedInAt != null && signedInAt.isAfter(signedOutAt.truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
+    }
+
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
         name = "user_roles",

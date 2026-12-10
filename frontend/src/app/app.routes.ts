@@ -52,6 +52,15 @@ export const routes: Routes = [
   },
 
   {
+    // The player's money: balances, deposit and withdrawal requests, history.
+    path: 'wallet',
+    loadComponent: () =>
+      import('./wallet/wallet.component').then((m) => m.WalletComponent),
+    canActivate: [authGuard],
+    title: 'Wallet - TruHoldem',
+  },
+
+  {
     path: 'leaderboard',
     loadComponent: () =>
       import('./leaderboard/leaderboard.component').then(

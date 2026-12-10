@@ -1,5 +1,9 @@
 package com.truholdem.security;
 
+import java.time.Instant;
+import java.util.Date;
+import java.util.Map;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
@@ -10,6 +14,7 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -18,6 +23,9 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+
+import com.truholdem.model.User;
+import com.truholdem.repository.UserRepository;
 
 /**
  * WebSocket channel interceptor that authenticates STOMP connections using JWT tokens.
@@ -38,12 +46,18 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
     private static final String AUTHORIZATION_HEADER = "Authorization";
     private static final String BEARER_PREFIX = "Bearer ";
 
+    /** The session attribute holding when the session's sign-in was made (its token's issue time). */
+    static final String SIGNED_IN_AT = "truholdem.signedInAt";
+
     private final JwtUtil jwtUtil;
     private final UserDetailsService userDetailsService;
+    private final UserRepository users;
 
-    public WebSocketAuthInterceptor(JwtUtil jwtUtil, @Lazy UserDetailsService userDetailsService) {
+    public WebSocketAuthInterceptor(JwtUtil jwtUtil, @Lazy UserDetailsService userDetailsService,
+                                    @Lazy UserRepository users) {
         this.jwtUtil = jwtUtil;
         this.userDetailsService = userDetailsService;
+        this.users = users;
     }
 
     @Override
@@ -58,6 +72,11 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
             // Frames after CONNECT carry the session's user but land on a fresh thread, so
             // the context has to be restored from it rather than assumed to still be set.
             if (accessor.getUser() instanceof Authentication authentication) {
+                // A connection opened before its account was signed out everywhere sends nothing
+                // more: refused, the client is told, and must sign in again.
+                if (StompCommand.SEND.equals(accessor.getCommand()) && signedOutSince(authentication, accessor)) {
+                    throw new AccessDeniedException("You were signed out. Sign in again.");
+                }
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }
             return message;
@@ -83,6 +102,11 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
                                     );
                             SecurityContextHolder.getContext().setAuthentication(authentication);
                             accessor.setUser(authentication);
+                            Map<String, Object> attributes = accessor.getSessionAttributes();
+                            Date issued = jwtUtil.getIssuedAtDateFromToken(token);
+                            if (attributes != null && issued != null) {
+                                attributes.put(SIGNED_IN_AT, issued.toInstant());
+                            }
                             logger.debug("WebSocket authenticated for user: {}", username);
                         }
                     } else {
@@ -100,6 +124,25 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
         }
 
         return message;
+    }
+
+    /**
+     * Whether the session's account was signed out everywhere after this session signed in. Read
+     * from the database on each SEND (one indexed lookup), so a sign-out reaches every open
+     * connection at once, on any server.
+     */
+    private boolean signedOutSince(Authentication authentication, StompHeaderAccessor accessor) {
+        if (!(authentication.getPrincipal() instanceof User user) || user.getId() == null) {
+            return false;
+        }
+        Map<String, Object> attributes = accessor.getSessionAttributes();
+        Object signedIn = attributes == null ? null : attributes.get(SIGNED_IN_AT);
+        if (!(signedIn instanceof Instant signedInAt)) {
+            return false;
+        }
+        return users.findSignedOutAtById(user.getId())
+                .map(signedOutAt -> !User.signInStands(signedInAt, signedOutAt))
+                .orElse(false);
     }
 
     /**

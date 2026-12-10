@@ -3,6 +3,7 @@ package com.truholdem.service;
 import com.truholdem.model.Game;
 import com.truholdem.model.Player;
 import com.truholdem.model.PlayerAction;
+import com.truholdem.model.TableSession;
 import com.truholdem.model.TableStatus;
 
 import org.slf4j.Logger;
@@ -70,6 +71,28 @@ public class TableClockService {
         this.absentSeconds = absentSeconds;
     }
 
+    /** Administrators' settings; not wired in clocks built by hand (unit tests). */
+    private PlatformSettingsService settings;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSettings(PlatformSettingsService settings) {
+        this.settings = settings;
+    }
+
+    /**
+     * How long a seat with no page open and no check-in is held: the administrators' setting when
+     * there is one, otherwise the server's configured {@code app.table.absent-seconds}.
+     */
+    private int absentSeconds() {
+        if (settings != null) {
+            String set = settings.getCached(com.truholdem.model.SettingKey.CASH_ABSENT_SECONDS);
+            if (set != null && !set.isBlank()) {
+                return Integer.parseInt(set);
+            }
+        }
+        return absentSeconds;
+    }
+
     /**
      * After a restart, gives every seat that was on the clock its full time again, starting
      * now. A turn whose deadline passed while the server was down was never really the
@@ -120,6 +143,10 @@ public class TableClockService {
                     readySince.remove(table.getId());
                     idleSince.remove(table.getId());
                     runOutOrEnforceTurnClock(table);
+                } else if (!table.isHandInProgress() && table.getPlayers().stream().anyMatch(Player::isLeaving)) {
+                    // Seats given up during the last hand: their stacks go back to their players now,
+                    // rather than waiting for a next hand that may never come.
+                    pokerGameService.releaseDepartedSeats(table.getId());
                 } else {
                     dealWhenReady(table);
                 }
@@ -146,13 +173,13 @@ public class TableClockService {
         List<Player> absent = table.getPlayers().stream()
                 .filter(p -> !p.isLeaving())
                 .filter(p -> !presenceService.isWatching(table.getId(), p.getName()))
-                .filter(p -> presenceService.silenceFor(table.getId(), p.getId()).getSeconds() >= absentSeconds)
+                .filter(p -> presenceService.silenceFor(table.getId(), p.getId()).getSeconds() >= absentSeconds())
                 .toList();
 
         for (Player player : absent) {
             logger.info("Seat {} at table {} has no open page and has not checked in for {}s -- releasing it",
-                    player.getName(), table.getId(), absentSeconds);
-            pokerGameService.leaveTable(table.getId(), player.getId());
+                    player.getName(), table.getId(), absentSeconds());
+            pokerGameService.leaveTable(table.getId(), player.getId(), TableSession.EndReason.ABSENT);
         }
 
         return !absent.isEmpty();
@@ -175,7 +202,7 @@ public class TableClockService {
         for (Player player : expired) {
             logger.info("Seat {} at table {} stayed away past its countdown -- releasing it",
                     player.getName(), table.getId());
-            pokerGameService.leaveTable(table.getId(), player.getId());
+            pokerGameService.leaveTable(table.getId(), player.getId(), TableSession.EndReason.AWAY_EXPIRED);
         }
 
         return !expired.isEmpty();
