@@ -36,7 +36,7 @@
     "@angular/platform-browser": "^20.2.1",
     "@angular/platform-browser-dynamic": "^20.2.1",
     "@angular/router": "^20.2.1",
-    "@ngrx/component-store": "^20.1.0",
+    "@ngrx/component-store": "^22.0.1",
     "@ngrx/operators": "^20.1.0",
     "@stomp/stompjs": "^7.3.0",
     "bootstrap": "^5.3.3",
